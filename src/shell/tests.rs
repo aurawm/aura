@@ -1,0 +1,557 @@
+use super::*;
+use crate::physics::surface;
+
+const SCREEN: Rect = Rect::new(0.0, 0.0, 1600.0, 900.0);
+const FRAME: f64 = 1.0 / 60.0;
+
+/// A shell with a hand to move the mouse and a clock.
+struct Desk {
+    shell: Shell,
+    cursor: Vec2,
+    now: f64,
+}
+
+impl Desk {
+    fn new(windows: usize) -> Self {
+        let mut shell = Shell::new(&Config::default());
+        shell.add_screen("A".into(), SCREEN);
+        for _ in 0..windows {
+            shell.open(None);
+        }
+        let mut desk = Self {
+            shell,
+            cursor: Vec2::ZERO,
+            now: 100.0,
+        };
+        desk.wait(2.0);
+        desk
+    }
+
+    fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds / FRAME).ceil() as u32 {
+            self.now += FRAME;
+            self.shell.tick(FRAME, self.now);
+        }
+    }
+
+    fn grab(&mut self, id: u32, uv: Vec2) {
+        self.cursor = self.slot(id).at(uv);
+        self.shell.begin_drag(WindowId(id), self.cursor, self.now);
+    }
+
+    fn move_to(&mut self, point: Vec2, seconds: f64) {
+        let start = self.cursor;
+        let frames = (seconds / FRAME).ceil();
+        for frame in 1..=frames as u32 {
+            self.cursor = start.lerp(point, f64::from(frame) / frames);
+            self.shell.pointer_moved(self.cursor);
+            self.shell.drag_to(self.cursor, self.now);
+            self.wait(FRAME);
+        }
+    }
+
+    fn slot(&self, id: u32) -> Rect {
+        self.shell.window(WindowId(id)).unwrap().slot()
+    }
+
+    fn slots(&self) -> Vec<Rect> {
+        self.shell.windows.values().map(|w| w.slot).collect()
+    }
+
+    /// Where a window can actually be seen.
+    fn seen(&self, id: u32) -> Rect {
+        self.shell.body(WindowId(id)).unwrap().upright_rect()
+    }
+
+    fn assert_at_rest(&self) {
+        assert!(!self.shell.is_animating());
+        for (id, window) in &self.shell.windows {
+            let nodes = self.shell.body(*id).unwrap().nodes();
+            assert_eq!(*nodes, surface::flat(window.slot), "{id:?}");
+        }
+    }
+}
+
+const LEFT: Rect = Rect::new(10.0, 10.0, 785.0, 880.0);
+const RIGHT: Rect = Rect::new(805.0, 10.0, 785.0, 880.0);
+
+#[test]
+fn windows_tile_and_come_to_rest() {
+    let desk = Desk::new(2);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_client_is_told_the_size_it_will_actually_get() {
+    let mut desk = Desk::new(3);
+    let promised = desk.shell.slot_for_new().unwrap();
+    let id = desk.shell.open(None);
+    assert_eq!(desk.shell.window(id).unwrap().slot(), promised);
+}
+
+#[test]
+fn a_small_tug_stretches_a_tile_but_moves_nothing() {
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.1));
+    desk.move_to(desk.cursor + vec2(40.0, 0.0), 0.3);
+    assert!(desk.shell.body(WindowId(1)).unwrap().is_held());
+    assert!(desk.shell.body(LANDING_SPOT).is_none());
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn others_make_room_where_a_carried_tile_would_land() {
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.1));
+    desk.move_to(desk.cursor + vec2(100.0, 50.0), 0.3);
+    desk.wait(0.5);
+    assert_eq!(desk.slot(2), RIGHT, "the spot it came from stays reserved");
+
+    desk.move_to(vec2(1450.0, 450.0), 0.4);
+    desk.wait(1.0);
+    assert_eq!(desk.slot(2), LEFT, "window 2 moved over");
+    let outline = desk.shell.body(LANDING_SPOT).unwrap().upright_rect();
+    assert!((outline.center() - RIGHT.center()).length() < 1.0);
+
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.slots(), [RIGHT, LEFT]);
+    assert!(desk.shell.body(LANDING_SPOT).is_none());
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn changing_your_mind_restores_the_layout() {
+    let mut desk = Desk::new(4);
+    let boundary = desk.shell.workspaces[0]
+        .tree
+        .boundary(WindowId(1), Side::Right);
+    desk.shell.workspaces[0]
+        .tree
+        .set_ratio(&boundary.unwrap(), 0.37);
+    desk.shell.arrange();
+    let before = desk.slots();
+    for id in 1..=4 {
+        desk.grab(id, vec2(0.4, 0.4));
+        let home = desk.cursor;
+        desk.move_to(vec2(1500.0, 100.0), 0.3);
+        desk.move_to(vec2(100.0, 800.0), 0.3);
+        desk.wait(0.2);
+        desk.move_to(home, 0.3);
+        desk.wait(0.2);
+        desk.shell.end_drag(desk.now);
+        assert_eq!(desk.slots(), before, "window {id}");
+    }
+}
+
+#[test]
+fn passing_quickly_over_tiles_does_not_stir_them_up() {
+    let mut desk = Desk::new(4);
+    desk.grab(1, vec2(0.9, 0.5));
+    desk.move_to(desk.cursor + vec2(-80.0, 0.0), 0.2);
+    let before = desk.slots();
+    let crossing = desk.cursor + vec2(850.0, 0.0);
+    let start = desk.cursor;
+    for frame in 1..=10 {
+        desk.move_to(start.lerp(crossing, f64::from(frame) / 10.0), FRAME);
+        assert_eq!(desk.slots(), before, "frame {frame}");
+    }
+}
+
+#[test]
+fn a_thrown_tile_lands_where_it_was_headed() {
+    let mut desk = Desk::new(3);
+    // 1 on the left; 2 above 3 on the right. Flick 1 to the right, letting go
+    // long before the cursor gets there.
+    desk.grab(1, vec2(0.5, 0.2));
+    desk.move_to(vec2(720.0, 300.0), 0.12);
+    assert!(desk.cursor.x < LEFT.max().x);
+    desk.shell.end_drag(desk.now);
+    let headed = vec2(1250.0, 490.0);
+    assert!(
+        desk.slot(1).contains(headed),
+        "landed at {:?}",
+        desk.slot(1)
+    );
+    let body = desk.shell.body(WindowId(1)).unwrap();
+    assert!(
+        body.velocity().x > 900.0,
+        "and flies there under its own momentum"
+    );
+    desk.wait(2.5);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_hard_throw_takes_the_whole_side() {
+    for (to, side) in [(vec2(780.0, 450.0), RIGHT), (vec2(20.0, 450.0), LEFT)] {
+        let mut desk = Desk::new(3);
+        desk.grab(1, vec2(0.5, 0.5));
+        desk.move_to(to, 0.05);
+        desk.shell.end_drag(desk.now);
+        assert_eq!(desk.slot(1), side);
+        desk.wait(2.5);
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
+fn a_floating_window_glides_when_thrown_and_can_be_caught() {
+    let mut desk = Desk::new(1);
+    let id = desk.shell.open(Some(vec2(400.0, 300.0)));
+    desk.wait(2.0);
+    desk.grab(id.0, vec2(0.5, 0.1));
+    let start = desk.slot(id.0);
+    desk.move_to(desk.cursor + vec2(-300.0, 0.0), 0.15);
+    desk.shell.end_drag(desk.now);
+    desk.wait(0.1);
+    let flying = desk.slot(id.0);
+    assert!(flying.x < start.x - 320.0, "keeps going after release");
+    assert_eq!(desk.shell.window_at(flying.center()), Some(id));
+
+    desk.grab(id.0, vec2(0.5, 0.5));
+    assert!(desk.shell.is_dragging(id));
+    desk.wait(0.2);
+    desk.shell.end_drag(desk.now);
+    desk.wait(3.0);
+    desk.assert_at_rest();
+    assert_eq!(desk.slot(1), SCREEN.inset(10.0), "the tile never noticed");
+}
+
+#[test]
+fn a_thrown_window_goes_where_it_is_told_to_in_mid_flight() {
+    let thrown = || {
+        let mut desk = Desk::new(1);
+        desk.shell.open(Some(vec2(300.0, 200.0)));
+        desk.wait(2.0);
+        desk.grab(2, vec2(0.5, 0.5));
+        desk.move_to(desk.cursor + vec2(-250.0, 0.0), 0.1);
+        desk.shell.end_drag(desk.now);
+        desk.wait(0.1);
+        assert!(desk.shell.body(WindowId(2)).unwrap().is_gliding());
+        desk
+    };
+    let id = WindowId(2);
+
+    let mut desk = thrown();
+    desk.shell.toggle_floating(id);
+    desk.wait(3.0);
+    assert!(!desk.shell.window(id).unwrap().is_floating());
+    assert_eq!(desk.slots().iter().filter(|slot| **slot == LEFT).count(), 1);
+    desk.assert_at_rest();
+
+    let mut desk = thrown();
+    desk.shell.set_fullscreen(id, true);
+    desk.wait(3.0);
+    assert_eq!(desk.slot(2), SCREEN);
+    desk.assert_at_rest();
+
+    let mut desk = thrown();
+    let caught = desk.slot(2);
+    desk.shell.begin_resize(id, caught.max());
+    desk.shell.resize_to(caught.max() + vec2(50.0, 30.0));
+    desk.shell.end_resize();
+    desk.wait(3.0);
+    assert!((desk.slot(2).min() - caught.min()).length() < 2.0);
+    assert_eq!(desk.slot(2).size(), vec2(350.0, 230.0));
+    desk.assert_at_rest();
+}
+
+#[test]
+fn hidden_workspaces_never_fly_across_the_screen() {
+    let mut desk = Desk::new(1);
+    for workspace in [2, 4] {
+        desk.shell.switch_to(workspace);
+        desk.shell.open(None);
+        desk.wait(1.5);
+    }
+    // From 4 back to 0: workspace 2 changes sides without being shown.
+    desk.shell.switch_to(0);
+    for _ in 0..90 {
+        desk.wait(FRAME);
+        let hidden = desk.seen(2);
+        let on_screen = hidden.x < SCREEN.w && hidden.max().x > 0.0;
+        assert!(!on_screen, "{hidden:?}");
+    }
+    assert!(desk.shell.window(WindowId(1)).unwrap().is_visible());
+    assert!(!desk.shell.window(WindowId(3)).unwrap().is_visible());
+    assert_eq!(desk.seen(1), SCREEN.inset(10.0));
+}
+
+#[test]
+fn a_window_can_be_carried_to_another_workspace() {
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.5));
+    desk.move_to(desk.cursor + vec2(200.0, 0.0), 0.2);
+    desk.shell.switch_to(3);
+    desk.wait(0.3);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.slot(1), SCREEN.inset(10.0));
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    desk.shell.switch_to(0);
+    assert_eq!(desk.slot(2), SCREEN.inset(10.0));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+}
+
+#[test]
+fn closing_a_window_hands_on_focus_and_space() {
+    let mut desk = Desk::new(3);
+    desk.shell.focus(WindowId(2));
+    desk.shell.close(WindowId(2));
+    assert_eq!(desk.shell.focused(), Some(WindowId(3)));
+    assert_eq!(desk.slot(3), RIGHT);
+    assert_eq!(desk.shell.window_at(RIGHT.center()), Some(WindowId(3)));
+    desk.wait(2.0);
+    assert!(desk.shell.window(WindowId(2)).is_none());
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_carried_window_may_close_and_a_screen_may_go_away() {
+    let mut desk = Desk::new(3);
+    desk.grab(2, vec2(0.5, 0.5));
+    desk.move_to(vec2(200.0, 300.0), 0.2);
+    desk.wait(0.2);
+    desk.shell.close(WindowId(2));
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+
+    desk.grab(3, vec2(0.5, 0.5));
+    desk.move_to(vec2(200.0, 300.0), 0.2);
+    desk.shell.remove_screen("A");
+    desk.shell.end_drag(desk.now);
+    desk.wait(0.5);
+    desk.shell.add_screen("B".into(), SCREEN);
+    desk.wait(2.0);
+    assert_eq!(desk.slots(), [LEFT, RIGHT], "nothing got lost");
+    desk.assert_at_rest();
+}
+
+#[test]
+fn fullscreen_covers_the_screen_and_gives_the_tile_back() {
+    let mut desk = Desk::new(2);
+    desk.shell.set_fullscreen(WindowId(1), true);
+    assert_eq!(desk.slots(), [SCREEN, RIGHT]);
+    assert_eq!(desk.shell.window_at(RIGHT.center()), Some(WindowId(1)));
+    desk.shell.focus(WindowId(1));
+    desk.shell.focus_side(Side::Right);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)), "2 is covered");
+    desk.shell.set_fullscreen(WindowId(1), false);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+}
+
+#[test]
+fn keyboard_moves_swap_tiles_and_then_take_the_side() {
+    let mut desk = Desk::new(3);
+    desk.shell.focus(WindowId(1));
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.slot(1).x, RIGHT.x);
+    assert_eq!(desk.slot(1).h, 435.0, "it took the place of window 2");
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.slot(1), RIGHT);
+}
+
+#[test]
+fn windows_stay_on_their_screen_when_it_moves() {
+    let mut desk = Desk::new(2);
+    desk.shell.toggle_floating(WindowId(2));
+    desk.wait(2.0);
+    let (tile, floating) = (desk.slot(1), desk.slot(2));
+
+    let by = vec2(1920.0, 100.0);
+    let area = SCREEN.translated(by);
+    desk.shell.update_screen("A", area, area);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(1), tile.translated(by));
+    assert_eq!(desk.slot(2), floating.translated(by));
+}
+
+#[test]
+fn floating_windows_stay_in_view_when_their_screen_shrinks() {
+    let mut desk = Desk::new(1);
+    let id = desk.shell.open(Some(vec2(600.0, 400.0)));
+    let corner = Rect::new(1000.0, 500.0, 600.0, 400.0);
+    desk.shell.windows.get_mut(&id).unwrap().floating = Some(corner);
+
+    // A bar takes some room but the screen is still the same.
+    let below_bar = Rect::new(0.0, 40.0, 1600.0, 860.0);
+    desk.shell.update_screen("A", SCREEN, below_bar);
+    assert_eq!(desk.slot(2), corner);
+
+    let small = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    desk.shell.update_screen("A", small, small);
+    assert_eq!(desk.slot(2), Rect::new(680.0, 320.0, 600.0, 400.0));
+}
+
+#[test]
+fn a_screen_that_comes_back_gets_its_workspaces_back() {
+    let mut desk = Desk::new(1);
+    let second = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), second);
+    desk.shell.pointer_moved(second.center());
+    desk.shell.switch_to(4);
+    desk.shell.open(None);
+    desk.shell.open(Some(vec2(300.0, 200.0)));
+    desk.shell.switch_to(6);
+    desk.shell.open(None);
+    desk.wait(2.0);
+    let slots = desk.slots();
+
+    // One screen after the other blinks, and then both of them do.
+    for order in [&["B"][..], &["A"], &["A", "B"], &["B", "A"]] {
+        for name in order {
+            desk.shell.remove_screen(name);
+            desk.wait(0.5);
+        }
+        for name in order {
+            let area = if *name == "A" { SCREEN } else { second };
+            desk.shell.add_screen((*name).into(), area);
+            desk.wait(0.5);
+        }
+        desk.wait(2.0);
+        let mut shown: Vec<_> = (desk.shell.screens().iter())
+            .map(|s| (s.name.as_str(), s.workspace))
+            .collect();
+        shown.sort_unstable();
+        assert_eq!(shown, [("A", 0), ("B", 6)], "after {order:?}");
+        // The hidden workspace waits beside its own screen again.
+        let visible = |id: u32| desk.shell.window(WindowId(id)).unwrap().is_visible();
+        assert_eq!([1, 2, 3, 4].map(visible), [true, false, false, true]);
+        assert_eq!(desk.slots(), slots, "after {order:?}");
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
+fn a_second_screen_is_reached_by_dragging_and_by_keyboard() {
+    let mut desk = Desk::new(2);
+    let second = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), second);
+    desk.grab(2, vec2(0.5, 0.5));
+    desk.move_to(second.center(), 0.5);
+    desk.wait(0.2);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.slots(), [SCREEN.inset(10.0), second.inset(10.0)]);
+    assert_eq!(desk.shell.screen_of(WindowId(2)), Some(1));
+
+    desk.shell.focus_side(Side::Left);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.shell.screen_of(WindowId(1)), Some(1));
+
+    desk.shell.remove_screen("B");
+    assert_eq!(desk.shell.screens().len(), 1);
+    desk.shell.switch_to(1);
+    desk.wait(2.0);
+    for slot in desk.slots() {
+        assert_eq!(slot, slot.moved_inside(SCREEN));
+    }
+    desk.assert_at_rest();
+}
+
+#[test]
+fn both_ways_of_resizing_move_the_same_boundary() {
+    let mut desk = Desk::new(2);
+    desk.shell.begin_resize(WindowId(1), vec2(700.0, 400.0));
+    desk.shell.resize_to(vec2(800.0, 500.0));
+    desk.shell.end_resize();
+    assert_eq!((desk.slot(1).w, desk.slot(2).w), (885.0, 685.0));
+
+    desk.shell.focus(WindowId(2));
+    desk.shell.resize_side(Side::Left);
+    assert_eq!((desk.slot(1).w, desk.slot(2).w), (837.0, 733.0));
+
+    let id = desk.shell.open(Some(vec2(400.0, 300.0)));
+    let before = desk.slot(id.0);
+    desk.shell.begin_resize(id, before.at(vec2(0.1, 0.9)));
+    desk.shell
+        .resize_to(before.at(vec2(0.1, 0.9)) + vec2(-50.0, 20.0));
+    let expected = Rect::new(before.x - 50.0, before.y, 450.0, 320.0);
+    assert_eq!(desk.slot(id.0), expected);
+}
+
+/// Whatever happens in whatever order, no window may get lost or overlap.
+#[test]
+fn random_use_keeps_the_shell_consistent() {
+    let mut seed = 7_u64;
+    let mut random = move |max: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 33) as usize % max
+    };
+    let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom];
+    let mut desk = Desk::new(3);
+    for step in 0..6000 {
+        let ids: Vec<_> = desk
+            .shell
+            .windows
+            .iter()
+            .filter(|(_, w)| w.closing.is_none())
+            .map(|(id, _)| *id)
+            .collect();
+        let any = ids.get(random(ids.len().max(1))).copied();
+        let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
+        match (random(18), any) {
+            (0 | 1, _) if ids.len() < 9 => {
+                let size = vec2(300.0, 200.0 + random(400) as f64);
+                desk.shell.open((random(3) == 0).then_some(size));
+            }
+            (2, Some(id)) if ids.len() > 4 => desk.shell.close(id),
+            (3, Some(id)) => desk.shell.toggle_floating(id),
+            (4, Some(id)) => desk.shell.set_fullscreen(id, random(2) == 0),
+            (5, _) => desk.shell.switch_to(random(4)),
+            (6, _) => desk.shell.send_to(random(4)),
+            (7, _) => desk.shell.move_side(sides[random(4)]),
+            (8, _) => desk.shell.focus_side(sides[random(4)]),
+            (9, _) => desk.shell.resize_side(sides[random(4)]),
+            (10 | 11, Some(id)) => desk
+                .shell
+                .begin_drag(id, desk.slot(id.0).center(), desk.now),
+            (12 | 13, _) => desk.move_to(point, 0.05 * random(8) as f64),
+            (14, _) => desk.shell.end_drag(desk.now),
+            (15, Some(id)) => {
+                desk.shell.begin_resize(id, point);
+                desk.shell
+                    .resize_to(point + vec2(random(300) as f64 - 150.0, 40.0));
+                desk.shell.end_resize();
+            }
+            (16, _) if desk.shell.screens.len() == 1 => {
+                let area = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+                desk.shell.add_screen("B".into(), area);
+            }
+            (17, _) if random(3) == 0 => desk.shell.remove_screen("B"),
+            _ => desk.wait(0.05),
+        }
+
+        let shell = &desk.shell;
+        for (id, window) in &shell.windows {
+            let trees = (shell.workspaces.iter())
+                .filter(|ws| ws.tree.contains(*id))
+                .count();
+            let carried = shell.is_dragging(*id) && shell.body(LANDING_SPOT).is_some();
+            let expected = window.floating.is_none() && window.closing.is_none() && !carried;
+            assert_eq!(trees, usize::from(expected), "step {step}: {id:?}");
+            assert!(shell.body(*id).is_some(), "step {step}: {id:?}");
+            let focusable = (shell.workspaces.iter())
+                .filter(|ws| ws.focus.contains(id))
+                .count();
+            assert_eq!(
+                focusable,
+                usize::from(window.closing.is_none()),
+                "step {step}"
+            );
+        }
+        for (i, screen) in shell.screens.iter().enumerate() {
+            assert_eq!(shell.workspaces[screen.workspace].screen, i, "step {step}");
+        }
+    }
+    desk.shell.end_drag(desk.now);
+    desk.wait(8.0);
+    desk.assert_at_rest();
+}

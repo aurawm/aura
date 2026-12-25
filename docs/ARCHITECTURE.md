@@ -2,23 +2,91 @@
 
 ## Overview
 
-<Describe the system and its major parts.>
+aura is one process that is a Wayland compositor and a window manager. Its heart
+is a strict division of labour: **the shell decides where windows belong, and the
+simulation decides where they are.** Whenever something happens, the shell works
+out the slot of every window and tells its body to go there. Nothing outside the
+simulation animates anything.
+
+```text
+ mouse, keyboard ─→ input, grabs ─→ shell ──── slots ───→ physics
+                                      ↑                      │
+ programs ←──── Wayland ────→ handlers┘            positions, bends
+                                                             ↓
+ window or screens ←── backend ←── frames ──────────────── render
+```
 
 ## Components and Ownership
 
-<Identify responsibilities and the owner of each important concern.>
+| Module | Owns |
+|---|---|
+| `physics` | How windows move: bodies, shock waves, all time stepping |
+| `layout` | How a workspace is divided: a tree of splits, and the places in it where a window can go |
+| `shell` | Which windows exist, on which workspace and screen, their slots, focus and stacking order, and what a drag or resize does to them |
+| `geom` | Vectors and rectangles |
+| `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
+| `state` | `Aura`, which ties everything together, and when things happen |
+| `handlers` | What clients ask for, protocol by protocol |
+| `input`, `grabs` | From an input device to a client, a key binding or a drag |
+| `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
+| `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
 
 ## Boundaries
 
-<Describe dependency direction, interfaces, trust boundaries, and external systems where relevant.>
+`geom`, `physics`, `layout` and `shell` know nothing about Wayland or drawing.
+Windows are plain ids to them, which is what makes them testable without a
+compositor. `convert` holds the conversions to Smithay's types.
+
+- Everything on the Wayland side reads the shell, but only `handlers`, `input`,
+  `grabs` and `state` change it.
+- `render` changes nothing but its own caches. It can be called for any output at
+  any time.
+- `backend` decides when to draw, never what.
+- The configuration is checked as a whole when it is loaded. A file with a mistake
+  is reported and not used at all: aura keeps what it had, or starts with the
+  defaults.
+
+Clients are not trusted to behave: they may refuse a size, disappear in the hand,
+or never answer. They are trusted with the session, though. As with most
+compositors of this kind, any client can use the protocols for reading the
+clipboard, typing, and placing itself above everything else.
 
 ## Important Flows
 
-<Describe only the data or control flows needed to understand the design.>
+**A batch of events.** Events only change the state they are about. After each
+batch, `Aura::settle` derives what follows from it: where the keyboard and pointer
+focus is, whether a new picture is needed, and on the hardware backend it draws
+the screens that are due.
+
+**A frame.** `Aura::advance` runs the simulation up to the moment the picture will
+be visible and tells clients about new sizes. `Aura::scene` then lists what there
+is to see from front to back, and Smithay redraws the parts that changed.
+
+**A drag.** `grabs` passes cursor positions to `shell::drag`. At first the body
+is held by the cursor and by its slot. Past the tear distance the slot lets go,
+and the layout is worked out as if the window was already where it would land. The
+place it came from stays reserved for as long as the cursor is over it, so nothing
+changes for somebody who changes their mind.
+
+**An impact.** A window that is let go falls: it accelerates along a parabola that
+ends exactly in its slot. There it loses part of its momentum, more of it at the
+leading edge, so it squashes and bulges. The lost part becomes a ring that spreads
+from the outline of the slot and jolts each point of the other windows it passes.
+
+**A new size.** The body of a window changes its size at once and the client
+catches up. Until it has, the picture is made of what it drew last.
 
 ## Constraints
 
-<Record material technical constraints and trade-offs.>
+- Clicks and keys go by a window's slot, not by where its body is at the moment.
+  A window can be used before it has settled.
+- A body has 4×4 particles and is drawn as one smooth surface through them, on a
+  mesh fine enough for its bend. That is enough for swinging, stretching and
+  wobbling, but not for folds.
+- The simulation takes steps of at most 1/480 s whatever the refresh rate is, so
+  it feels the same on every screen. After a stall it loses time instead of
+  jumping.
+- All screens share one clock, which follows the fastest of them.
+- The hardware backend uses a single GPU.
 
-Keep this document aligned with the implemented system. Record consequential
-changes in `adr/` rather than turning this page into a decision history.
+Decisions with lasting consequences are recorded in [adr/](adr/).

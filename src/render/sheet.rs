@@ -1,0 +1,554 @@
+//! Windows as sheets of elastic material: a mesh that follows the simulation
+//! and the program that draws a window onto it.
+
+use std::ffi::CStr;
+use std::rc::Rc;
+
+use anyhow::{Result, bail};
+use smithay::backend::renderer::Texture;
+use smithay::backend::renderer::element::{Element, Id, RenderElement};
+use smithay::backend::renderer::gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, ffi};
+use smithay::backend::renderer::utils::{
+    CommitCounter, DamageBag, DamageSet, DamageSnapshot, OpaqueRegions,
+};
+use smithay::utils::{Buffer, Physical, Rectangle, Scale};
+
+use crate::config::Color;
+use crate::geom::{Rect, Vec2, vec2};
+use crate::physics::surface::{self, Nodes};
+
+/// Cells of the mesh along each side of a deformed window, plus one around it
+/// for the margin.
+const CELLS: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+struct Vertex {
+    position: [f32; 2],
+    local: [f32; 2],
+}
+
+impl Vertex {
+    fn new(position: Vec2, local: Vec2) -> Self {
+        Self {
+            position: [position.x as f32, position.y as f32],
+            local: [local.x as f32, local.y as f32],
+        }
+    }
+}
+
+/// The shape of a sheet on an output, in physical px.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mesh {
+    vertices: Vec<Vertex>,
+    /// Vertices along one side.
+    side: usize,
+    bounds: Rectangle<i32, Physical>,
+}
+
+impl Mesh {
+    /// A window lying flat, exactly on the pixel grid.
+    pub fn flat(rect: Rectangle<i32, Physical>, margin: i32) -> Self {
+        let size = rect.size.to_f64();
+        let margin_f = f64::from(margin);
+        let local = Rect::new(0.0, 0.0, size.w, size.h).inset(-margin_f);
+        let origin = vec2(f64::from(rect.loc.x), f64::from(rect.loc.y));
+        let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+        Self {
+            vertices: corners
+                .map(|(x, y)| local.at(vec2(x, y)))
+                .map(|local| Vertex::new(origin + local, local))
+                .to_vec(),
+            side: 2,
+            bounds: Rectangle::new(
+                (rect.loc.x - margin, rect.loc.y - margin).into(),
+                (rect.size.w + 2 * margin, rect.size.h + 2 * margin).into(),
+            ),
+        }
+    }
+
+    /// A deformed window. `size` is what it would measure undeformed, and
+    /// `margin` how far the mesh reaches beyond its edges.
+    pub fn bent(nodes: &Nodes, size: Vec2, margin: f64) -> Self {
+        let steps = |size: f64| {
+            let over = margin / size.max(1.0);
+            std::iter::once(-over)
+                .chain((0..=CELLS).map(|i| i as f64 / CELLS as f64))
+                .chain(std::iter::once(1.0 + over))
+        };
+        let mut vertices = Vec::with_capacity((CELLS + 3) * (CELLS + 3));
+        let mut min = vec2(f64::MAX, f64::MAX);
+        let mut max = vec2(f64::MIN, f64::MIN);
+        for v in steps(size.y) {
+            for u in steps(size.x) {
+                let uv = vec2(u, v);
+                let position = surface::eval(nodes, uv);
+                min = vec2(min.x.min(position.x), min.y.min(position.y));
+                max = vec2(max.x.max(position.x), max.y.max(position.y));
+                vertices.push(Vertex::new(position, uv.scale(size)));
+            }
+        }
+        // Far beyond any screen, but not so far that integers overflow.
+        let limit = |v: f64| v.clamp(-1e6, 1e6) as i32;
+        let loc = (limit(min.x.floor()), limit(min.y.floor()));
+        let end = (limit(max.x.ceil()), limit(max.y.ceil()));
+        Self {
+            vertices,
+            side: CELLS + 3,
+            bounds: Rectangle::new(loc.into(), (end.0 - loc.0, end.1 - loc.1).into()),
+        }
+    }
+
+    pub fn bounds(&self) -> Rectangle<i32, Physical> {
+        self.bounds
+    }
+
+    fn indices(&self) -> Vec<u16> {
+        let side = self.side;
+        let mut indices = Vec::with_capacity((side - 1) * (side - 1) * 6);
+        for row in 0..side - 1 {
+            for column in 0..side - 1 {
+                let a = (row * side + column) as u16;
+                let below = a + side as u16;
+                indices.extend([a, a + 1, below, below, a + 1, below + 1]);
+            }
+        }
+        indices
+    }
+}
+
+/// What there is to see on a sheet.
+#[derive(Debug)]
+pub enum Layer {
+    Contents(Contents),
+    Fill,
+    Shadow,
+}
+
+/// The pixels of a window. The rectangles are relative to the bounds of the
+/// mesh.
+#[derive(Debug)]
+pub struct Contents {
+    pub texture: GlesTexture,
+    /// The parts that need drawing even though the sheet itself is the same.
+    pub changed: Vec<Rectangle<i32, Physical>>,
+    pub opaque: Vec<Rectangle<i32, Physical>>,
+}
+
+/// How to paint a sheet. Lengths are in physical px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Style {
+    /// Size of the undeformed window, border included.
+    pub size: Vec2,
+    pub radius: f64,
+    pub border: f64,
+    pub colors: [Color; 2],
+    pub fill: Color,
+    pub alpha: f64,
+    /// Part of the texture that shows the window.
+    pub contents: Vec2,
+    pub supersample: bool,
+    /// Offset and softness of the shadow.
+    pub offset: Vec2,
+    pub spread: f64,
+}
+
+/// Keeps track of what a sheet looked like in earlier frames, so that only
+/// what changed gets drawn again.
+#[derive(Debug)]
+pub struct Memory {
+    id: Id,
+    damage: DamageBag<i32, Physical>,
+    last: Option<(Rc<Mesh>, Style)>,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            id: Id::new(),
+            damage: DamageBag::default(),
+            last: None,
+        }
+    }
+}
+
+impl Memory {
+    /// Makes the element for this frame.
+    pub fn sheet(&mut self, painter: &Painter, layer: Layer, mesh: Mesh, style: Style) -> Sheet {
+        let (program, contents) = match layer {
+            Layer::Contents(contents) => (&painter.contents, Some(contents)),
+            Layer::Fill => (&painter.fill, None),
+            Layer::Shadow => (&painter.shadow, None),
+        };
+        let (texture, changed, opaque) = match contents {
+            Some(contents) => (Some(contents.texture), contents.changed, contents.opaque),
+            None => (None, Vec::new(), Vec::new()),
+        };
+        let mesh = match &self.last {
+            Some((last, last_style)) if **last == mesh && *last_style == style => {
+                self.damage.add(changed);
+                last.clone()
+            }
+            _ => {
+                self.damage.add([Rectangle::from_size(mesh.bounds.size)]);
+                Rc::new(mesh)
+            }
+        };
+        self.last = Some((mesh.clone(), style));
+        Sheet {
+            id: self.id.clone(),
+            damage: self.damage.snapshot(),
+            program: program.clone(),
+            mesh,
+            style,
+            texture,
+            opaque,
+        }
+    }
+}
+
+/// One layer of a window in one frame.
+#[derive(Debug)]
+pub struct Sheet {
+    id: Id,
+    damage: DamageSnapshot<i32, Physical>,
+    program: Rc<Program>,
+    mesh: Rc<Mesh>,
+    style: Style,
+    texture: Option<GlesTexture>,
+    /// Relative to the bounds of the mesh.
+    opaque: Vec<Rectangle<i32, Physical>>,
+}
+
+impl Element for Sheet {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.damage.current_commit()
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        Rectangle::from_size((1.0, 1.0).into())
+    }
+
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.mesh.bounds
+    }
+
+    fn damage_since(
+        &self,
+        _scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        self.damage.damage_since(commit).unwrap_or_else(|| {
+            DamageSet::from_slice(&[Rectangle::from_size(self.mesh.bounds.size)])
+        })
+    }
+
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::from_slice(&self.opaque)
+    }
+}
+
+impl RenderElement<GlesRenderer> for Sheet {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        _src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        _opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        let projection = *frame.projection();
+        frame.with_context(|gl| unsafe {
+            let mut viewport = [0; 4];
+            gl.GetIntegerv(ffi::VIEWPORT, viewport.as_mut_ptr());
+            let clip = Clip {
+                projection,
+                viewport: [viewport[2], viewport[3]],
+            };
+
+            let program = &self.program;
+            program.bind(gl, &projection, &self.style, self.texture.as_ref());
+
+            let stride = size_of::<Vertex>() as i32;
+            let start = self.mesh.vertices.as_ptr();
+            gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
+            gl.BindBuffer(ffi::ELEMENT_ARRAY_BUFFER, 0);
+            for (attribute, pointer) in [
+                (program.a_position, &raw const (*start).position),
+                (program.a_local, &raw const (*start).local),
+            ] {
+                gl.EnableVertexAttribArray(attribute);
+                gl.VertexAttribPointer(
+                    attribute,
+                    2,
+                    ffi::FLOAT,
+                    ffi::FALSE,
+                    stride,
+                    pointer.cast(),
+                );
+                // Smithay draws with instancing and leaves its divisors set.
+                if gl.VertexAttribDivisor.is_loaded() {
+                    gl.VertexAttribDivisor(attribute, 0);
+                }
+            }
+
+            let indices = self.mesh.indices();
+            for rect in damage {
+                let [x, y, w, h] = clip.scissor(Rectangle::new(rect.loc + dst.loc, rect.size));
+                gl.Scissor(x, y, w, h);
+                gl.DrawElements(
+                    ffi::TRIANGLES,
+                    indices.len() as i32,
+                    ffi::UNSIGNED_SHORT,
+                    indices.as_ptr().cast(),
+                );
+            }
+
+            gl.Scissor(0, 0, viewport[2], viewport[3]);
+            gl.DisableVertexAttribArray(program.a_position);
+            gl.DisableVertexAttribArray(program.a_local);
+            gl.BindTexture(ffi::TEXTURE_2D, 0);
+            gl.UseProgram(0);
+        })
+    }
+}
+
+/// Turns a rectangle on the output into one on the framebuffer, which may be
+/// flipped or rotated.
+struct Clip {
+    projection: [f32; 9],
+    viewport: [i32; 2],
+}
+
+impl Clip {
+    fn scissor(&self, rect: Rectangle<i32, Physical>) -> [i32; 4] {
+        let project = |x: i32, y: i32| {
+            let m = &self.projection;
+            let (x, y) = (x as f32, y as f32);
+            [
+                (m[0] * x + m[3] * y + m[6] + 1.0) * 0.5 * self.viewport[0] as f32,
+                (m[1] * x + m[4] * y + m[7] + 1.0) * 0.5 * self.viewport[1] as f32,
+            ]
+            .map(|v| v.round() as i32)
+        };
+        let a = project(rect.loc.x, rect.loc.y);
+        let b = project(rect.loc.x + rect.size.w, rect.loc.y + rect.size.h);
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            (a[0] - b[0]).abs(),
+            (a[1] - b[1]).abs(),
+        ]
+    }
+}
+
+/// The GL programs, one per [`Layer`].
+#[derive(Debug)]
+pub struct Painter {
+    contents: Rc<Program>,
+    fill: Rc<Program>,
+    shadow: Rc<Program>,
+}
+
+impl Painter {
+    pub fn new(renderer: &mut GlesRenderer) -> Result<Self> {
+        renderer.with_context(|gl| {
+            let program = |define| unsafe { Program::new(gl, define).map(Rc::new) };
+            Ok(Self {
+                contents: program("CONTENTS")?,
+                fill: program("FILL")?,
+                shadow: program("SHADOW")?,
+            })
+        })?
+    }
+}
+
+#[derive(Debug)]
+struct Program {
+    id: u32,
+    a_position: u32,
+    a_local: u32,
+    u_projection: i32,
+    u_size: i32,
+    u_radius: i32,
+    u_border: i32,
+    u_color: i32,
+    u_color_end: i32,
+    u_fill: i32,
+    u_alpha: i32,
+    u_texture: i32,
+    u_texture_size: i32,
+    u_contents: i32,
+    u_supersample: i32,
+    u_offset: i32,
+    u_spread: i32,
+}
+
+impl Program {
+    /// # Safety
+    /// The context `gl` belongs to must be current.
+    unsafe fn new(gl: &ffi::Gles2, define: &str) -> Result<Self> {
+        unsafe {
+            let head = format!("#version 100\n#define {define}\n");
+            let vertex = compile(gl, ffi::VERTEX_SHADER, &head, include_str!("sheet.vert"))?;
+            let fragment = compile(gl, ffi::FRAGMENT_SHADER, &head, include_str!("sheet.frag"))?;
+            let id = gl.CreateProgram();
+            gl.AttachShader(id, vertex);
+            gl.AttachShader(id, fragment);
+            gl.LinkProgram(id);
+            gl.DeleteShader(vertex);
+            gl.DeleteShader(fragment);
+
+            let mut linked = 0;
+            gl.GetProgramiv(id, ffi::LINK_STATUS, &mut linked);
+            if linked == 0 {
+                bail!("cannot link the {define} program");
+            }
+
+            // Uniforms that a program does not have get location -1, which GL
+            // ignores when they are set.
+            let uniform = |name: &CStr| gl.GetUniformLocation(id, name.as_ptr());
+            let attribute = |name: &CStr| gl.GetAttribLocation(id, name.as_ptr()) as u32;
+            Ok(Self {
+                id,
+                a_position: attribute(c"a_position"),
+                a_local: attribute(c"a_local"),
+                u_projection: uniform(c"u_projection"),
+                u_size: uniform(c"u_size"),
+                u_radius: uniform(c"u_radius"),
+                u_border: uniform(c"u_border"),
+                u_color: uniform(c"u_color"),
+                u_color_end: uniform(c"u_color_end"),
+                u_fill: uniform(c"u_fill"),
+                u_alpha: uniform(c"u_alpha"),
+                u_texture: uniform(c"u_texture"),
+                u_texture_size: uniform(c"u_texture_size"),
+                u_contents: uniform(c"u_contents"),
+                u_supersample: uniform(c"u_supersample"),
+                u_offset: uniform(c"u_offset"),
+                u_spread: uniform(c"u_spread"),
+            })
+        }
+    }
+
+    /// # Safety
+    /// The context the program was made with must be current.
+    unsafe fn bind(
+        &self,
+        gl: &ffi::Gles2,
+        projection: &[f32; 9],
+        style: &Style,
+        texture: Option<&GlesTexture>,
+    ) {
+        unsafe {
+            let color = |at, color: Color| gl.Uniform4fv(at, 1, color.0.as_ptr());
+            let point = |at, v: Vec2| gl.Uniform2f(at, v.x as f32, v.y as f32);
+            let number = |at, v: f64| gl.Uniform1f(at, v as f32);
+
+            gl.UseProgram(self.id);
+            gl.UniformMatrix3fv(self.u_projection, 1, ffi::FALSE, projection.as_ptr());
+            point(self.u_size, style.size);
+            number(self.u_radius, style.radius);
+            number(self.u_border, style.border);
+            color(self.u_color, style.colors[0]);
+            color(self.u_color_end, style.colors[1]);
+            color(self.u_fill, style.fill);
+            number(self.u_alpha, style.alpha);
+            number(self.u_supersample, f64::from(u8::from(style.supersample)));
+            point(self.u_contents, style.contents);
+            point(self.u_offset, style.offset);
+            number(self.u_spread, style.spread);
+
+            if let Some(texture) = texture {
+                let size = texture.size();
+                gl.Uniform2f(self.u_texture_size, size.w as f32, size.h as f32);
+                gl.Uniform1i(self.u_texture, 0);
+                gl.ActiveTexture(ffi::TEXTURE0);
+                gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                for (name, value) in [
+                    (ffi::TEXTURE_MIN_FILTER, ffi::LINEAR),
+                    (ffi::TEXTURE_MAG_FILTER, ffi::LINEAR),
+                    (ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE),
+                    (ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE),
+                ] {
+                    gl.TexParameteri(ffi::TEXTURE_2D, name, value as i32);
+                }
+            }
+        }
+    }
+}
+
+unsafe fn compile(gl: &ffi::Gles2, kind: u32, head: &str, body: &str) -> Result<u32> {
+    unsafe {
+        let shader = gl.CreateShader(kind);
+        let sources = [head.as_ptr().cast(), body.as_ptr().cast()];
+        let lengths = [head.len() as i32, body.len() as i32];
+        gl.ShaderSource(shader, 2, sources.as_ptr(), lengths.as_ptr());
+        gl.CompileShader(shader);
+
+        let mut compiled = 0;
+        gl.GetShaderiv(shader, ffi::COMPILE_STATUS, &mut compiled);
+        if compiled == 0 {
+            let mut log = vec![0_u8; 4096];
+            let mut length = 0;
+            gl.GetShaderInfoLog(
+                shader,
+                log.len() as i32,
+                &mut length,
+                log.as_mut_ptr().cast(),
+            );
+            let log = String::from_utf8_lossy(&log[..length.max(0) as usize]);
+            bail!("cannot compile a shader: {log}");
+        }
+        Ok(shader)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bent_mesh_of_a_flat_window_matches_the_flat_one() {
+        let rect = Rect::new(30.0, 50.0, 640.0, 360.0);
+        let mesh = Mesh::bent(&surface::flat(rect), rect.size(), 3.0);
+        // Rounded outwards, so never too small, and at most a pixel too large.
+        let exact = Rectangle::new((27, 47).into(), (646, 366).into());
+        let larger = Rectangle::new((26, 46).into(), (648, 368).into());
+        assert!(mesh.bounds().contains_rect(exact) && larger.contains_rect(mesh.bounds()));
+        for vertex in &mesh.vertices {
+            let offset = vec2(
+                f64::from(vertex.position[0] - vertex.local[0]),
+                f64::from(vertex.position[1] - vertex.local[1]),
+            );
+            assert!((offset - rect.min()).length() < 1e-3);
+        }
+        let indices = mesh.indices();
+        assert_eq!(indices.len(), (CELLS + 2) * (CELLS + 2) * 6);
+        assert!(
+            indices
+                .iter()
+                .all(|i| usize::from(*i) < mesh.vertices.len())
+        );
+    }
+
+    #[test]
+    fn scissor_rectangles_follow_the_output_transform() {
+        let rect = Rectangle::new((10, 20).into(), (30, 40).into());
+        // Row 0 at the bottom of the framebuffer, as for textures.
+        let plain = Clip {
+            projection: [0.02, 0.0, 0.0, 0.0, 0.01, 0.0, -1.0, -1.0, 1.0],
+            viewport: [100, 200],
+        };
+        assert_eq!(plain.scissor(rect), [10, 20, 30, 40]);
+        let flipped = Clip {
+            projection: [0.02, 0.0, 0.0, 0.0, -0.01, 0.0, -1.0, 1.0, 1.0],
+            viewport: [100, 200],
+        };
+        assert_eq!(flipped.scissor(rect), [10, 140, 30, 40]);
+    }
+}

@@ -1,0 +1,97 @@
+//! What aura runs on: a window of another desktop, or the hardware itself.
+
+use smithay::backend::egl::EGLDevice;
+use smithay::backend::renderer::ImportDma;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::input::keyboard::LedState;
+use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState};
+use tracing::warn;
+
+use crate::config;
+use crate::state::Aura;
+
+pub mod tty;
+pub mod winit;
+
+use tty::Tty;
+use winit::Winit;
+
+pub enum Backend {
+    Winit(Winit),
+    Tty(Tty),
+}
+
+impl Backend {
+    pub fn renderer(&mut self) -> &mut GlesRenderer {
+        match self {
+            Self::Winit(winit) => winit.renderer(),
+            Self::Tty(tty) => tty.renderer(),
+        }
+    }
+
+    fn tty(&mut self) -> Option<&mut Tty> {
+        match self {
+            Self::Winit(_) => None,
+            Self::Tty(tty) => Some(tty),
+        }
+    }
+
+    pub fn is_nested(&self) -> bool {
+        matches!(self, Self::Winit(_))
+    }
+
+    /// Whether cursors from the theme are ours to draw.
+    pub fn draws_cursor(&self) -> bool {
+        !self.is_nested()
+    }
+
+    /// Asks for a new frame on every output.
+    pub fn queue_redraw(&mut self) {
+        match self {
+            Self::Winit(winit) => winit.queue_redraw(),
+            Self::Tty(tty) => tty.queue_redraw(),
+        }
+    }
+
+    pub fn configure_devices(&mut self, config: &config::Input) {
+        if let Some(tty) = self.tty() {
+            tty.configure_devices(config);
+        }
+    }
+
+    pub fn show_leds(&mut self, leds: LedState) {
+        if let Some(tty) = self.tty() {
+            tty.show_leds(leds);
+        }
+    }
+
+    pub fn switch_terminal(&mut self, number: i32) {
+        if let Some(tty) = self.tty() {
+            tty.switch_terminal(number);
+        }
+    }
+
+    /// Lets clients hand over buffers without copying them.
+    pub fn announce_dmabuf(&mut self, state: &mut DmabufState, display: &DisplayHandle) {
+        let renderer = self.renderer();
+        let formats = renderer.dmabuf_formats();
+        let node = EGLDevice::device_for_display(renderer.egl_context().display())
+            .ok()
+            .and_then(|device| device.try_get_render_node().ok().flatten());
+        let feedback = node.and_then(|node| {
+            DmabufFeedbackBuilder::new(node.dev_id(), formats.clone())
+                .build()
+                .inspect_err(|err| warn!("cannot describe the GPU to clients: {err}"))
+                .ok()
+        });
+        match feedback {
+            Some(feedback) => {
+                state.create_global_with_default_feedback::<Aura>(display, &feedback);
+            }
+            None => {
+                state.create_global::<Aura>(display, formats);
+            }
+        }
+    }
+}

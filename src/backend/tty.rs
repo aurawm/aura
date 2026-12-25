@@ -1,0 +1,750 @@
+//! Runs aura on the hardware: screens through KMS, keyboards and mice through
+//! libinput, and the permission to use them from seatd or logind.
+//!
+//! Every screen is drawn at its own pace, right after it has shown the previous
+//! frame, and only while there is something new to show.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow};
+use smithay::backend::SwapBuffersError;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement, RenderFrameError};
+use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
+use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
+use smithay::backend::drm::{
+    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime,
+};
+use smithay::backend::egl::context::ContextPriority;
+use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
+use smithay::backend::input::InputEvent;
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::damage::Error as DamageError;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::session::libseat::{LibSeatSession, LibSeatSessionNotifier};
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
+use smithay::input::keyboard::LedState;
+use smithay::output::{Mode, Output, PhysicalProperties, Scale};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
+use smithay::reexports::drm::control::{Mode as DrmMode, ModeTypeFlags, connector, crtc};
+use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_server::backend::GlobalId;
+use smithay::utils::DeviceFd;
+use smithay_drm_extras::drm_scanner::DrmScanner;
+use tracing::{debug, info, warn};
+
+use crate::config;
+use crate::render::SceneElement;
+use crate::state::Aura;
+
+type Allocator = GbmAllocator<DrmDeviceFd>;
+type Exporter = GbmFramebufferExporter<DrmDeviceFd>;
+type Manager = DrmOutputManager<Allocator, Exporter, (), DrmDeviceFd>;
+type Surface = DrmOutput<Allocator, Exporter, (), DrmDeviceFd>;
+
+const FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
+/// Windows and the cursor may go to the screen without being copied. Overlay
+/// planes are left alone, too many drivers get them wrong.
+const PLANES: FrameFlags =
+    FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT.union(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+/// Screens with at least this many px per inch get a scale of 2 on their own.
+const DENSE: f64 = 192.0;
+/// How long to wait before drawing again if it keeps failing.
+const RETRY: Duration = Duration::from_secs(1);
+
+pub struct Tty {
+    /// The source of [`DrmEvent`]s, which holds on to the device.
+    watching: Option<(LoopHandle<'static, Aura>, RegistrationToken)>,
+    // Dropped in this order: the screens need the device, and the device needs
+    // the session to give the screens back.
+    monitors: Vec<Monitor>,
+    manager: Manager,
+    scanner: DrmScanner,
+    renderer: GlesRenderer,
+    devices: Vec<Device>,
+    libinput: Libinput,
+    session: LibSeatSession,
+}
+
+/// Everything that wakes aura up.
+pub struct Sources {
+    session: LibSeatSessionNotifier,
+    input: LibinputInputBackend,
+    screens: DrmDeviceNotifier,
+    udev: UdevBackend,
+}
+
+struct Monitor {
+    connector: connector::Handle,
+    output: Output,
+    global: GlobalId,
+    surface: Surface,
+    mode: DrmMode,
+    frame: Frame,
+    /// When the screen last showed a new frame.
+    refreshed: Duration,
+    failing: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Frame {
+    /// What is on the screen is all there is to see.
+    Idle,
+    /// Something changed, and the screen is ready for it.
+    Due,
+    /// On its way to the screen. `again` if something changed since.
+    Shown { again: bool },
+}
+
+impl Monitor {
+    fn interval(&self) -> Duration {
+        let refresh = Mode::from(self.mode).refresh.max(1_000);
+        Duration::from_secs_f64(1_000.0 / f64::from(refresh))
+    }
+
+    /// The first time after `now` at which the screen can show something new.
+    fn next_refresh(&self, now: Duration) -> Duration {
+        let interval = self.interval();
+        let since = now.saturating_sub(self.refreshed).as_nanos() % interval.as_nanos();
+        now + interval - Duration::from_nanos(since as u64)
+    }
+
+    fn queue_redraw(&mut self) {
+        self.frame = match self.frame {
+            Frame::Idle | Frame::Due => Frame::Due,
+            Frame::Shown { .. } => Frame::Shown { again: true },
+        };
+    }
+
+    /// Has to be called once the screen shows the last frame.
+    fn finish(&mut self) {
+        self.frame = match self.frame {
+            Frame::Shown { again: false } | Frame::Idle => Frame::Idle,
+            Frame::Shown { again: true } | Frame::Due => Frame::Due,
+        };
+    }
+
+    /// Returns whether there was anything new to show.
+    fn show(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        scene: &[SceneElement],
+        background: [f32; 4],
+    ) -> Result<bool, SwapBuffersError> {
+        let frame = (self.surface)
+            .render_frame(renderer, scene, background, PLANES)
+            .map_err(|err| match err {
+                RenderFrameError::PrepareFrame(err) => err.into(),
+                RenderFrameError::RenderFrame(DamageError::Rendering(err)) => err.into(),
+                RenderFrameError::RenderFrame(err) => SwapBuffersError::ContextLost(err.into()),
+            })?;
+        if frame.is_empty {
+            return Ok(false);
+        }
+        if frame.needs_sync()
+            && let PrimaryPlaneElement::Swapchain(picture) = &frame.primary_element
+        {
+            // The driver cannot wait for the GPU itself.
+            let _ = picture.sync.wait();
+        }
+        drop(frame);
+        self.surface.queue_frame(())?;
+        Ok(true)
+    }
+}
+
+impl Tty {
+    pub fn new() -> Result<(Self, Sources)> {
+        let (mut session, session_events) = LibSeatSession::new().context(
+            "cannot take over the screen. Start aura from a text console or inside another \
+             desktop, and make sure that seatd or systemd-logind is running",
+        )?;
+        let seat = session.seat();
+
+        let path = gpu(&seat)?;
+        info!("using {}", path.display());
+        let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK;
+        let fd = session
+            .open(&path, flags)
+            .with_context(|| format!("cannot open {}", path.display()))?;
+        let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+        let (drm, screens) =
+            DrmDevice::new(fd.clone(), true).context("cannot control the screens")?;
+        let gbm = GbmDevice::new(fd).context("cannot allocate buffers on the GPU")?;
+
+        // SAFETY: the display holds on to the GBM device it was created from.
+        let display =
+            unsafe { EGLDisplay::new(gbm.clone()) }.context("cannot use the GPU for drawing")?;
+        let device = EGLDevice::device_for_display(&display).ok();
+        if device.as_ref().is_none_or(EGLDevice::is_software) {
+            warn!("drawing without the help of a GPU, which is slow");
+        }
+        let node = device.and_then(|device| device.try_get_render_node().ok().flatten());
+        let context = EGLContext::new_with_priority(&display, ContextPriority::High)
+            .context("cannot use the GPU for drawing")?;
+        // SAFETY: the context was just created and is not used anywhere else.
+        let renderer = unsafe { GlesRenderer::new(context) }.context("cannot use OpenGL ES")?;
+
+        let usage = GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT;
+        let formats = renderer.egl_context().dmabuf_render_formats().clone();
+        let manager = Manager::new(
+            drm,
+            GbmAllocator::new(gbm.clone(), usage),
+            GbmFramebufferExporter::new(gbm.clone(), node),
+            Some(gbm),
+            FORMATS,
+            formats.iter().copied(),
+        );
+
+        let interface = LibinputSessionInterface::from(session.clone());
+        let mut libinput = Libinput::new_with_udev(interface);
+        libinput
+            .udev_assign_seat(&seat)
+            .map_err(|()| anyhow!("cannot find the input devices of {seat}"))?;
+
+        let sources = Sources {
+            session: session_events,
+            input: LibinputInputBackend::new(libinput.clone()),
+            screens,
+            udev: UdevBackend::new(&seat).context("cannot watch for new screens")?,
+        };
+        let tty = Self {
+            watching: None,
+            monitors: Vec::new(),
+            manager,
+            scanner: DrmScanner::new(),
+            renderer,
+            devices: Vec::new(),
+            libinput,
+            session,
+        };
+        Ok((tty, sources))
+    }
+
+    /// Turns the screens on and starts processing events.
+    pub fn start(state: &mut Aura, sources: Sources) -> Result<()> {
+        let events = state.event_loop.clone();
+        events
+            .insert_source(sources.session, |event, _, state| match event {
+                SessionEvent::PauseSession => pause(state),
+                SessionEvent::ActivateSession => resume(state),
+            })
+            .map_err(|err| err.error)?;
+        events
+            .insert_source(sources.input, |event, _, state| {
+                let leds = state.keyboard.led_state();
+                if let Some(tty) = state.backend.tty() {
+                    match &event {
+                        InputEvent::DeviceAdded { device } => {
+                            let mut device = device.clone();
+                            configure(&mut device, &state.config.input);
+                            device.led_update(Led::from(leds));
+                            tty.devices.push(device);
+                        }
+                        InputEvent::DeviceRemoved { device } => {
+                            tty.devices.retain(|other| other != device);
+                        }
+                        _ => {}
+                    }
+                }
+                state.process_input(event);
+            })
+            .map_err(|err| err.error)?;
+        let screens = events
+            .insert_source(sources.screens, |event, metadata, state| match event {
+                DrmEvent::VBlank(crtc) => refreshed(state, crtc, metadata.take()),
+                DrmEvent::Error(err) => warn!("the GPU reports an error: {err}"),
+            })
+            .map_err(|err| err.error)?;
+        if let Some(tty) = state.backend.tty() {
+            tty.watching = Some((events.clone(), screens));
+        }
+        events
+            .insert_source(sources.udev, |event, _, state| {
+                if let UdevEvent::Changed { device_id } = event
+                    && let Some(tty) = state.backend.tty()
+                    && tty.manager.device().device_id() == device_id
+                {
+                    connect(state);
+                }
+            })
+            .map_err(|err| err.error)?;
+
+        connect(state);
+        if state.outputs.is_empty() {
+            warn!("there is no screen, waiting for one");
+        }
+        Ok(())
+    }
+
+    pub fn renderer(&mut self) -> &mut GlesRenderer {
+        &mut self.renderer
+    }
+
+    pub fn queue_redraw(&mut self) {
+        for monitor in &mut self.monitors {
+            monitor.queue_redraw();
+        }
+    }
+
+    pub fn configure_devices(&mut self, config: &config::Input) {
+        for device in &mut self.devices {
+            configure(device, config);
+        }
+    }
+
+    pub fn show_leds(&mut self, leds: LedState) {
+        for device in &mut self.devices {
+            device.led_update(leds.into());
+        }
+    }
+
+    pub fn switch_terminal(&mut self, number: i32) {
+        if let Err(err) = self.session.change_vt(number) {
+            warn!("cannot switch to terminal {number}: {err}");
+        }
+    }
+
+    fn monitor(&mut self, output: &Output) -> Option<&mut Monitor> {
+        (self.monitors.iter_mut()).find(|monitor| monitor.output == *output)
+    }
+}
+
+impl Drop for Tty {
+    fn drop(&mut self) {
+        if let Some((events, screens)) = self.watching.take() {
+            events.remove(screens);
+        }
+    }
+}
+
+/// The device file of the GPU the screens are connected to.
+fn gpu(seat: &str) -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("AURA_DRM_DEVICE") {
+        return Ok(path.into());
+    }
+    let primary = primary_gpu(seat).context("cannot look for a GPU")?;
+    let any = || all_gpus(seat).ok()?.into_iter().next();
+    primary.or_else(any).context("there is no GPU")
+}
+
+fn configure(device: &mut Device, config: &config::Input) {
+    let touchpad = device.config_tap_finger_count() > 0;
+    let (speed, acceleration, natural) = match touchpad {
+        true => {
+            let config = &config.touchpad;
+            (config.speed, config.acceleration, config.natural_scroll)
+        }
+        false => {
+            let config = &config.mouse;
+            (config.speed, config.acceleration, config.natural_scroll)
+        }
+    };
+    // Every device supports only some of these, and says so with an error.
+    if device.config_accel_is_available() {
+        let _ = device.config_accel_set_speed(speed.clamp(-1.0, 1.0));
+        let _ = device.config_accel_set_profile(match acceleration {
+            true => AccelProfile::Adaptive,
+            false => AccelProfile::Flat,
+        });
+    }
+    if device.config_scroll_has_natural_scroll() {
+        let _ = device.config_scroll_set_natural_scroll_enabled(natural);
+    }
+    if touchpad {
+        let _ = device.config_tap_set_enabled(config.touchpad.tap);
+        let _ = device.config_dwt_set_enabled(config.touchpad.disable_while_typing);
+    }
+}
+
+// --- screens ---------------------------------------------------------------
+
+/// Brings the outputs in line with what is plugged in and configured.
+pub fn connect(state: &mut Aura) {
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
+    if let Err(err) = tty.scanner.scan_connectors(tty.manager.device()) {
+        return warn!("cannot tell which screens are plugged in: {err}");
+    }
+    let config = &state.config.output;
+    let plugged: Vec<_> = tty
+        .scanner
+        .crtcs()
+        .filter(|(connector, _)| !connector.modes().is_empty())
+        .filter(|(connector, _)| {
+            config
+                .get(&name(connector))
+                .is_none_or(|config| !config.off)
+        })
+        .map(|(connector, crtc)| (connector.clone(), crtc))
+        .collect();
+
+    let stays = |monitor: &mut Monitor| {
+        (plugged.iter()).any(|(connector, crtc)| {
+            (connector.handle(), *crtc) == (monitor.connector, monitor.surface.crtc())
+        })
+    };
+    let gone: Vec<_> = tty
+        .monitors
+        .extract_if(.., |monitor| !stays(monitor))
+        .collect();
+    for monitor in gone {
+        state.display.remove_global::<Aura>(monitor.global);
+        state.remove_output(&monitor.output);
+    }
+    for (connector, crtc) in &plugged {
+        if let Err(err) = set_up(state, connector, *crtc) {
+            warn!("cannot use the screen {}: {err:#}", name(connector));
+        }
+    }
+    place(state);
+    state.needs_redraw = true;
+}
+
+fn name(connector: &connector::Info) -> String {
+    let kind = connector.interface().as_str();
+    format!("{kind}-{}", connector.interface_id())
+}
+
+/// Adds a screen, or applies the configuration to one that is there already.
+fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> Result<()> {
+    let Some(tty) = state.backend.tty() else {
+        return Ok(());
+    };
+    let name = name(connector);
+    let config = state.config.output.get(&name).cloned().unwrap_or_default();
+    let mode = choose_mode(connector.modes(), config.mode).context("it has no modes")?;
+    let known = (tty.monitors.iter()).position(|m| m.connector == connector.handle());
+    let nothing = DrmOutputRenderElements::<_, SceneElement>::default();
+
+    let output = match known {
+        Some(index) => {
+            let monitor = &mut tty.monitors[index];
+            if monitor.mode != mode {
+                (monitor.surface)
+                    .use_mode(mode, &mut tty.renderer, &nothing)
+                    .map_err(|err| anyhow!("{err}"))
+                    .context("cannot change the mode")?;
+                monitor.mode = mode;
+            }
+            monitor.output.clone()
+        }
+        None => {
+            let (width, height) = connector.size().unwrap_or((0, 0));
+            Output::new(
+                name.clone(),
+                PhysicalProperties {
+                    size: (width as i32, height as i32).into(),
+                    subpixel: connector.subpixel().into(),
+                    make: "Unknown".into(),
+                    model: name.clone(),
+                },
+            )
+        }
+    };
+    let scale = config
+        .scale
+        .unwrap_or_else(|| natural_scale(mode.size().0, connector.size()));
+    output.set_preferred(mode.into());
+    output.change_current_state(
+        Some(mode.into()),
+        None,
+        Some(Scale::Fractional(scale.clamp(0.5, 8.0))),
+        None,
+    );
+    if known.is_some() {
+        return Ok(());
+    }
+
+    let surface = tty
+        .manager
+        .initialize_output(
+            crtc,
+            mode,
+            &[connector.handle()],
+            &output,
+            None,
+            &mut tty.renderer,
+            &nothing,
+        )
+        .map_err(|err| anyhow!("{err}"))?;
+    let (width, height) = mode.size();
+    info!(
+        "{name} shows {width}x{height}@{} at scale {scale}",
+        mode.vrefresh()
+    );
+    tty.monitors.push(Monitor {
+        connector: connector.handle(),
+        global: output.create_global::<Aura>(&state.display),
+        output: output.clone(),
+        surface,
+        mode,
+        frame: Frame::Due,
+        refreshed: Duration::ZERO,
+        failing: false,
+    });
+    let is_first = state.outputs.is_empty();
+    state.add_output(output);
+    if is_first {
+        let center = state.shell.screens()[0].area.center().into();
+        let under = state.under(center);
+        state.point_at(center, &under, 0);
+    }
+    Ok(())
+}
+
+/// The mode that was asked for, or the one the screen likes best.
+fn choose_mode(modes: &[DrmMode], wanted: Option<config::Mode>) -> Option<DrmMode> {
+    let offers: Vec<_> = (modes.iter())
+        .map(|mode| Offer {
+            size: mode.size(),
+            refresh: f64::from(Mode::from(*mode).refresh) / 1000.0,
+            preferred: mode.mode_type().contains(ModeTypeFlags::PREFERRED),
+        })
+        .collect();
+    modes.get(best_offer(&offers, wanted)).copied()
+}
+
+/// What matters about a mode for choosing one.
+struct Offer {
+    size: (u16, u16),
+    refresh: f64,
+    preferred: bool,
+}
+
+fn best_offer(offers: &[Offer], wanted: Option<config::Mode>) -> usize {
+    if let Some(wanted) = wanted {
+        let fitting = (offers.iter().enumerate()).filter(|(_, offer)| offer.size == wanted.size);
+        // Without a refresh rate the highest one is as close as it gets.
+        let distance = |offer: &Offer| match wanted.refresh {
+            Some(hz) => (offer.refresh - hz).abs(),
+            None => -offer.refresh,
+        };
+        let best = fitting.min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)));
+        if let Some((index, _)) = best {
+            return index;
+        }
+        let (width, height) = wanted.size;
+        warn!("the screen cannot show {width}x{height}, using what it prefers");
+    }
+    offers.iter().position(|offer| offer.preferred).unwrap_or(0)
+}
+
+/// 2 for screens so dense that everything would be tiny, otherwise 1.
+fn natural_scale(pixels: u16, millimeters: Option<(u32, u32)>) -> f64 {
+    match millimeters {
+        Some((width, _)) if width > 0 => {
+            let density = f64::from(pixels) / (f64::from(width) / 25.4);
+            if density >= DENSE { 2.0 } else { 1.0 }
+        }
+        _ => 1.0,
+    }
+}
+
+/// Puts every screen where it was configured to be, and the others next to
+/// each other to the right of those.
+fn place(state: &mut Aura) {
+    let configured = |output: &Output| {
+        let config = state.config.output.get(&output.name())?;
+        config.position
+    };
+    let (fixed, free): (Vec<_>, Vec<_>) = (state.outputs.iter().cloned())
+        .map(|output| (configured(&output), output))
+        .partition(|(position, _)| position.is_some());
+    let mut end = 0;
+    for (position, output) in fixed.into_iter().chain(free) {
+        let position = position.map_or((end, 0), |[x, y]| (x, y));
+        output.change_current_state(None, None, None, Some(position.into()));
+        state.arrange_output(&output);
+        let screen = (state.shell.screens().iter()).find(|s| s.name == output.name());
+        end = screen.map_or(end, |s| end.max(s.area.max().x as i32));
+    }
+}
+
+// --- the session -----------------------------------------------------------
+
+/// Somebody switched to another terminal.
+fn pause(state: &mut Aura) {
+    if let Some(tty) = state.backend.tty() {
+        tty.libinput.suspend();
+        tty.manager.pause();
+    }
+}
+
+fn resume(state: &mut Aura) {
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
+    if tty.libinput.resume().is_err() {
+        warn!("cannot get the input devices back");
+    }
+    if let Err(err) = tty.manager.activate(false) {
+        warn!("cannot get the screens back: {err}");
+    }
+    connect(state);
+    if let Some(tty) = state.backend.tty() {
+        for monitor in &mut tty.monitors {
+            monitor.frame = Frame::Due;
+        }
+    }
+}
+
+// --- frames ----------------------------------------------------------------
+
+/// Draws on every screen that is ready for something new.
+pub fn draw(state: &mut Aura) {
+    let now = Duration::from(state.clock.now());
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
+    if !tty.manager.device().is_active() {
+        return;
+    }
+    let due: Vec<_> = (tty.monitors.iter())
+        .filter(|monitor| monitor.frame == Frame::Due)
+        .map(|monitor| monitor.output.clone())
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    // Everything moves at the pace of the fastest screen, because time cannot
+    // go back for the others.
+    let next = tty.monitors.iter().map(|monitor| monitor.next_refresh(now));
+    let next = next.min().unwrap_or(now);
+    state.advance(next);
+    for output in due {
+        draw_on(state, &output, now);
+    }
+}
+
+fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
+    let scene = state.scene(output);
+    let background = state.config.theme.background.0;
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
+    let Some(monitor) = (tty.monitors.iter_mut()).find(|m| m.output == *output) else {
+        return;
+    };
+    let shown = monitor.show(&mut tty.renderer, &scene, background);
+    monitor.frame = Frame::Shown {
+        again: shown.is_err(),
+    };
+    let rest = match &shown {
+        // The screen reports when it got there.
+        Ok(true) => None,
+        // It does not when nothing changed. Whoever is waiting to draw the next
+        // frame should still not have to wait for longer than usual.
+        Ok(false) => Some(monitor.next_refresh(now) - now),
+        // Happens when the session is about to be paused, for example.
+        Err(SwapBuffersError::TemporaryFailure(err)) => {
+            debug!("cannot draw on {} right now: {err}", output.name());
+            Some(monitor.interval())
+        }
+        Err(err) if monitor.failing => {
+            warn!("still cannot draw on {}: {err}", output.name());
+            Some(RETRY)
+        }
+        Err(err) => {
+            warn!("cannot draw on {}: {err}", output.name());
+            // Most likely somebody else had the screen in the meantime.
+            if let Err(err) = tty.manager.device_mut().reset_state() {
+                warn!("cannot reset the screens: {err}");
+            }
+            Some(monitor.interval())
+        }
+    };
+    monitor.failing = matches!(
+        shown,
+        Err(SwapBuffersError::ContextLost(_) | SwapBuffersError::AlreadySwapped)
+    );
+    if let Some(rest) = rest {
+        finish_after(state, output, rest);
+    }
+    state.send_frames(output);
+}
+
+/// The screen shows the last frame it was given.
+fn refreshed(state: &mut Aura, crtc: crtc::Handle, metadata: Option<DrmEventMetadata>) {
+    let now = Duration::from(state.clock.now());
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
+    let monitor = tty.monitors.iter_mut().find(|m| m.surface.crtc() == crtc);
+    let Some(monitor) = monitor else { return };
+    if let Err(err) = monitor.surface.frame_submitted() {
+        warn!("cannot finish a frame: {err}");
+    }
+    let time = match metadata.map(|metadata| metadata.time) {
+        Some(DrmEventTime::Monotonic(time)) if !time.is_zero() => time,
+        _ => now,
+    };
+    let interval = monitor.interval();
+    let early = (monitor.refreshed + interval).saturating_sub(time);
+    if early > interval / 2 {
+        // Virtual screens take whatever they are given at once. Without this
+        // aura would draw as fast as it can.
+        monitor.refreshed += interval;
+        let output = monitor.output.clone();
+        return finish_after(state, &output, early);
+    }
+    monitor.refreshed = time;
+    monitor.finish();
+}
+
+fn finish_after(state: &Aura, output: &Output, delay: Duration) {
+    let output = output.clone();
+    let timer = state
+        .event_loop
+        .insert_source(Timer::from_duration(delay), move |_, _, state| {
+            if let Some(monitor) = state.backend.tty().and_then(|tty| tty.monitor(&output)) {
+                monitor.finish();
+            }
+            TimeoutAction::Drop
+        });
+    if let Err(err) = timer {
+        warn!("cannot schedule the next frame: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mode_is_the_configured_one_or_the_preferred_one() {
+        let offer = |width, height, refresh, preferred| Offer {
+            size: (width, height),
+            refresh,
+            preferred,
+        };
+        let offers = [
+            offer(1920, 1080, 60.0, false),
+            offer(2560, 1440, 59.95, true),
+            offer(2560, 1440, 143.9, false),
+        ];
+        let choose = |text: &str| best_offer(&offers, Some(text.parse().unwrap()));
+        assert_eq!(best_offer(&offers, None), 1);
+        assert_eq!(choose("1920x1080"), 0);
+        assert_eq!(choose("2560x1440"), 2);
+        assert_eq!(choose("2560x1440@60"), 1);
+        assert_eq!(choose("3840x2160"), 1);
+        assert_eq!(best_offer(&offers[..1], None), 0);
+    }
+
+    #[test]
+    fn only_dense_screens_are_scaled() {
+        assert_eq!(natural_scale(1600, Some((309, 174))), 1.0);
+        assert_eq!(natural_scale(1920, Some((309, 174))), 1.0);
+        assert_eq!(natural_scale(2560, Some((597, 336))), 1.0);
+        assert_eq!(natural_scale(2880, Some((302, 189))), 2.0);
+        assert_eq!(natural_scale(3840, Some((0, 0))), 1.0);
+        assert_eq!(natural_scale(3840, None), 1.0);
+    }
+}

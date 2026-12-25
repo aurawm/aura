@@ -1,0 +1,204 @@
+# aura configuration.
+#
+# Copy this file to ~/.config/aura/config.toml and keep only what you change:
+# anything left out uses the value shown here. mod+shift+r applies changes
+# while aura is running, which is the easiest way to tune [physics].
+
+# Key that all bindings below call "mod". The second one is used when aura runs
+# as a window inside another desktop, whose own shortcuts would get in the way.
+# super, alt, ctrl or shift.
+modifier = "super"
+nested-modifier = "alt"
+
+# Commands for the "terminal" and "launcher" actions. Empty means the first
+# common one that is installed.
+terminal = ""
+launcher = ""
+
+# Commands to run once at startup, for example ["waybar", "swaybg -i ~/bg.png"].
+autostart = []
+
+[layout]
+# Space between tiles, and between tiles and the screen edges, in px.
+gap = 10
+margin = 10
+
+[theme]
+background = "#14151f"
+border-width = 2
+corner-radius = 12
+# Two colours make a gradient.
+border-focused = ["#7dcfff", "#bb9af7"]
+border-unfocused = ["#2f3348", "#2f3348"]
+# Borders light up in this colour when something hits their window, the more
+# opaque the brighter. "#00000000" turns it off.
+border-impact = "#ffffffe0"
+shadow = "#00000099"
+shadow-size = 28
+# Opacity of a window while you carry it.
+carried-opacity = 0.93
+
+[cursor]
+# Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE.
+theme = ""
+size = 0
+
+[input]
+focus-follows-mouse = true
+
+[input.keyboard]
+# XKB names, for example layout = "us,jp" and options = "ctrl:nocaps". Without a
+# layout aura uses the one your system is set to, which localectl shows.
+layout = ""
+variant = ""
+model = ""
+options = ""
+# Repeats per second, and ms before a held key starts repeating.
+repeat-rate = 30
+repeat-delay = 300
+
+[input.mouse]
+# -1 (slowest) to 1 (fastest).
+speed = 0.0
+acceleration = true
+natural-scroll = false
+
+[input.touchpad]
+speed = 0.0
+acceleration = true
+natural-scroll = true
+tap = true
+disable-while-typing = true
+
+# One section per screen. They only matter when aura is not running in a window.
+# The names are in the log at startup.
+#
+# [output.eDP-1]
+# off = false
+# mode = "1920x1080@60"    # the refresh rate is optional
+# scale = 1.5              # how much larger than 1:1 everything is
+# position = [0, 0]        # top left corner next to the others, in scaled px
+
+# ---------------------------------------------------------------- physics ---
+
+# How a window resists being bent out of shape.
+[physics.jelly]
+# Hz. Higher is stiffer.
+frequency = 5.5
+# 0 wobbles forever, 1 does not wobble at all.
+damping = 0.2
+# Largest deformation, as a fraction of the window's shorter side.
+max-stretch = 0.3
+
+# How a window hangs from the cursor while you carry it.
+[physics.hold]
+# 0 pinches the window at one point, 1 glues it rigidly to the cursor.
+grip = 0.12
+# px/s². Makes a window sag from the corner you hold.
+gravity = 2600.0
+# 1/s. Makes a window trail behind the cursor.
+air-drag = 2.4
+# Hz. How fast a tilted window swings back upright.
+upright = 1.5
+# 0 swings forever, 1 returns upright without swinging.
+upright-damping = 0.3
+# How far you have to pull, in px, before a tile tears free.
+tear-distance = 56.0
+# Size of a carried window relative to its normal size.
+zoom = 0.94
+# A carried tile is shrunk until it covers at most this fraction of the screen.
+max-screen-fraction = 0.62
+
+# The spring that pulls a window into its slot.
+[physics.tile]
+# Hz. Higher snaps faster.
+frequency = 3.4
+# Below 1 a window overshoots its slot, at 1 it does not.
+damping = 0.7
+
+# What happens when a carried window slams into its slot.
+[physics.impact]
+# How hard its slot pulls a window in once you let go, in px/s². Higher slams
+# harder.
+pull = 14000.0
+# Fraction of the landing speed the window loses to its surroundings.
+transfer = 0.55
+# How hard the shock wave hits the other windows. 0 turns it off.
+strength = 1.0
+# px, and px/s.
+reach = 1100.0
+speed = 3200.0
+
+# Letting go of a window while the cursor is still moving.
+[physics.throw]
+# Cursor speed in px/s above which letting go is a throw.
+min-speed = 900.0
+# A thrown tile lands where the cursor would be this many seconds later.
+lead = 0.2
+# 1/s. How fast a thrown floating window slows down.
+friction = 2.2
+# Share of its speed a floating window keeps when it bounces off an edge.
+bounce = 0.6
+
+# --------------------------------------------------------------- bindings ---
+
+# Your own bindings are added to these. Set one to "none" to remove it.
+#
+# mod + left drag    grab a window, throw it, or tear it out of its tile
+# mod + right drag   resize
+#
+# Actions: terminal, launcher, spawn <command>, close, toggle-floating,
+# toggle-fullscreen, focus <side>, move <side>, resize <side>, workspace <1-9>,
+# send-to <1-9>, reload, quit, none. A side is left, right, up or down.
+[binds]
+"mod+return" = "terminal"
+"mod+d" = "launcher"
+"mod+q" = "close"
+"mod+space" = "toggle-floating"
+"mod+f" = "toggle-fullscreen"
+
+"mod+h" = "focus left"
+"mod+j" = "focus down"
+"mod+k" = "focus up"
+"mod+l" = "focus right"
+"mod+left" = "focus left"
+"mod+down" = "focus down"
+"mod+up" = "focus up"
+"mod+right" = "focus right"
+
+"mod+shift+h" = "move left"
+"mod+shift+j" = "move down"
+"mod+shift+k" = "move up"
+"mod+shift+l" = "move right"
+"mod+shift+left" = "move left"
+"mod+shift+down" = "move down"
+"mod+shift+up" = "move up"
+"mod+shift+right" = "move right"
+
+"mod+ctrl+h" = "resize left"
+"mod+ctrl+j" = "resize down"
+"mod+ctrl+k" = "resize up"
+"mod+ctrl+l" = "resize right"
+
+"mod+1" = "workspace 1"
+"mod+2" = "workspace 2"
+"mod+3" = "workspace 3"
+"mod+4" = "workspace 4"
+"mod+5" = "workspace 5"
+"mod+6" = "workspace 6"
+"mod+7" = "workspace 7"
+"mod+8" = "workspace 8"
+"mod+9" = "workspace 9"
+
+"mod+shift+1" = "send-to 1"
+"mod+shift+2" = "send-to 2"
+"mod+shift+3" = "send-to 3"
+"mod+shift+4" = "send-to 4"
+"mod+shift+5" = "send-to 5"
+"mod+shift+6" = "send-to 6"
+"mod+shift+7" = "send-to 7"
+"mod+shift+8" = "send-to 8"
+"mod+shift+9" = "send-to 9"
+
+"mod+shift+r" = "reload"
+"mod+shift+e" = "quit"

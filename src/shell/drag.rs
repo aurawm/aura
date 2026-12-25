@@ -1,0 +1,252 @@
+//! Picking up a window, carrying it around, and dropping or throwing it.
+//!
+//! A tile first clings to its slot and stretches. Pulled far enough it tears
+//! free, and from then on the layout shows live where it would land: the other
+//! windows make room under the cursor. The spot it was torn out of stays
+//! reserved, so that changing your mind never scrambles the layout.
+
+use super::{REACHABLE, Shell, Trail, WindowId};
+use crate::geom::{Rect, Vec2, vec2};
+use crate::layout::Place;
+use crate::physics::Impact;
+
+/// How long the cursor has to stay over a spot, in seconds, before windows make
+/// room there. Keeps a quick pass over many tiles from stirring them all up.
+const DWELL: f64 = 0.06;
+/// Cursor speed, in px/s, above which it is only passing through.
+const PASSING_SPEED: f64 = 1300.0;
+/// Speed, in px/s, of the jolt a tile gives its neighbours when it tears free.
+const RECOIL: f64 = 700.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Target {
+    pub workspace: usize,
+    pub place: Place,
+}
+
+/// The spot a tile was torn out of.
+#[derive(Debug)]
+struct Hole {
+    target: Target,
+    rect: Rect,
+}
+
+#[derive(Debug)]
+pub(super) struct Drag {
+    pub id: WindowId,
+    /// The held point, relative to the window.
+    uv: Vec2,
+    start: Vec2,
+    cursor: Vec2,
+    trail: Trail,
+    /// False while the window is still stuck to its slot.
+    carried: bool,
+    hole: Option<Hole>,
+    /// Where a carried tile would land right now.
+    pub target: Option<Target>,
+    /// Where it would land if the cursor stays, and since when it has.
+    candidate: Option<(Target, f64)>,
+}
+
+impl Shell {
+    pub fn is_dragging(&self, id: WindowId) -> bool {
+        self.drag.as_ref().is_some_and(|drag| drag.id == id)
+    }
+
+    pub fn begin_drag(&mut self, id: WindowId, cursor: Vec2, now: f64) {
+        self.set_fullscreen(id, false);
+        let (Some(window), Some(body)) = (self.windows.get(&id), self.world.body(id)) else {
+            return;
+        };
+        if window.closing.is_some() || self.drag.is_some() {
+            return;
+        }
+        let hold = &self.world.params().hold;
+        let uv = body.upright_rect().uv_of(cursor);
+        let floating = window.is_floating();
+        let mut zoom = hold.zoom;
+        let mut slot = None;
+        if !floating {
+            slot = Some(window.slot);
+            if let Some(screen) = self.screens.get(self.workspaces[window.workspace].screen) {
+                let limit = screen.area.size() * hold.max_screen_fraction;
+                zoom = zoom
+                    .min(limit.x / window.slot.w.max(1.0))
+                    .min(limit.y / window.slot.h.max(1.0));
+            }
+        }
+        self.world.grab(id, uv, cursor, slot, zoom);
+        let mut trail = Trail::default();
+        trail.push(now, cursor);
+        self.drag = Some(Drag {
+            id,
+            uv,
+            start: cursor,
+            cursor,
+            trail,
+            carried: floating,
+            hole: None,
+            target: None,
+            candidate: None,
+        });
+        self.focus(id);
+    }
+
+    pub fn drag_to(&mut self, cursor: Vec2, now: f64) {
+        let tear_distance = self.world.params().hold.tear_distance;
+        let Some(drag) = &mut self.drag else { return };
+        drag.cursor = cursor;
+        drag.trail.push(now, cursor);
+        let torn = !drag.carried && (cursor - drag.start).length() > tear_distance;
+        if let Some(body) = self.world.body_mut(drag.id) {
+            body.drag_to(cursor);
+        }
+        if torn {
+            self.tear_out();
+        }
+    }
+
+    /// Lets go. The window flies on with whatever speed the cursor had.
+    pub fn end_drag(&mut self, now: f64) {
+        let Some(drag) = self.drag.take() else { return };
+        let id = drag.id;
+        let throw = self.world.params().throw.clone();
+        let velocity = drag.trail.velocity(now);
+        let thrown = drag.carried && velocity.length() >= throw.min_speed;
+        if thrown && let Some(body) = self.world.body_mut(id) {
+            body.set_velocity(velocity);
+        }
+
+        if let Some(hole) = drag.hole {
+            let landing = match thrown {
+                true => drag.cursor + velocity * throw.lead,
+                false => drag.cursor,
+            };
+            let target = self.target_at(landing, Some(&hole)).unwrap_or(hole.target);
+            self.move_to_workspace(id, target.workspace);
+            let tree = &mut self.workspaces[target.workspace].tree;
+            tree.insert(id, &target.place);
+        } else if let Some(rect) = self.windows[&id].floating {
+            let size = rect.size();
+            let dropped = Rect::from_min_size(drag.cursor - size.scale(drag.uv), size).round();
+            self.put_floating(id, dropped, drag.cursor, thrown);
+        }
+        self.focus(id);
+        // Sends the body to its slot, or back to it if it was never torn out.
+        self.arrange();
+    }
+
+    fn put_floating(&mut self, id: WindowId, rect: Rect, cursor: Vec2, thrown: bool) {
+        let Some(screen) = self.screen_at(cursor).map(|i| &self.screens[i]) else {
+            return;
+        };
+        let (usable, workspace) = (screen.usable, screen.workspace);
+        if thrown && let Some(body) = self.world.body_mut(id) {
+            body.glide(usable);
+        }
+        self.move_to_workspace(id, workspace);
+        let window = self.windows.get_mut(&id).expect("caller checked");
+        window.slot = reachable(rect, usable);
+        window.floating = Some(window.slot);
+    }
+
+    /// Changes which workspace a window that is in no tree belongs to.
+    pub(super) fn move_to_workspace(&mut self, id: WindowId, index: usize) {
+        for workspace in &mut self.workspaces {
+            workspace.focus.retain(|other| *other != id);
+        }
+        self.workspaces[index].fullscreen = None;
+        self.windows.get_mut(&id).expect("caller checked").workspace = index;
+    }
+
+    fn tear_out(&mut self) {
+        let Some(drag) = &mut self.drag else { return };
+        let window = &self.windows[&drag.id];
+        let rect = window.slot;
+        let Some(place) = self.workspaces[window.workspace].tree.remove(drag.id) else {
+            return;
+        };
+        let target = Target {
+            workspace: window.workspace,
+            place,
+        };
+        drag.carried = true;
+        drag.target = Some(target.clone());
+        drag.hole = Some(Hole { target, rect });
+
+        let (id, pull) = (drag.id, drag.cursor - drag.start);
+        if let Some(body) = self.world.body_mut(id) {
+            body.tear();
+        }
+        self.world.shock(
+            id,
+            Impact {
+                slot: rect,
+                direction: pull.normalized(),
+                speed: RECOIL,
+            },
+        );
+        self.arrange();
+    }
+
+    /// Where a tile dropped at `point` would go.
+    fn target_at(&self, point: Vec2, hole: Option<&Hole>) -> Option<Target> {
+        let screen = self.screen_at(point)?;
+        let workspace = self.screens[screen].workspace;
+        if let Some(hole) = hole
+            && hole.target.workspace == workspace
+            && hole.rect.contains(point)
+        {
+            return Some(hole.target.clone());
+        }
+        let area = self.tiling_area(screen);
+        let point = vec2(
+            point.x.clamp(area.x, area.max().x),
+            point.y.clamp(area.y, area.max().y),
+        );
+        let tree = &self.workspaces[workspace].tree;
+        Some(Target {
+            workspace,
+            place: tree.place_at(point, area, self.gap),
+        })
+    }
+
+    /// Updates where the other windows make room for a carried tile.
+    pub(super) fn retarget(&mut self, now: f64) {
+        let Some(drag) = &self.drag else { return };
+        if !drag.carried || self.windows[&drag.id].is_floating() {
+            return;
+        }
+        let target = self.target_at(drag.cursor, drag.hole.as_ref());
+        let drag = self.drag.as_mut().expect("checked above");
+        let passing = drag.trail.velocity(now).length() > PASSING_SPEED;
+        if passing || target == drag.target {
+            drag.candidate = None;
+            return;
+        }
+        match (&drag.candidate, target) {
+            (Some((candidate, since)), Some(target)) if *candidate == target => {
+                if now - since >= DWELL {
+                    drag.candidate = None;
+                    drag.target = Some(target);
+                    self.arrange();
+                }
+            }
+            (_, target) => drag.candidate = target.map(|target| (target, now)),
+        }
+    }
+}
+
+/// Moves a window so far that enough of it stays on screen to grab it again.
+fn reachable(rect: Rect, screen: Rect) -> Rect {
+    let keep = vec2(REACHABLE.min(rect.w), REACHABLE.min(rect.h));
+    let min = screen.min() - rect.size() + keep;
+    let max = screen.max() - keep;
+    Rect::from_min_size(
+        vec2(
+            rect.x.clamp(min.x, max.x.max(min.x)),
+            rect.y.clamp(min.y, max.y.max(min.y)),
+        ),
+        rect.size(),
+    )
+}

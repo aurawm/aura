@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=aura
+Comment=A tiling Wayland compositor where windows are physical objects
+Exec=aura
+Type=Application
+DesktopNames=aura

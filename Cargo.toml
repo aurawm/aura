@@ -1,0 +1,47 @@
+[package]
+name = "aura"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A tiling Wayland compositor where windows are physical objects"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+smithay-drm-extras = { version = "0.1", default-features = false }
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+xcursor = "0.3"
+
+[dependencies.smithay]
+version = "0.7.1"
+default-features = false
+features = [
+    "backend_drm",
+    "backend_egl",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_session_libseat",
+    "backend_udev",
+    "backend_winit",
+    "desktop",
+    "renderer_gl",
+    "wayland_frontend",
+]
+
+# The simulation and the mesh run every frame, so an unoptimised build is not
+# representative of how the compositor feels.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"

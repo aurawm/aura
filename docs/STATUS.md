@@ -1,22 +1,62 @@
 # Project Status
 
-Last reviewed: <YYYY-MM-DD>
+Last reviewed: 2026-12-25
 
 ## Current State
 
-<Briefly describe what exists and works today.>
+aura 0.1.0 is a working compositor. It tiles, floats, carries and throws windows,
+runs in a window of another desktop or directly on the screen, and ordinary
+Wayland programs work in it. It is brand new: so far scripts have used it, not
+people, and there is no release.
 
 ## Verified
 
-- <Capability or behavior, with the evidence or check used.>
+- **Simulation, layout and window model** by unit tests (`cargo test`). One of them
+  performs thousands of random actions on several screens and checks after each
+  that every window is in exactly one place.
+- **Handling windows.** Scripts moved a virtual pointer and pressed keys in a
+  headless sway, and the resulting pictures were looked at: tearing a tile out,
+  swinging, making room, landing, throwing, bouncing off edges, resizing, floating,
+  fullscreen, workspaces, and a program that dies while its window is carried.
+- **Programs.** kitty, Firefox with its menus and drop-down lists and with text
+  dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
+  input with fcitx5 and mozc.
+- **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
+- **On the screen** of a virtual machine with seatd, drawn by the GPU and without
+  one: typing, dragging, switching consoles, both ways to quit, plugging a second
+  monitor in and out, and changing its mode, scale and position.
+- **Speed** of the release build on an Intel HD 4600 from 2013, in a window of
+  1600×900 and of 2560×1440. Swinging a tile over five others keeps up with the
+  60 Hz of the host at a tenth of one CPU core, and 99 % of the frames come within
+  22 ms of the last. At rest there is no measurable CPU time. aura takes 59 MB of
+  memory.
+- **Keyboard layouts** from the system's settings, the configuration and the
+  environment, by the characters that arrive in a program.
+- **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
 
-- <Known implementation gap.>
+- X11 programs do not run.
+- There is no way to lock the screen, take screenshots, or share the screen.
+- Bars cannot show the workspaces or the open windows, because aura has no
+  protocol to tell them.
+- Screens never turn off by themselves, and programs that would do that, dim the
+  colours at night or arrange monitors find no support for it.
+- Games cannot lock the pointer.
+- Touchpads only move, click and scroll. There are no gestures, and touchscreens
+  and drawing tablets do nothing.
+- Key bindings do not repeat while they are held.
+- Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
+- When a window shrinks, its old picture can stick out for a frame or two.
 
 ## Unverified
 
-- <Important claim or behavior that has not been observed.>
+- **Real hardware without another desktop in between.** That includes sessions
+  managed by systemd-logind, starting from a login screen with
+  `resources/aura.desktop`, and GPUs from AMD and NVIDIA.
+- Touchpad and mouse settings on real devices, and the lights of keyboards.
+- Carrying a window between monitors of different scale.
+- Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in
 [ROADMAP.md](ROADMAP.md), and avoid treating a passing test as evidence for

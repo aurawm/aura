@@ -1,0 +1,651 @@
+//! The configuration file.
+//!
+//! `resources/config.toml` documents every option and is the only place the
+//! default key bindings are written down. All other defaults live next to the
+//! fields they belong to; a test keeps the file and the code in agreement.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Deserializer, de};
+use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
+
+use crate::layout::Side;
+use crate::physics;
+
+pub const DEFAULT_CONFIG: &str = include_str!("../resources/config.toml");
+
+pub const WORKSPACES: usize = 9;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Config {
+    pub modifier: Modifier,
+    pub nested_modifier: Modifier,
+    pub terminal: String,
+    pub launcher: String,
+    pub autostart: Vec<String>,
+    pub layout: Layout,
+    pub theme: Theme,
+    pub cursor: Cursor,
+    pub input: Input,
+    /// Screens by name.
+    pub output: BTreeMap<String, Output>,
+    pub physics: physics::Params,
+    pub binds: Binds,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            modifier: Modifier::Super,
+            nested_modifier: Modifier::Alt,
+            terminal: String::new(),
+            launcher: String::new(),
+            autostart: Vec::new(),
+            layout: Layout::default(),
+            theme: Theme::default(),
+            cursor: Cursor::default(),
+            input: Input::default(),
+            output: BTreeMap::new(),
+            physics: physics::Params::default(),
+            binds: Binds::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Layout {
+    pub gap: u16,
+    pub margin: u16,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            gap: 10,
+            margin: 10,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Theme {
+    pub background: Color,
+    pub border_width: u16,
+    pub corner_radius: u16,
+    pub border_focused: [Color; 2],
+    pub border_unfocused: [Color; 2],
+    pub border_impact: Color,
+    pub shadow: Color,
+    pub shadow_size: u16,
+    pub carried_opacity: f32,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            background: Color::rgb(0x14, 0x15, 0x1f),
+            border_width: 2,
+            corner_radius: 12,
+            border_focused: [Color::rgb(0x7d, 0xcf, 0xff), Color::rgb(0xbb, 0x9a, 0xf7)],
+            border_unfocused: [Color::rgb(0x2f, 0x33, 0x48); 2],
+            border_impact: Color::rgba(0xff, 0xff, 0xff, 0xe0),
+            shadow: Color::rgba(0, 0, 0, 0x99),
+            shadow_size: 28,
+            carried_opacity: 0.93,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Cursor {
+    pub theme: String,
+    pub size: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Input {
+    pub focus_follows_mouse: bool,
+    pub keyboard: Keyboard,
+    pub mouse: Mouse,
+    pub touchpad: Touchpad,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            focus_follows_mouse: true,
+            keyboard: Keyboard::default(),
+            mouse: Mouse::default(),
+            touchpad: Touchpad::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Keyboard {
+    pub layout: String,
+    pub variant: String,
+    pub model: String,
+    pub options: String,
+    pub repeat_rate: u16,
+    pub repeat_delay: u16,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            layout: String::new(),
+            variant: String::new(),
+            model: String::new(),
+            options: String::new(),
+            repeat_rate: 30,
+            repeat_delay: 300,
+        }
+    }
+}
+
+/// Where systemd keeps the keyboard layout of the whole system.
+const SYSTEM_KEYBOARD: &str = "/etc/vconsole.conf";
+
+impl Keyboard {
+    /// Without a layout this is the one the system is set to.
+    pub fn or_system(&self) -> Self {
+        // XKB looks at this by itself, and it is closer to the user.
+        if std::env::var_os("XKB_DEFAULT_LAYOUT").is_some() {
+            return self.clone();
+        }
+        self.or(&std::fs::read_to_string(SYSTEM_KEYBOARD).unwrap_or_default())
+    }
+
+    fn or(&self, system: &str) -> Self {
+        let mut keyboard = self.clone();
+        // The rest of the system's settings only makes sense with its layout.
+        if !self.layout.is_empty() {
+            return keyboard;
+        }
+        for (name, value) in system.lines().filter_map(|line| line.split_once('=')) {
+            let setting = match name.trim() {
+                "XKBLAYOUT" => &mut keyboard.layout,
+                "XKBVARIANT" => &mut keyboard.variant,
+                "XKBMODEL" => &mut keyboard.model,
+                "XKBOPTIONS" => &mut keyboard.options,
+                _ => continue,
+            };
+            if setting.is_empty() {
+                *setting = value.trim().trim_matches(['"', '\'']).into();
+            }
+        }
+        keyboard
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Mouse {
+    pub speed: f64,
+    pub acceleration: bool,
+    pub natural_scroll: bool,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            speed: 0.0,
+            acceleration: true,
+            natural_scroll: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Touchpad {
+    pub speed: f64,
+    pub acceleration: bool,
+    pub natural_scroll: bool,
+    pub tap: bool,
+    pub disable_while_typing: bool,
+}
+
+impl Default for Touchpad {
+    fn default() -> Self {
+        Self {
+            speed: 0.0,
+            acceleration: true,
+            natural_scroll: true,
+            tap: true,
+            disable_while_typing: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Output {
+    pub off: bool,
+    pub mode: Option<Mode>,
+    pub scale: Option<f64>,
+    pub position: Option<[i32; 2]>,
+}
+
+/// What a screen can be asked to show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mode {
+    pub size: (u16, u16),
+    /// In Hz.
+    pub refresh: Option<f64>,
+}
+
+impl FromStr for Mode {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let parse = || {
+            let (size, refresh) = match s.split_once('@') {
+                Some((size, refresh)) => (size, Some(refresh.parse().ok()?)),
+                None => (s, None),
+            };
+            let (width, height) = size.split_once('x')?;
+            let size = (width.parse().ok()?, height.parse().ok()?);
+            Some(Self { size, refresh })
+        };
+        parse().with_context(|| format!("\"{s}\" is not a mode like \"1920x1080@60\""))
+    }
+}
+
+/// A colour with premultiplied alpha, as the renderer wants it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Color(pub [f32; 4]);
+
+impl Color {
+    const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self::rgba(r, g, b, 0xff)
+    }
+
+    const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        let a = a as f32 / 255.0;
+        Self([
+            r as f32 / 255.0 * a,
+            g as f32 / 255.0 * a,
+            b as f32 / 255.0 * a,
+            a,
+        ])
+    }
+}
+
+impl FromStr for Color {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let digits = s.strip_prefix('#').unwrap_or(s);
+        let value = u32::from_str_radix(digits, 16).ok();
+        let [a, b, c, d] = match (digits.len(), value) {
+            (6, Some(value)) => ((value << 8) | 0xff).to_be_bytes(),
+            (8, Some(value)) => value.to_be_bytes(),
+            _ => bail!("\"{s}\" is not a colour like \"#7dcfff\" or \"#00000080\""),
+        };
+        Ok(Self::rgba(a, b, c, d))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modifier {
+    Super,
+    Alt,
+    Ctrl,
+    Shift,
+}
+
+impl Modifier {
+    pub fn is_pressed(self, state: &ModifiersState) -> bool {
+        match self {
+            Modifier::Super => state.logo,
+            Modifier::Alt => state.alt,
+            Modifier::Ctrl => state.ctrl,
+            Modifier::Shift => state.shift,
+        }
+    }
+}
+
+impl FromStr for Modifier {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        Ok(match s {
+            "super" => Self::Super,
+            "alt" => Self::Alt,
+            "ctrl" => Self::Ctrl,
+            "shift" => Self::Shift,
+            _ => bail!("\"{s}\" is not one of super, alt, ctrl, shift"),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Terminal,
+    Launcher,
+    Spawn(String),
+    Close,
+    ToggleFloating,
+    ToggleFullscreen,
+    Focus(Side),
+    Move(Side),
+    Resize(Side),
+    /// Workspaces are counted from zero internally.
+    Workspace(usize),
+    SendTo(usize),
+    Reload,
+    Quit,
+    None,
+}
+
+impl FromStr for Action {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let (name, argument) = match s.trim().split_once(char::is_whitespace) {
+            Some((name, argument)) => (name, Some(argument.trim())),
+            None => (s.trim(), None),
+        };
+        let side = || {
+            Ok(match argument {
+                Some("left") => Side::Left,
+                Some("right") => Side::Right,
+                Some("up") => Side::Top,
+                Some("down") => Side::Bottom,
+                _ => bail!("\"{name}\" needs a side: left, right, up or down"),
+            })
+        };
+        let workspace = || match argument.and_then(|a| a.parse::<usize>().ok()) {
+            Some(number @ 1..=WORKSPACES) => Ok(number - 1),
+            _ => bail!("\"{name}\" needs a workspace number from 1 to {WORKSPACES}"),
+        };
+        let action = match name {
+            "spawn" => match argument {
+                Some(command) => return Ok(Self::Spawn(command.to_owned())),
+                None => bail!("\"spawn\" needs a command"),
+            },
+            "focus" => return Ok(Self::Focus(side()?)),
+            "move" => return Ok(Self::Move(side()?)),
+            "resize" => return Ok(Self::Resize(side()?)),
+            "workspace" => return Ok(Self::Workspace(workspace()?)),
+            "send-to" => return Ok(Self::SendTo(workspace()?)),
+            "terminal" => Self::Terminal,
+            "launcher" => Self::Launcher,
+            "close" => Self::Close,
+            "toggle-floating" => Self::ToggleFloating,
+            "toggle-fullscreen" => Self::ToggleFullscreen,
+            "reload" => Self::Reload,
+            "quit" => Self::Quit,
+            "none" => Self::None,
+            _ => bail!("\"{name}\" is not an action"),
+        };
+        match argument {
+            Some(argument) => bail!("\"{name}\" takes no argument, but got \"{argument}\""),
+            None => Ok(action),
+        }
+    }
+}
+
+/// A key combination. `main` is the configured modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Keys {
+    main: bool,
+    logo: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    key: u32,
+}
+
+impl FromStr for Keys {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let mut keys = Self {
+            main: false,
+            logo: false,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            key: keysyms::KEY_NoSymbol,
+        };
+        let (modifiers, key) = match s.rsplit_once('+') {
+            Some((modifiers, key)) => (modifiers.split('+').collect(), key),
+            None => (Vec::new(), s),
+        };
+        for modifier in modifiers {
+            match modifier.trim().to_ascii_lowercase().as_str() {
+                "mod" => keys.main = true,
+                "super" => keys.logo = true,
+                "ctrl" => keys.ctrl = true,
+                "alt" => keys.alt = true,
+                "shift" => keys.shift = true,
+                other => bail!("\"{other}\" is not one of mod, super, ctrl, alt, shift"),
+            }
+        }
+        let key = key.trim();
+        keys.key = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE).raw();
+        if keys.key == keysyms::KEY_NoSymbol {
+            bail!("\"{key}\" is not a key name");
+        }
+        Ok(keys)
+    }
+}
+
+/// Key bindings: the defaults with the user's own on top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Binds(BTreeMap<Keys, Action>);
+
+impl Binds {
+    pub fn action(
+        &self,
+        key: Keysym,
+        pressed: &ModifiersState,
+        modifier: Modifier,
+    ) -> Option<&Action> {
+        self.0
+            .iter()
+            .find(|(keys, _)| {
+                let expect = |m: Modifier, wanted: bool| {
+                    (wanted || (keys.main && m == modifier)) == m.is_pressed(pressed)
+                };
+                keys.key == key.raw()
+                    && expect(Modifier::Super, keys.logo)
+                    && expect(Modifier::Ctrl, keys.ctrl)
+                    && expect(Modifier::Alt, keys.alt)
+                    && expect(Modifier::Shift, keys.shift)
+            })
+            .map(|(_, action)| action)
+            .filter(|action| **action != Action::None)
+    }
+
+    fn parse(table: &BTreeMap<String, String>) -> Result<BTreeMap<Keys, Action>> {
+        table
+            .iter()
+            .map(|(keys, action)| {
+                let context = || format!("in the binding \"{keys}\"");
+                Ok((
+                    keys.parse().with_context(context)?,
+                    action.parse().with_context(context)?,
+                ))
+            })
+            .collect()
+    }
+}
+
+impl Default for Binds {
+    fn default() -> Self {
+        #[derive(Deserialize)]
+        struct OnlyBinds {
+            binds: BTreeMap<String, String>,
+        }
+        let file: OnlyBinds = toml::from_str(DEFAULT_CONFIG).expect("built-in config is valid");
+        Self(Self::parse(&file.binds).expect("built-in bindings are valid"))
+    }
+}
+
+impl<'de> Deserialize<'de> for Binds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let table = BTreeMap::deserialize(deserializer)?;
+        let mut binds = Self::default();
+        let own = Self::parse(&table).map_err(|err| de::Error::custom(format!("{err:#}")))?;
+        binds.0.extend(own);
+        Ok(binds)
+    }
+}
+
+macro_rules! deserialize_from_str {
+    ($($type:ty),*) => {$(
+        impl<'de> Deserialize<'de> for $type {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                String::deserialize(deserializer)?.parse().map_err(de::Error::custom)
+            }
+        }
+    )*};
+}
+deserialize_from_str!(Color, Mode, Modifier);
+
+impl Config {
+    /// Reads the file at `path`, or the defaults if there is none.
+    pub fn load(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                toml::from_str(&text).with_context(|| format!("cannot use {}", path.display()))
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err).with_context(|| format!("cannot read {}", path.display())),
+        }
+    }
+
+    pub fn default_path() -> PathBuf {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::home_dir().map(|home| home.join(".config")))
+            .unwrap_or_default();
+        base.join("aura").join("config.toml")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed(ctrl: bool, alt: bool, shift: bool, logo: bool) -> ModifiersState {
+        ModifiersState {
+            ctrl,
+            alt,
+            shift,
+            logo,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_documented_defaults_are_the_real_defaults() {
+        let documented: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(documented, Config::default());
+        assert_eq!(toml::from_str::<Config>("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn a_partial_file_only_changes_what_it_mentions() {
+        let config: Config = toml::from_str(
+            r##"
+            [theme]
+            shadow = "#ffffff80"
+            [physics.jelly]
+            frequency = 9.0
+            [binds]
+            "mod+q" = "none"
+            "Mod+Shift+Return" = "spawn kitty --title 'a b'"
+            "##,
+        )
+        .unwrap();
+        assert_eq!(config.theme.shadow.0, [128.0 / 255.0; 4]);
+        assert_eq!(config.theme.corner_radius, Theme::default().corner_radius);
+        assert_eq!(config.physics.jelly.frequency, 9.0);
+        assert_eq!(config.physics.hold, physics::Params::default().hold);
+
+        let logo = pressed(false, false, false, true);
+        let logo_shift = pressed(false, false, true, true);
+        let action = |key, mods| config.binds.action(key, mods, Modifier::Super);
+        assert_eq!(action(Keysym::q, &logo), None);
+        assert_eq!(action(Keysym::f, &logo), Some(&Action::ToggleFullscreen));
+        assert_eq!(
+            action(Keysym::Return, &logo_shift),
+            Some(&Action::Spawn("kitty --title 'a b'".into()))
+        );
+    }
+
+    #[test]
+    fn the_keyboard_is_the_one_of_the_system_unless_configured() {
+        let system = "# XKBLAYOUT=de\nKEYMAP=jp106\nXKBLAYOUT=jp\nXKBMODEL=\"jp106\"\n\
+                      XKBOPTIONS=terminate:ctrl_alt_bksp\n";
+        let keyboard = |layout: &str, options: &str| {
+            let keyboard = Keyboard {
+                layout: layout.into(),
+                options: options.into(),
+                ..Keyboard::default()
+            };
+            let used = keyboard.or(system);
+            [used.layout, used.variant, used.model, used.options]
+        };
+        assert_eq!(
+            keyboard("", ""),
+            ["jp", "", "jp106", "terminate:ctrl_alt_bksp"]
+        );
+        assert_eq!(
+            keyboard("", "ctrl:nocaps"),
+            ["jp", "", "jp106", "ctrl:nocaps"]
+        );
+        assert_eq!(keyboard("us", ""), ["us", "", "", ""]);
+        assert_eq!(Keyboard::default().or(""), Keyboard::default());
+    }
+
+    #[test]
+    fn bindings_need_exactly_their_modifiers() {
+        let binds = Binds::default();
+        let alt = pressed(false, true, false, false);
+        let logo = pressed(false, false, false, true);
+        let both = pressed(false, true, false, true);
+        let action = |mods, modifier| binds.action(Keysym::_3, mods, modifier);
+        assert_eq!(action(&alt, Modifier::Alt), Some(&Action::Workspace(2)));
+        assert_eq!(action(&logo, Modifier::Super), Some(&Action::Workspace(2)));
+        assert_eq!(action(&logo, Modifier::Alt), None);
+        assert_eq!(action(&both, Modifier::Alt), None);
+        assert_eq!(
+            action(&pressed(false, false, false, false), Modifier::Alt),
+            None
+        );
+    }
+
+    #[test]
+    fn mistakes_are_reported_and_not_ignored() {
+        for (text, expected) in [
+            ("[physics.jelly]\nfrequncy = 3", "frequncy"),
+            ("modifier = \"hyper\"", "hyper"),
+            ("[theme]\nbackground = \"blue\"", "not a colour"),
+            ("[output.DP-1]\nmode = \"big\"", "not a mode"),
+            ("[binds]\n\"mod+nokey\" = \"close\"", "nokey"),
+            ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
+            ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 9"),
+            ("[binds]\n\"mod+x\" = \"focus sideways\"", "needs a side"),
+            ("[binds]\n\"mod+x\" = \"close all\"", "takes no argument"),
+        ] {
+            let error = toml::from_str::<Config>(text).unwrap_err().to_string();
+            assert!(error.contains(expected), "{text:?} gave: {error}");
+        }
+    }
+}

@@ -1,14 +1,96 @@
 # aura
 
-the tilling window manager
+the tiling window manager
 
 ## Overview
 
-<What it does, who it serves, and the problem it addresses.>
+aura is a tiling Wayland compositor in which windows are physical objects. Grab
+one and it stretches against its tile, tears free, swings from the cursor and
+slams into its new place, and the windows around it feel the impact. Let go while
+the mouse is still moving and you throw it.
+
+None of these are canned animations. Every window is a small soft-body
+simulation, so what happens follows from where you hold it and how you move.
+
+The rest of the time aura is a keyboard-driven tiling window manager with
+workspaces, floating and fullscreen windows, several monitors, and support for
+the usual bars, launchers and input methods. It is for people who like tiling but
+want moving a window to feel like something.
+
+[docs/STATUS.md](docs/STATUS.md) says what works, how that was checked, and what
+is missing.
 
 ## Getting Started
 
-<Prerequisites and the shortest path to a working setup.>
+You need [Rust](https://rustup.rs) 1.88 or newer and the libraries libseat,
+libinput, libxkbcommon, libgbm and libudev. On Arch Linux these come with:
+
+```sh
+sudo pacman -S --needed base-devel seatd libinput libxkbcommon mesa
+```
+
+Try it in a window on your current desktop first:
+
+```sh
+cargo run --release
+```
+
+Press `alt+return` for a terminal, or a few of them, then hold `alt` and drag one
+with the left mouse button.
+
+### As your desktop
+
+```sh
+cargo install --locked --path .
+```
+
+Switch to a text console, for example with ctrl+alt+F3, log in and run `aura`.
+Use the log if something goes wrong: `aura 2> aura.log`. The way out is
+`super+shift+e`, or ctrl+alt+backspace whatever the configuration says.
+
+A login screen lists aura once it can find both the program and its session file:
+
+```sh
+cargo build --release
+sudo install -Dm755 target/release/aura /usr/local/bin/aura
+sudo install -Dm644 resources/aura.desktop /usr/share/wayland-sessions/aura.desktop
+```
+
+### Keys
+
+`mod` is super, or alt while aura runs in a window.
+
+| Keys | |
+|---|---|
+| `mod` + left drag | grab a window to carry, drop or throw it |
+| `mod` + right drag | resize |
+| `mod+return`, `mod+d` | open a terminal, a launcher |
+| `mod+h` `j` `k` `l` or arrows | focus the window on that side |
+| … with `shift` | move the window to that side |
+| `mod+ctrl+h` `j` `k` `l` | move the window's edge |
+| `mod+space`, `mod+f`, `mod+q` | float, fullscreen, close |
+| `mod+1` to `9` | show a workspace, with `shift` send the window there |
+| `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
+
+### Configuration
+
+```sh
+mkdir -p ~/.config/aura
+aura --default-config > ~/.config/aura/config.toml
+```
+
+The file explains every option. `[physics]` is about how windows feel, and
+`mod+shift+r` applies changes at once, so you can tune it with a window in reach.
+
+### Good to know
+
+- X11 programs do not run in aura by itself. xwayland-satellite is made for such
+  compositors, but nobody has tried the two together yet.
+- Services started by D-Bus, such as the file dialogs of sandboxed programs, only
+  find aura after you run
+  `dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`
+  inside it. Do not do that while aura is a window on another desktop, whose
+  services would then turn to aura.
 
 ## Documentation
 

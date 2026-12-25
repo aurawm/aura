@@ -1,0 +1,818 @@
+//! What clients ask for, protocol by protocol.
+
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::renderer::ImportDma;
+use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
+use smithay::desktop::{
+    LayerSurface, PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab,
+    PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
+    get_popup_toplevel_coords, layer_map_for_output, utils::bbox_from_surface_tree,
+};
+use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData, Focus};
+use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::output::Output;
+use smithay::reexports::calloop::Interest;
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
+    ResizeEdge, State, WmCapabilities,
+};
+use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
+use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
+use smithay::utils::{Logical, Point, Rectangle, Serial};
+use smithay::wayland::buffer::BufferHandler;
+use smithay::wayland::compositor::{
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
+    SurfaceAttributes, SurfaceData, add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface,
+    send_surface_state, with_states,
+};
+use smithay::wayland::cursor_shape::CursorShapeManagerState;
+use smithay::wayland::dmabuf::{
+    DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier, get_dmabuf,
+};
+use smithay::wayland::fractional_scale::{
+    FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
+};
+use smithay::wayland::input_method::{
+    InputMethodHandler, InputMethodManagerState, PopupSurface as InputMethodPopup,
+};
+use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::selection::data_device::{
+    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+    set_data_device_focus,
+};
+use smithay::wayland::selection::ext_data_control;
+use smithay::wayland::selection::primary_selection::{
+    PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
+};
+use smithay::wayland::selection::wlr_data_control;
+use smithay::wayland::shell::wlr_layer::{
+    Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
+    WlrLayerShellState,
+};
+use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
+use smithay::wayland::shell::xdg::{
+    PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+    XdgShellState,
+};
+use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
+use smithay::wayland::tablet_manager::TabletSeatHandler;
+use smithay::wayland::text_input::TextInputManagerState;
+use smithay::wayland::viewporter::ViewporterState;
+use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
+use smithay::wayland::xdg_activation::{
+    XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
+};
+use tracing::warn;
+
+use crate::backend::Backend;
+use crate::geom::Rect;
+use crate::grabs::Purpose;
+use crate::shell::WindowId;
+use crate::state::Aura;
+
+/// How long a request to focus a window stays valid, in seconds.
+const ACTIVATION_LIFETIME: u64 = 10;
+
+/// Bookkeeping of the protocol implementations.
+pub struct Protocols {
+    compositor: CompositorState,
+    shm: ShmState,
+    dmabuf: DmabufState,
+    xdg_shell: XdgShellState,
+    layer_shell: WlrLayerShellState,
+    seat: SeatState<Aura>,
+    data_device: DataDeviceState,
+    primary_selection: PrimarySelectionState,
+    wlr_data_control: wlr_data_control::DataControlState,
+    ext_data_control: ext_data_control::DataControlState,
+    activation: XdgActivationState,
+}
+
+impl Protocols {
+    /// Announces everything clients can use besides the seat.
+    pub fn new(display: &DisplayHandle, backend: &mut Backend, seat: SeatState<Aura>) -> Self {
+        // These need no bookkeeping. Their globals live as long as the display.
+        XdgDecorationState::new::<Aura>(display);
+        OutputManagerState::new_with_xdg_output::<Aura>(display);
+        ViewporterState::new::<Aura>(display);
+        FractionalScaleManagerState::new::<Aura>(display);
+        SinglePixelBufferState::new::<Aura>(display);
+        CursorShapeManagerState::new::<Aura>(display);
+        TextInputManagerState::new::<Aura>(display);
+        InputMethodManagerState::new::<Aura, _>(display, |_| true);
+        VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
+
+        let mut dmabuf = DmabufState::new();
+        backend.announce_dmabuf(&mut dmabuf, display);
+        let primary_selection = PrimarySelectionState::new::<Aura>(display);
+        Self {
+            compositor: CompositorState::new_v6::<Aura>(display),
+            shm: ShmState::new::<Aura>(display, []),
+            dmabuf,
+            xdg_shell: XdgShellState::new_with_capabilities::<Aura>(
+                display,
+                [WmCapabilities::Fullscreen],
+            ),
+            layer_shell: WlrLayerShellState::new::<Aura>(display),
+            seat,
+            data_device: DataDeviceState::new::<Aura>(display),
+            wlr_data_control: wlr_data_control::DataControlState::new::<Aura, _>(
+                display,
+                Some(&primary_selection),
+                |_| true,
+            ),
+            ext_data_control: ext_data_control::DataControlState::new::<Aura, _>(
+                display,
+                Some(&primary_selection),
+                |_| true,
+            ),
+            primary_selection,
+            activation: XdgActivationState::new::<Aura>(display),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    compositor: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+/// Whether a surface has anything to show.
+pub fn is_mapped(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
+// --- surfaces ---------------------------------------------------------------
+
+impl CompositorHandler for Aura {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.protocols.compositor
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client
+            .get_data::<ClientState>()
+            .expect("every client is inserted with this data")
+            .compositor
+    }
+
+    fn new_surface(&mut self, surface: &WlSurface) {
+        // A client may commit a buffer its GPU work has not finished yet.
+        // Holding back the commit until it has is what keeps a slow client from
+        // stalling everybody else's animation.
+        add_pre_commit_hook::<Self, _>(surface, |state, _, surface| {
+            let dmabuf = with_states(surface, |states| {
+                let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+                match &attributes.pending().buffer {
+                    Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).cloned().ok(),
+                    _ => None,
+                }
+            });
+            let Some((blocker, source)) =
+                dmabuf.and_then(|dmabuf| dmabuf.generate_blocker(Interest::READ).ok())
+            else {
+                return;
+            };
+            let Some(client) = surface.client() else {
+                return;
+            };
+            let watch = state.event_loop.insert_source(source, move |_, _, state| {
+                let display = state.display.clone();
+                state
+                    .client_compositor_state(&client)
+                    .blocker_cleared(state, &display);
+                Ok(())
+            });
+            if watch.is_ok() {
+                add_blocker(surface, blocker);
+            }
+        });
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        if is_sync_subsurface(surface) {
+            return;
+        }
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        self.popups.commit(surface);
+
+        let is_root = |window: &Window| window.wl_surface().is_some_and(|s| *s == root);
+        if let Some(index) = self.unmapped.iter().position(is_root) {
+            self.commit_unmapped(index);
+        } else if let Some(id) = self.window_of(&root) {
+            self.commit_window(id, &root);
+        } else if let Some(output) = self.output_with_panel(&root) {
+            self.commit_panel(&output, &root);
+        } else if let Some(popup) = self.popups.find_popup(&root) {
+            self.commit_popup(&popup);
+        } else {
+            self.commit_loose(surface);
+        }
+    }
+}
+
+impl Aura {
+    /// A window that is not on screen yet asks how large it should be, and
+    /// shows up once it has drawn that.
+    fn commit_unmapped(&mut self, index: usize) {
+        let window = &self.unmapped[index];
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let floats = wants_to_float(toplevel);
+        let fullscreen =
+            toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
+        if !toplevel.is_initial_configure_sent() {
+            let screen = (self.active_output()).map(|output| output.name());
+            let screen = self
+                .shell
+                .screens()
+                .iter()
+                .find(|s| Some(&s.name) == screen.as_ref());
+            let border = self.config.theme.border_width.into();
+            let slot = match (fullscreen, floats) {
+                (true, _) => screen.map(|screen| screen.area),
+                (false, true) => None,
+                (false, false) => self.shell.slot_for_new().map(|slot| slot.inset(border)),
+            };
+            toplevel.with_pending_state(|state| {
+                state.size = slot.map(|slot| slot.size().into());
+                state.bounds = screen.map(|screen| screen.usable.inset(border).size().into());
+                if !floats {
+                    state.states.set(State::TiledLeft);
+                    state.states.set(State::TiledRight);
+                    state.states.set(State::TiledTop);
+                    state.states.set(State::TiledBottom);
+                }
+            });
+            toplevel.send_configure();
+        } else if is_mapped(toplevel.wl_surface()) {
+            let window = self.unmapped.swap_remove(index);
+            window.on_commit();
+            self.open(window, floats, fullscreen);
+        }
+    }
+
+    fn commit_window(&mut self, id: WindowId, root: &WlSurface) {
+        if !is_mapped(root) {
+            // Taking away the buffer is how clients hide a window. It may come
+            // back later, starting from the beginning.
+            let window = self.close(id);
+            self.unmapped.extend(window);
+            return;
+        }
+        let Some(app) = self.apps.get_mut(&id) else {
+            return;
+        };
+        app.picture.invalidate();
+        let Some(window) = app.window.clone() else {
+            return;
+        };
+        window.on_commit();
+        if let Some(output) = self.output_of(id) {
+            announce_output(&window, output, &self.outputs);
+        }
+        self.needs_redraw |= self.shell.window(id).is_some_and(|w| w.is_visible());
+
+        // Floating windows may insist on a size of their own. That only counts
+        // once the client knows which size we asked for.
+        let floats = self.shell.window(id).is_some_and(|w| w.is_floating());
+        if floats && !self.shell.is_resizing(id) && !self.shell.is_fullscreen(id) {
+            let asked = self.contents(id).map(|rect| rect.size().into());
+            let agreed = window.toplevel().and_then(|t| t.current_state().size);
+            let size = window.geometry().size;
+            if agreed == asked && Some(size) != asked {
+                self.shell.resize_floating(id, self.with_border(size));
+            }
+        }
+    }
+
+    fn output_with_panel(&self, root: &WlSurface) -> Option<Output> {
+        let has_panel = |output: &&Output| {
+            layer_map_for_output(output)
+                .layer_for_surface(root, WindowSurfaceType::TOPLEVEL)
+                .is_some()
+        };
+        self.outputs.iter().find(has_panel).cloned()
+    }
+
+    fn commit_panel(&mut self, output: &Output, root: &WlSurface) {
+        // This also works out the size, which the client is waiting for.
+        self.arrange_output(output);
+        let configured = with_states(root, |states| {
+            states
+                .data_map
+                .get::<LayerSurfaceData>()
+                .is_some_and(|data| data.lock().unwrap().initial_configure_sent)
+        });
+        let panels = layer_map_for_output(output);
+        if let Some(panel) = panels.layer_for_surface(root, WindowSurfaceType::TOPLEVEL) {
+            with_states(root, |states| announce_scale(root, states, output));
+            if !configured {
+                panel.layer_surface().send_configure();
+            }
+        }
+    }
+
+    /// Surfaces that hang from the pointer.
+    fn commit_loose(&mut self, surface: &WlSurface) {
+        if matches!(&self.cursor.image, CursorImageStatus::Surface(image) if image == surface) {
+            with_states(surface, |states| {
+                let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+                let moved = attributes.current().buffer_delta.take();
+                if let (Some(moved), Some(data)) =
+                    (moved, states.data_map.get::<CursorImageSurfaceData>())
+                {
+                    data.lock().unwrap().hotspot -= moved;
+                }
+            });
+            self.needs_redraw = true;
+        }
+        self.needs_redraw |= self.drag_icon.as_ref() == Some(surface);
+    }
+
+    fn commit_popup(&mut self, popup: &PopupKind) {
+        match popup {
+            PopupKind::Xdg(popup) => {
+                if !popup.is_initial_configure_sent()
+                    && let Err(err) = popup.send_configure()
+                {
+                    warn!("cannot configure a popup: {err}");
+                }
+            }
+            // Its size depends on what there is to choose from.
+            PopupKind::InputMethod(popup) => self.place_beside_text(popup),
+        }
+        self.needs_redraw = true;
+    }
+
+    /// The screen a popup can use, relative to the geometry of its parent.
+    fn room_for(&self, popup: &PopupKind) -> Option<Rect> {
+        let root = find_popup_root_surface(popup).ok()?;
+        let screen_named = |name: String| self.shell.screens().iter().find(|s| s.name == name);
+        let (origin, screen) = if let Some(id) = self.window_of(&root) {
+            let output = self.output_of(id);
+            (
+                self.contents(id).map(Rect::min),
+                output.and_then(|output| screen_named(output.name())),
+            )
+        } else {
+            let output = self.output_with_panel(&root)?;
+            let panels = layer_map_for_output(&output);
+            let screen = screen_named(output.name());
+            let at = panels
+                .layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)
+                .and_then(|panel| panels.layer_geometry(panel));
+            let origin = at.zip(screen).map(|(at, s)| s.area.min() + at.loc.into());
+            (origin, screen)
+        };
+        let parent = origin? + get_popup_toplevel_coords(popup).into();
+        Some(screen?.area.translated(-parent))
+    }
+
+    /// Keeps a menu on the screen its parent is on.
+    fn unconstrain(&self, popup: &PopupSurface) {
+        if let Some(room) = self.room_for(&PopupKind::Xdg(popup.clone())) {
+            popup.with_pending_state(|state| {
+                state.geometry = state.positioner.get_unconstrained_geometry(room.into());
+            });
+        }
+    }
+
+    /// Puts what an input method has to say next to the text being typed.
+    fn place_beside_text(&self, popup: &InputMethodPopup) {
+        let kind = PopupKind::from(popup.clone());
+        let Some(room) = self.room_for(&kind) else {
+            return;
+        };
+        // Relative to the surface, unlike the positions of other popups.
+        let room = room.translated(kind.geometry().loc.into());
+        let text = Rect::from(popup.text_input_rectangle());
+        let size = bbox_from_surface_tree(popup.wl_surface(), (0, 0)).size;
+        let place = text.note(size.into(), room).min();
+        popup.set_location(Point::<f64, Logical>::from(place).to_i32_round());
+    }
+}
+
+fn wants_to_float(toplevel: &ToplevelSurface) -> bool {
+    let fixed_size = with_states(toplevel.wl_surface(), |states| {
+        let mut state = states.cached_state.get::<SurfaceCachedState>();
+        let (min, max) = (state.current().min_size, state.current().max_size);
+        min == max && min.w > 0 && min.h > 0
+    });
+    toplevel.parent().is_some() || fixed_size
+}
+
+/// Tells a window which output it is on, and so at which scale to draw.
+fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
+    window.with_surfaces(|surface, states| {
+        for other in outputs.iter().filter(|other| *other != output) {
+            other.leave(surface);
+        }
+        output.enter(surface);
+        announce_scale(surface, states, output);
+    });
+}
+
+fn announce_scale(surface: &WlSurface, states: &SurfaceData, output: &Output) {
+    let scale = output.current_scale();
+    let transform = output.current_transform();
+    send_surface_state(surface, states, scale.integer_scale(), transform);
+    with_fractional_scale(states, |fractional| {
+        fractional.set_preferred_scale(scale.fractional_scale());
+    });
+}
+
+impl BufferHandler for Aura {
+    fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
+}
+
+impl ShmHandler for Aura {
+    fn shm_state(&self) -> &ShmState {
+        &self.protocols.shm
+    }
+}
+
+impl DmabufHandler for Aura {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.protocols.dmabuf
+    }
+
+    fn dmabuf_imported(
+        &mut self,
+        _global: &DmabufGlobal,
+        dmabuf: Dmabuf,
+        notifier: ImportNotifier,
+    ) {
+        match self.backend.renderer().import_dmabuf(&dmabuf, None) {
+            // Fails only if the client is already gone.
+            Ok(_) => drop(notifier.successful::<Self>()),
+            Err(_) => notifier.failed(),
+        }
+    }
+}
+
+impl FractionalScaleHandler for Aura {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        if let Some(output) = self.active_output() {
+            with_states(&surface, |states| announce_scale(&surface, states, output));
+        }
+    }
+}
+
+impl OutputHandler for Aura {}
+
+// --- windows ----------------------------------------------------------------
+
+impl XdgShellHandler for Aura {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.protocols.xdg_shell
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.unmapped.push(Window::new_wayland_window(surface));
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.unmapped
+            .retain(|window| window.toplevel() != Some(&surface));
+        if let Some(id) = self.window_of(surface.wl_surface()) {
+            self.close(id);
+        }
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.unconstrain(&surface);
+        if let Err(err) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            warn!("cannot track a popup: {err}");
+        }
+    }
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        self.unconstrain(&surface);
+        surface.send_repositioned(token);
+    }
+
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        self.needs_redraw = true;
+    }
+
+    fn grab(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
+        let Some(seat) = Seat::<Self>::from_resource(&seat) else {
+            return;
+        };
+        let kind = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&kind) else {
+            return;
+        };
+        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else {
+            return;
+        };
+        let (keyboard, pointer) = (self.keyboard.clone(), self.pointer.clone());
+
+        let previous = grab.previous_serial().unwrap_or(serial);
+        let foreign_pointer_grab =
+            pointer.is_grabbed() && !pointer.has_grab(serial) && !pointer.has_grab(previous);
+        if foreign_pointer_grab {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
+        }
+        keyboard.set_focus(self, grab.current_grab(), serial);
+        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
+        self.grab_for_client(&surface, serial, Purpose::Drag);
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        serial: Serial,
+        _edges: ResizeEdge,
+    ) {
+        self.grab_for_client(&surface, serial, Purpose::Resize);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        self.request_fullscreen(&surface, true);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.request_fullscreen(&surface, false);
+    }
+
+    /// Every tile is as large as it can be. The protocol still wants an answer.
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+}
+
+impl Aura {
+    fn request_fullscreen(&mut self, surface: &ToplevelSurface, fullscreen: bool) {
+        if let Some(id) = self.window_of(surface.wl_surface()) {
+            self.shell.set_fullscreen(id, fullscreen);
+            self.describe(id);
+            self.needs_redraw = true;
+        } else {
+            surface.with_pending_state(|state| match fullscreen {
+                true => state.states.set(State::Fullscreen),
+                false => state.states.unset(State::Fullscreen),
+            });
+        }
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+}
+
+/// Windows get their border from us, so clients should not draw another one.
+impl XdgDecorationHandler for Aura {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| state.decoration_mode = Some(Mode::ServerSide));
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
+        }
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: Mode) {
+        self.new_decoration(toplevel);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        self.new_decoration(toplevel);
+    }
+}
+
+impl XdgActivationHandler for Aura {
+    fn activation_state(&mut self) -> &mut XdgActivationState {
+        &mut self.protocols.activation
+    }
+
+    /// Only a client that is being used may pass the focus on.
+    fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+        data.serial.is_some_and(|(serial, _)| {
+            (self.keyboard.last_enter()).is_some_and(|enter| serial.is_no_older_than(&enter))
+        })
+    }
+
+    fn request_activation(
+        &mut self,
+        _token: XdgActivationToken,
+        data: XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        if data.timestamp.elapsed().as_secs() < ACTIVATION_LIFETIME
+            && let Some(id) = self.window_of(&surface)
+        {
+            self.shell.show(id);
+            self.needs_redraw = true;
+        }
+    }
+}
+
+// --- panels -----------------------------------------------------------------
+
+impl WlrLayerShellHandler for Aura {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.protocols.layer_shell
+    }
+
+    fn new_layer_surface(
+        &mut self,
+        surface: WlrLayerSurface,
+        output: Option<WlOutput>,
+        _layer: Layer,
+        namespace: String,
+    ) {
+        let wanted = output.as_ref().and_then(Output::from_resource);
+        let Some(output) = wanted.or_else(|| self.active_output().cloned()) else {
+            surface.send_close();
+            return;
+        };
+        let panel = LayerSurface::new(surface, namespace);
+        if let Err(err) = layer_map_for_output(&output).map_layer(&panel) {
+            warn!("cannot show a panel: {err}");
+        }
+    }
+
+    fn new_popup(&mut self, _parent: WlrLayerSurface, popup: PopupSurface) {
+        self.unconstrain(&popup);
+    }
+
+    fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        for output in self.outputs.clone() {
+            let mut panels = layer_map_for_output(&output);
+            let panel = panels
+                .layers()
+                .find(|panel| *panel.layer_surface() == surface)
+                .cloned();
+            if let Some(panel) = panel {
+                panels.unmap_layer(&panel);
+                drop(panels);
+                self.arrange_output(&output);
+            }
+        }
+    }
+}
+
+// --- input ------------------------------------------------------------------
+
+impl SeatHandler for Aura {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.protocols.seat
+    }
+
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|surface| self.display.get_client(surface.id()).ok());
+        set_data_device_focus(&self.display, seat, client.clone());
+        set_primary_focus(&self.display, seat, client);
+    }
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor.image = image;
+        self.needs_redraw = true;
+    }
+
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, leds: smithay::input::keyboard::LedState) {
+        self.backend.show_leds(leds);
+    }
+}
+
+impl TabletSeatHandler for Aura {}
+
+impl InputMethodHandler for Aura {
+    fn new_popup(&mut self, surface: InputMethodPopup) {
+        self.place_beside_text(&surface);
+        if let Err(err) = self.popups.track_popup(PopupKind::from(surface)) {
+            warn!("cannot track an input method popup: {err}");
+        }
+    }
+
+    fn popup_repositioned(&mut self, surface: InputMethodPopup) {
+        self.place_beside_text(&surface);
+        self.needs_redraw = true;
+    }
+
+    fn dismiss_popup(&mut self, surface: InputMethodPopup) {
+        let popup = PopupKind::from(surface);
+        if let Ok(root) = find_popup_root_surface(&popup) {
+            // Fails only if the root is already gone, and the popup with it.
+            let _ = PopupManager::dismiss_popup(&root, &popup);
+        }
+        self.needs_redraw = true;
+    }
+
+    fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
+        let window = self.window_of(parent);
+        window
+            .and_then(|id| self.apps.get(&id)?.window.as_ref())
+            .map(|window| window.geometry())
+            .or_else(|| self.popups.find_popup(parent).map(|popup| popup.geometry()))
+            .unwrap_or_default()
+    }
+}
+
+// --- clipboard, drag and drop -----------------------------------------------
+
+impl SelectionHandler for Aura {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for Aura {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.protocols.data_device
+    }
+}
+
+impl ClientDndGrabHandler for Aura {
+    fn started(
+        &mut self,
+        _source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        self.drag_icon = icon;
+        self.needs_redraw = true;
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.drag_icon = None;
+        self.needs_redraw = true;
+    }
+}
+
+impl ServerDndGrabHandler for Aura {}
+
+impl PrimarySelectionHandler for Aura {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.protocols.primary_selection
+    }
+}
+
+impl wlr_data_control::DataControlHandler for Aura {
+    fn data_control_state(&self) -> &wlr_data_control::DataControlState {
+        &self.protocols.wlr_data_control
+    }
+}
+
+impl ext_data_control::DataControlHandler for Aura {
+    fn data_control_state(&self) -> &ext_data_control::DataControlState {
+        &self.protocols.ext_data_control
+    }
+}
+
+smithay::delegate_compositor!(Aura);
+smithay::delegate_shm!(Aura);
+smithay::delegate_dmabuf!(Aura);
+smithay::delegate_single_pixel_buffer!(Aura);
+smithay::delegate_viewporter!(Aura);
+smithay::delegate_fractional_scale!(Aura);
+smithay::delegate_output!(Aura);
+smithay::delegate_xdg_shell!(Aura);
+smithay::delegate_xdg_decoration!(Aura);
+smithay::delegate_xdg_activation!(Aura);
+smithay::delegate_layer_shell!(Aura);
+smithay::delegate_seat!(Aura);
+smithay::delegate_cursor_shape!(Aura);
+smithay::delegate_text_input_manager!(Aura);
+smithay::delegate_input_method_manager!(Aura);
+smithay::delegate_virtual_keyboard_manager!(Aura);
+smithay::delegate_data_device!(Aura);
+smithay::delegate_primary_selection!(Aura);
+smithay::delegate_data_control!(Aura);
+smithay::delegate_ext_data_control!(Aura);

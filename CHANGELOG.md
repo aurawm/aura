@@ -15,35 +15,21 @@ headings that have no entries for a release.
 
 ### Added
 
-- <New capability and what it lets users do.>
-
-### Changed
-
-- <Existing behavior that changed, including the previous behavior.>
-
-### Deprecated
-
-- <Capability scheduled for removal and its intended replacement.>
-
-### Removed
-
-- <Capability removed and its replacement, if one exists.>
-
-### Fixed
-
-- <Defect corrected, described by the symptom users observed.>
-
-### Security
-
-- <Vulnerability addressed. Avoid exploit detail until a fixed release is available.>
-
-## [<version>] - <YYYY-MM-DD>
-
-<Summarize the release in one or two sentences when the entries need context.>
-
-### Added
-
-- <New capability included in this release.>
-
-[Unreleased]: https://github.com/<owner>/<repo>/compare/v<latest>...HEAD
-[<version>]: https://github.com/<owner>/<repo>/compare/v<previous>...v<version>
+- A tiling Wayland compositor that runs in a window on another desktop or takes
+  over the screen when started from a text console.
+- Windows are soft bodies. They stretch when pulled, tear out of their tile,
+  swing from the point they are held at, and squash when they land.
+- A landing sends a shock wave through the other windows, which are jolted and
+  light up at the border.
+- A window that is let go in motion is thrown: a tile lands where it was headed,
+  a floating window glides and bounces off the screen edges.
+- While a tile is carried the others make room, and an outline shows where it
+  would land.
+- Nine workspaces, floating and fullscreen windows, and key bindings to focus,
+  move and resize them.
+- Several monitors, which can be plugged in and out. Each one's mode, scale and
+  position can be configured.
+- Bars, launchers, wallpapers and notifications through the layer-shell protocol,
+  clipboard managers, and input methods such as fcitx5.
+- A documented configuration file that can be reloaded while aura is running.
+  Nothing has to be configured, and the keyboard layout is the one of the system.

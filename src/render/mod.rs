@@ -1,0 +1,520 @@
+//! Turns the state of the compositor into a list of things to draw.
+
+use std::collections::BTreeMap;
+
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
+use smithay::backend::renderer::element::{Id, Kind, render_elements};
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::{Color32F, Texture};
+use smithay::desktop::{PopupManager, layer_map_for_output};
+use smithay::output::Output;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Physical, Point, Rectangle, Size};
+use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::shell::wlr_layer::Layer as WlrLayer;
+use tracing::warn;
+
+use crate::config::{Color, Theme};
+use crate::geom::{Vec2, vec2};
+use crate::physics::surface::Nodes;
+use crate::shell::{Screen, Shell, WindowId};
+use crate::state::{App, Aura};
+
+mod canvas;
+pub mod cursor;
+mod sheet;
+
+use canvas::Canvas;
+use sheet::{Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
+
+render_elements! {
+    pub SceneElement<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Sheet=Sheet,
+    Pointer=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Solid=SolidColorRenderElement,
+}
+
+/// How far a bent sheet reaches beyond the edges of the window, in px, to have
+/// room for smooth edges.
+const EDGE: f64 = 3.0;
+/// How fast a border takes on another colour, in 1/s.
+const FOCUS_SPEED: f64 = 16.0;
+/// A window going fullscreen loses its border over this many px.
+const FRAME_FADE: f64 = 32.0;
+/// Strength of the outline and of the inside of the landing spot.
+const SPOT_BORDER: f32 = 0.6;
+const SPOT_FILL: f32 = 0.09;
+
+/// What the renderer remembers about a window.
+#[derive(Debug, Default)]
+pub struct Picture {
+    canvas: Canvas,
+    contents: Memory,
+    shadow: Memory,
+    /// 0 with the border of an unfocused window, 1 with that of a focused one.
+    focus: f64,
+}
+
+impl Picture {
+    /// Has to be called when the client changes the window.
+    pub fn invalidate(&mut self) {
+        self.canvas.invalidate();
+    }
+
+    /// Advances the border by `dt` seconds and returns whether it still changes.
+    pub fn animate(&mut self, focused: bool, dt: f64) -> bool {
+        let target = f64::from(u8::from(focused));
+        self.focus += (target - self.focus) * (1.0 - (-FOCUS_SPEED * dt).exp());
+        if (target - self.focus).abs() < 0.01 {
+            self.focus = target;
+        }
+        self.focus != target
+    }
+}
+
+/// What the renderer needs besides the windows.
+#[derive(Debug)]
+pub struct Stage {
+    painter: Painter,
+    landing_spot: Memory,
+    /// The black behind a fullscreen window.
+    curtain: Id,
+}
+
+impl Stage {
+    pub fn new(renderer: &mut GlesRenderer) -> anyhow::Result<Self> {
+        Ok(Self {
+            painter: Painter::new(renderer)?,
+            landing_spot: Memory::default(),
+            curtain: Id::new(),
+        })
+    }
+}
+
+impl Aura {
+    /// Everything there is to see on an output, from front to back.
+    pub fn scene(&mut self, output: &Output) -> Vec<SceneElement> {
+        let name = output.name();
+        let Some(index) = self.shell.screens().iter().position(|s| s.name == name) else {
+            return Vec::new();
+        };
+        let screen = &self.shell.screens()[index];
+        let scale = output.current_scale().fractional_scale();
+        let draws_cursor = self.backend.draws_cursor();
+        let mut director = Director {
+            renderer: self.backend.renderer(),
+            stage: &mut self.stage,
+            shell: &self.shell,
+            apps: &mut self.apps,
+            theme: &self.config.theme,
+            output,
+            screen,
+            index,
+            scale,
+            scene: Vec::new(),
+        };
+
+        let pointer = self.pointer.current_location().into();
+        if screen.area.contains(pointer) {
+            let at = director.place(pointer);
+            let cursor =
+                self.cursor
+                    .elements(director.renderer, (at.x, at.y).into(), scale, draws_cursor);
+            director.scene.extend(cursor);
+            if let Some(icon) = &self.drag_icon {
+                director.surface(icon, pointer);
+            }
+        }
+        director.desktop();
+        director.scene
+    }
+}
+
+/// A window in one frame, in physical px relative to the output.
+struct Pose {
+    /// The exact pixels it covers, once it lies still.
+    flat: Option<Rectangle<i32, Physical>>,
+    nodes: Nodes,
+    size: Vec2,
+    lift: f64,
+    glow: f64,
+    radius: f64,
+    border: f64,
+}
+
+impl Pose {
+    fn mesh(&self, margin: f64) -> Mesh {
+        match self.flat {
+            Some(rect) => Mesh::flat(rect, margin.ceil() as i32),
+            None => Mesh::bent(&self.nodes, self.size, margin.max(EDGE)),
+        }
+    }
+}
+
+/// Arranges the picture for one output, front to back.
+struct Director<'a> {
+    renderer: &'a mut GlesRenderer,
+    stage: &'a mut Stage,
+    shell: &'a Shell,
+    apps: &'a mut BTreeMap<WindowId, App>,
+    theme: &'a Theme,
+    output: &'a Output,
+    screen: &'a Screen,
+    index: usize,
+    scale: f64,
+    scene: Vec<SceneElement>,
+}
+
+impl Director<'_> {
+    /// Position on the output in physical px.
+    fn place(&self, p: Vec2) -> Vec2 {
+        (p - self.screen.area.min()) * self.scale
+    }
+
+    fn pixel(&self, p: Vec2) -> Point<i32, Physical> {
+        let p = self.place(p);
+        (p.x.round() as i32, p.y.round() as i32).into()
+    }
+
+    fn desktop(&mut self) {
+        self.layer(WlrLayer::Overlay);
+
+        // A window in the hand may still belong to another screen.
+        let shell = self.shell;
+        let (airborne, grounded): (Vec<_>, Vec<_>) = (shell.stacking().into_iter())
+            .filter(|id| shell.is_airborne(*id) || shell.screen_of(*id) == Some(self.index))
+            .partition(|id| shell.is_airborne(*id));
+        for id in &airborne {
+            self.window(*id);
+            self.shadow(*id);
+        }
+        for id in airborne.iter().chain(&grounded) {
+            self.menus(*id);
+        }
+
+        let fullscreen = shell.fullscreen_on(self.index);
+        if let Some(id) = fullscreen
+            && shell.body(id).is_some_and(|body| !body.is_awake())
+            && self.fullscreen(id)
+        {
+            return;
+        }
+
+        if fullscreen.is_none() {
+            self.layer(WlrLayer::Top);
+        }
+        let (raised, tiled): (Vec<_>, Vec<_>) =
+            (grounded.into_iter()).partition(|id| shell.is_raised(*id));
+        for id in raised {
+            self.window(id);
+            self.shadow(id);
+        }
+        if fullscreen.is_some() {
+            self.layer(WlrLayer::Top);
+        }
+        for id in &tiled {
+            self.window(*id);
+        }
+        for id in &tiled {
+            self.shadow(*id);
+        }
+        self.landing_spot();
+        self.layer(WlrLayer::Bottom);
+        self.layer(WlrLayer::Background);
+    }
+
+    fn surface(&mut self, root: &WlSurface, at: Vec2) {
+        self.scene
+            .extend(render_elements_from_surface_tree::<_, SceneElement>(
+                self.renderer,
+                root,
+                self.pixel(at),
+                self.scale,
+                1.0,
+                Kind::Unspecified,
+            ));
+    }
+
+    /// Popups that belong to a surface whose geometry starts at `origin`.
+    fn popups(&mut self, root: &WlSurface, origin: Vec2) {
+        for (popup, offset) in PopupManager::popups_for_surface(root) {
+            let at = origin + (offset - popup.geometry().loc).into();
+            self.surface(popup.wl_surface(), at);
+        }
+    }
+
+    fn layer(&mut self, layer: WlrLayer) {
+        let map = layer_map_for_output(self.output);
+        for surface in map.layers_on(layer).rev() {
+            if let Some(geometry) = map.layer_geometry(surface) {
+                let at = self.screen.area.min() + geometry.loc.into();
+                self.popups(surface.wl_surface(), at);
+                self.surface(surface.wl_surface(), at);
+            }
+        }
+    }
+
+    fn menus(&mut self, id: WindowId) {
+        let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
+        let root = window
+            .and_then(|window| window.wl_surface())
+            .map(|s| s.into_owned());
+        if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
+            let border = match self.shell.is_fullscreen(id) {
+                true => 0.0,
+                false => self.theme.border_width.into(),
+            };
+            let origin = body.upright_rect().min() + vec2(border, border);
+            self.popups(&root, origin);
+        }
+    }
+
+    /// Shows a window without anything of ours around it, which allows the
+    /// hardware to put it on the screen without us copying it.
+    fn fullscreen(&mut self, id: WindowId) -> bool {
+        let window = self.apps.get(&id).and_then(|app| app.window.clone());
+        let Some(window) = window else { return false };
+        let Some(root) = window.wl_surface() else {
+            return false;
+        };
+        let at = self.screen.area.min() - window.geometry().loc.into();
+        self.surface(&root, at);
+        let size = self.pixel(self.screen.area.max());
+        self.scene.push(
+            SolidColorRenderElement::new(
+                self.stage.curtain.clone(),
+                Rectangle::from_size(Size::from((size.x, size.y))),
+                0_usize,
+                Color32F::BLACK,
+                Kind::Unspecified,
+            )
+            .into(),
+        );
+        true
+    }
+
+    fn pose(&self, id: WindowId) -> Option<Pose> {
+        let body = self.shell.body(id)?;
+        let nodes = body.nodes().map(|node| self.place(node));
+        let flat = (!body.is_awake()).then(|| {
+            let rect = body.upright_rect();
+            let (min, max) = (self.pixel(rect.min()), self.pixel(rect.max()));
+            let size = Size::from(((max.x - min.x).max(1), (max.y - min.y).max(1)));
+            Rectangle::new(min, size)
+        });
+
+        let mut framed = 1.0;
+        if self.shell.is_fullscreen(id) {
+            let area = self.screen.area;
+            let missing = (body.upright_rect().min() - area.min()).length()
+                + (body.upright_rect().max() - area.max()).length();
+            framed = (missing / FRAME_FADE).min(1.0);
+        }
+        let border = (f64::from(self.theme.border_width) * self.scale).round();
+        let radius = f64::from(self.theme.corner_radius) * self.scale;
+        Some(Pose {
+            flat,
+            nodes,
+            size: match flat {
+                Some(rect) => vec2(rect.size.w.into(), rect.size.h.into()),
+                None => body.extent() * self.scale,
+            },
+            lift: body.lift(),
+            glow: body.glow(),
+            radius: radius * framed,
+            border: border * framed,
+        })
+    }
+
+    fn opacity(&self, id: WindowId, lift: f64) -> f64 {
+        let opacity = self.shell.window(id).map_or(1.0, |window| window.opacity());
+        opacity * (1.0 + (f64::from(self.theme.carried_opacity) - 1.0) * lift)
+    }
+
+    fn is_in_sight(&self, mesh: &Mesh) -> bool {
+        let screen = Rectangle::from_size(Size::from((
+            self.pixel(self.screen.area.max()).x,
+            self.pixel(self.screen.area.max()).y,
+        )));
+        mesh.bounds().overlaps(screen)
+    }
+
+    fn window(&mut self, id: WindowId) {
+        let Some(pose) = self.pose(id) else { return };
+        let mesh = pose.mesh(0.0);
+        if !self.is_in_sight(&mesh) {
+            return;
+        }
+        let alpha = self.opacity(id, pose.lift);
+        let Some(App { window, picture }) = self.apps.get_mut(&id) else {
+            return;
+        };
+        let mut changed = Vec::new();
+        if let Some(window) = window {
+            let backdrop = self.theme.background.0.into();
+            match (picture.canvas).update(self.renderer, window, self.scale, backdrop) {
+                Ok(damage) => changed = damage,
+                Err(err) => warn!("cannot draw a window: {err:#}"),
+            }
+        }
+        let Some(texture) = picture.canvas.texture().cloned() else {
+            return;
+        };
+
+        let size = picture.canvas.size();
+        let border = pose.border.round() as i32;
+        let mut opaque = Vec::new();
+        for rect in &mut changed {
+            rect.loc += (border, border).into();
+        }
+        if pose.flat.is_some() && alpha >= 1.0 {
+            let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
+            let inside = Size::from((
+                size.w.min(pose.size.x as i32 - 2 * border),
+                size.h.min(pose.size.y as i32 - 2 * border),
+            ));
+            opaque = without_corners(picture.canvas.opaque(), inside, radius);
+            for rect in &mut opaque {
+                rect.loc += (border, border).into();
+            }
+        }
+        let shown = match pose.flat {
+            Some(_) => vec2(size.w.into(), size.h.into()),
+            // While it changes size, what is left from before will do.
+            None => vec2(texture.size().w.into(), texture.size().h.into()),
+        };
+        let theme = self.theme;
+        let flash = fade(theme.border_impact, pose.glow as f32);
+        let border_color = |i: usize| {
+            let (off, on) = (theme.border_unfocused[i], theme.border_focused[i]);
+            over(flash, mix(off, on, picture.focus as f32))
+        };
+        let style = Style {
+            size: pose.size,
+            radius: pose.radius,
+            border: pose.border,
+            colors: [border_color(0), border_color(1)],
+            fill: theme.background,
+            alpha,
+            contents: shown,
+            supersample: pose.flat.is_none(),
+            offset: Vec2::ZERO,
+            spread: 0.0,
+        };
+        let painter = &self.stage.painter;
+        let contents = Layer::Contents(Contents {
+            texture,
+            changed,
+            opaque,
+        });
+        let sheet = picture.contents.sheet(painter, contents, mesh, style);
+        self.scene.push(sheet.into());
+    }
+
+    /// The higher a window is lifted the larger and softer its shadow gets.
+    fn shadow(&mut self, id: WindowId) {
+        let Some(pose) = self.pose(id) else { return };
+        let spread = f64::from(self.theme.shadow_size) * self.scale * (1.0 + 1.1 * pose.lift);
+        let fall = spread * (0.2 + 0.45 * pose.lift);
+        if spread <= 0.0 || self.theme.shadow.0[3] <= 0.0 {
+            return;
+        }
+        let mesh = pose.mesh(spread + fall);
+        if !self.is_in_sight(&mesh) {
+            return;
+        }
+        let style = Style {
+            size: pose.size,
+            radius: pose.radius,
+            border: 0.0,
+            colors: [self.theme.shadow; 2],
+            fill: self.theme.shadow,
+            alpha: self.opacity(id, 0.0) * (1.0 - 0.25 * pose.lift),
+            contents: Vec2::ZERO,
+            supersample: false,
+            offset: vec2(0.0, fall),
+            spread,
+        };
+        let Some(App { picture, .. }) = self.apps.get_mut(&id) else {
+            return;
+        };
+        let painter = &self.stage.painter;
+        let sheet = picture.shadow.sheet(painter, Layer::Shadow, mesh, style);
+        self.scene.push(sheet.into());
+    }
+
+    /// Marks where the window in the hand would go.
+    fn landing_spot(&mut self) {
+        let Some(pose) = self.pose(crate::shell::LANDING_SPOT) else {
+            return;
+        };
+        let mesh = pose.mesh(0.0);
+        if !self.is_in_sight(&mesh) {
+            return;
+        }
+        let colors = self.theme.border_focused;
+        let style = Style {
+            size: pose.size,
+            radius: pose.radius,
+            border: pose.border,
+            colors: colors.map(|color| fade(color, SPOT_BORDER)),
+            fill: fade(mix(colors[0], colors[1], 0.5), SPOT_FILL),
+            alpha: 1.0,
+            contents: Vec2::ZERO,
+            supersample: false,
+            offset: Vec2::ZERO,
+            spread: 0.0,
+        };
+        let Stage {
+            painter,
+            landing_spot,
+            ..
+        } = &mut *self.stage;
+        let sheet = landing_spot.sheet(painter, Layer::Fill, mesh, style);
+        self.scene.push(sheet.into());
+    }
+}
+
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color(std::array::from_fn(|i| a.0[i] + (b.0[i] - a.0[i]) * t))
+}
+
+/// Puts a translucent colour on top of another one.
+fn over(top: Color, bottom: Color) -> Color {
+    Color(std::array::from_fn(|i| {
+        top.0[i] + bottom.0[i] * (1.0 - top.0[3])
+    }))
+}
+
+fn fade(color: Color, strength: f32) -> Color {
+    Color(color.0.map(|c| c * strength))
+}
+
+/// The parts of `opaque` that rounded corners do not cut into.
+fn without_corners(
+    opaque: &[Rectangle<i32, Physical>],
+    size: Size<i32, Physical>,
+    radius: i32,
+) -> Vec<Rectangle<i32, Physical>> {
+    let (w, h) = (size.w, size.h);
+    let bands = [
+        Rectangle::new((0, radius).into(), (w, h - 2 * radius).into()),
+        Rectangle::new((radius, 0).into(), (w - 2 * radius, radius).into()),
+        Rectangle::new((radius, h - radius).into(), (w - 2 * radius, radius).into()),
+    ];
+    let mut parts = Vec::new();
+    for rect in opaque {
+        for band in bands
+            .iter()
+            .filter(|band| band.size.w > 0 && band.size.h > 0)
+        {
+            parts.extend(rect.intersection(*band));
+        }
+    }
+    parts
+}

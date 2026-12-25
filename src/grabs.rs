@@ -1,0 +1,225 @@
+//! While a window is being dragged or resized the pointer belongs to us, and
+//! no client gets to see it.
+
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, CursorIcon, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
+    GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
+    GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab,
+    PointerInnerHandle, RelativeMotionEvent,
+};
+use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point, Serial};
+use smithay::wayland::shell::xdg::ToplevelSurface;
+
+use crate::shell::WindowId;
+use crate::state::Aura;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Drag,
+    Resize,
+}
+
+struct WindowGrab {
+    start: GrabStartData<Aura>,
+    purpose: Purpose,
+}
+
+impl Aura {
+    /// Takes hold of a window at the point where the button went down.
+    pub fn grab_window(
+        &mut self,
+        id: WindowId,
+        purpose: Purpose,
+        start: GrabStartData<Self>,
+        serial: Serial,
+    ) {
+        let now = self.now();
+        self.cursor.busy = Some(match purpose {
+            Purpose::Drag => {
+                self.shell.begin_drag(id, start.location.into(), now);
+                CursorIcon::Grabbing
+            }
+            Purpose::Resize => {
+                self.shell.begin_resize(id, start.location.into());
+                CursorIcon::AllScroll
+            }
+        });
+        self.needs_redraw = true;
+        let pointer = self.pointer.clone();
+        pointer.set_grab(self, WindowGrab { start, purpose }, serial, Focus::Clear);
+    }
+
+    /// The same on behalf of a client whose title bar or edge was pressed.
+    pub fn grab_for_client(
+        &mut self,
+        toplevel: &ToplevelSurface,
+        serial: Serial,
+        purpose: Purpose,
+    ) {
+        let Some(id) = self.window_of(toplevel.wl_surface()) else {
+            return;
+        };
+        if !self.pointer.has_grab(serial) {
+            return;
+        }
+        let Some(start) = self.pointer.grab_start_data() else {
+            return;
+        };
+        let owner = toplevel.wl_surface().id();
+        let is_own_click = |(surface, _): &(WlSurface, _)| surface.id().same_client_as(&owner);
+        if start.focus.as_ref().is_some_and(is_own_click) {
+            self.grab_window(id, purpose, start, serial);
+        }
+    }
+}
+
+impl WindowGrab {
+    fn follow(&self, state: &mut Aura, event: &MotionEvent) {
+        let cursor = event.location.into();
+        state.shell.pointer_moved(cursor);
+        match self.purpose {
+            Purpose::Drag => state.shell.drag_to(cursor, state.time_of(event.time)),
+            Purpose::Resize => state.shell.resize_to(cursor),
+        }
+        state.needs_redraw = true;
+    }
+}
+
+impl PointerGrab<Aura> for WindowGrab {
+    fn motion(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        _focus: Option<(WlSurface, Point<f64, Logical>)>,
+        event: &MotionEvent,
+    ) {
+        handle.motion(state, None, event);
+        self.follow(state, event);
+    }
+
+    fn button(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &ButtonEvent,
+    ) {
+        handle.button(state, event);
+        if !handle.current_pressed().contains(&self.start.button) {
+            if self.purpose == Purpose::Drag {
+                state.shell.end_drag(state.time_of(event.time));
+            }
+            handle.unset_grab(self, state, event.serial, event.time, true);
+        }
+    }
+
+    /// Whatever the reason, a window never stays in the hand after this.
+    fn unset(&mut self, state: &mut Aura) {
+        match self.purpose {
+            Purpose::Drag => state.shell.end_drag(state.now()),
+            Purpose::Resize => state.shell.end_resize(),
+        }
+        state.cursor.busy = None;
+        state.needs_redraw = true;
+    }
+
+    fn start_data(&self) -> &GrabStartData<Aura> {
+        &self.start
+    }
+
+    fn relative_motion(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        _focus: Option<(WlSurface, Point<f64, Logical>)>,
+        event: &RelativeMotionEvent,
+    ) {
+        handle.relative_motion(state, None, event);
+    }
+
+    fn axis(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        details: AxisFrame,
+    ) {
+        handle.axis(state, details);
+    }
+
+    fn frame(&mut self, state: &mut Aura, handle: &mut PointerInnerHandle<'_, Aura>) {
+        handle.frame(state);
+    }
+
+    fn gesture_swipe_begin(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GestureSwipeBeginEvent,
+    ) {
+        handle.gesture_swipe_begin(state, event);
+    }
+
+    fn gesture_swipe_update(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GestureSwipeUpdateEvent,
+    ) {
+        handle.gesture_swipe_update(state, event);
+    }
+
+    fn gesture_swipe_end(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GestureSwipeEndEvent,
+    ) {
+        handle.gesture_swipe_end(state, event);
+    }
+
+    fn gesture_pinch_begin(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GesturePinchBeginEvent,
+    ) {
+        handle.gesture_pinch_begin(state, event);
+    }
+
+    fn gesture_pinch_update(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GesturePinchUpdateEvent,
+    ) {
+        handle.gesture_pinch_update(state, event);
+    }
+
+    fn gesture_pinch_end(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GesturePinchEndEvent,
+    ) {
+        handle.gesture_pinch_end(state, event);
+    }
+
+    fn gesture_hold_begin(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GestureHoldBeginEvent,
+    ) {
+        handle.gesture_hold_begin(state, event);
+    }
+
+    fn gesture_hold_end(
+        &mut self,
+        state: &mut Aura,
+        handle: &mut PointerInnerHandle<'_, Aura>,
+        event: &GestureHoldEndEvent,
+    ) {
+        handle.gesture_hold_end(state, event);
+    }
+}

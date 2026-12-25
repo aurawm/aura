@@ -1,0 +1,299 @@
+//! Keyboard and pointer, from the device to the client or the shell.
+
+use std::env;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use smithay::backend::input::{
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+};
+use smithay::input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
+use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
+use tracing::{info, warn};
+
+use crate::config::{Action, Modifier};
+use crate::geom::vec2;
+use crate::grabs::Purpose;
+use crate::state::Aura;
+
+/// Button codes from linux/input-event-codes.h.
+const BUTTON_LEFT: u32 = 0x110;
+const BUTTON_RIGHT: u32 = 0x111;
+
+/// Used when the configuration names no command. The first one installed wins.
+const TERMINALS: &[&str] = &[
+    "kitty",
+    "alacritty",
+    "foot",
+    "ghostty",
+    "wezterm",
+    "konsole",
+];
+const LAUNCHERS: &[&str] = &["fuzzel", "wofi --show drun", "rofi -show drun", "tofi-drun"];
+
+/// What a key press does instead of reaching a client.
+enum Intercepted {
+    Action(Action),
+    SwitchTerminal(i32),
+    Quit,
+}
+
+impl Aura {
+    pub fn process_input<B: InputBackend>(&mut self, event: InputEvent<B>) {
+        match event {
+            InputEvent::Keyboard { event } => self.on_key::<B>(&event),
+            InputEvent::PointerMotion { event } => {
+                let to = self.pointer.current_location() + event.delta();
+                self.on_motion(to, event.time_msec());
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                if let Some(screen) = self.shell.screens().first() {
+                    let area = screen.area;
+                    let size: Size<i32, Logical> = area.size().into();
+                    let to = Point::from(area.min()) + event.position_transformed(size);
+                    self.on_motion(to, event.time_msec());
+                }
+            }
+            InputEvent::PointerButton { event } => self.on_button::<B>(&event),
+            InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
+            _ => {}
+        }
+    }
+
+    fn modifier(&self) -> Modifier {
+        match self.backend.is_nested() {
+            true => self.config.nested_modifier,
+            false => self.config.modifier,
+        }
+    }
+
+    // --- keyboard ----------------------------------------------------------
+
+    fn on_key<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let keyboard = self.keyboard.clone();
+        let command = keyboard.input(
+            self,
+            event.key_code(),
+            event.state(),
+            serial,
+            event.time_msec(),
+            |state, modifiers, key| match event.state() {
+                KeyState::Pressed => match state.command_for(modifiers, &key) {
+                    Some(command) => {
+                        state.captured_keys.insert(key.raw_code());
+                        FilterResult::Intercept(Some(command))
+                    }
+                    None => FilterResult::Forward,
+                },
+                KeyState::Released if state.captured_keys.remove(&key.raw_code()) => {
+                    FilterResult::Intercept(None)
+                }
+                KeyState::Released => FilterResult::Forward,
+            },
+        );
+        match command.flatten() {
+            Some(Intercepted::Action(action)) => self.act(action),
+            Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
+            Some(Intercepted::Quit) => self.stop.stop(),
+            None => {}
+        }
+    }
+
+    fn command_for(
+        &self,
+        modifiers: &ModifiersState,
+        key: &KeysymHandle<'_>,
+    ) -> Option<Intercepted> {
+        if !self.backend.is_nested() {
+            // Without these a bad configuration could lock somebody out.
+            let symbol = key.modified_sym().raw();
+            if (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&symbol) {
+                let number = symbol - keysyms::KEY_XF86Switch_VT_1 + 1;
+                return Some(Intercepted::SwitchTerminal(number as i32));
+            }
+            if modifiers.ctrl && modifiers.alt && key.raw_syms().contains(&Keysym::BackSpace) {
+                return Some(Intercepted::Quit);
+            }
+        }
+        let symbol = key.raw_latin_sym_or_raw_current_sym()?;
+        let action = self
+            .config
+            .binds
+            .action(symbol, modifiers, self.modifier())?;
+        Some(Intercepted::Action(action.clone()))
+    }
+
+    fn act(&mut self, action: Action) {
+        self.needs_redraw = true;
+        let focused = self.shell.focused();
+        match action {
+            Action::Terminal => self.spawn_one_of(&self.config.terminal.clone(), TERMINALS),
+            Action::Launcher => self.spawn_one_of(&self.config.launcher.clone(), LAUNCHERS),
+            Action::Spawn(command) => self.spawn(&command),
+            Action::Close => {
+                let app = focused.and_then(|id| self.apps.get(&id));
+                if let Some(toplevel) = app
+                    .and_then(|app| app.window.as_ref())
+                    .and_then(|window| window.toplevel())
+                {
+                    toplevel.send_close();
+                }
+            }
+            Action::ToggleFloating => {
+                if let Some(id) = focused {
+                    self.shell.toggle_floating(id);
+                }
+            }
+            Action::ToggleFullscreen => {
+                if let Some(id) = focused {
+                    let fullscreen = self.shell.is_fullscreen(id);
+                    self.shell.set_fullscreen(id, !fullscreen);
+                }
+            }
+            Action::Focus(side) => self.shell.focus_side(side),
+            Action::Move(side) => self.shell.move_side(side),
+            Action::Resize(side) => self.shell.resize_side(side),
+            Action::Workspace(index) => self.shell.switch_to(index),
+            Action::SendTo(index) => self.shell.send_to(index),
+            Action::Reload => self.reload_config(),
+            Action::Quit => self.stop.stop(),
+            Action::None => {}
+        }
+        self.focused_layer = None;
+    }
+
+    fn spawn_one_of(&self, configured: &str, candidates: &[&str]) {
+        let installed = |command: &&&str| {
+            let program = command.split(' ').next().unwrap_or(command);
+            let directories = env::var_os("PATH").unwrap_or_default();
+            env::split_paths(&directories).any(|directory| directory.join(program).is_file())
+        };
+        match (configured, candidates.iter().find(installed)) {
+            ("", None) => warn!("found none of {candidates:?}, please configure a command"),
+            ("", Some(command)) => self.spawn(command),
+            (command, _) => self.spawn(command),
+        }
+    }
+
+    pub fn spawn(&self, command: &str) {
+        info!("running {command:?}");
+        let mut child = Command::new(Path::new("/bin/sh"));
+        child
+            .args(["-c", command])
+            .env("WAYLAND_DISPLAY", &self.socket)
+            .env("XDG_CURRENT_DESKTOP", "aura")
+            .env("XDG_SESSION_TYPE", "wayland")
+            // Inherited from the desktop aura is nested in. X11 programs would
+            // open over there.
+            .env_remove("DISPLAY")
+            .stdin(Stdio::null())
+            // Out of reach of a ctrl+c meant for aura.
+            .process_group(0);
+        match child.spawn() {
+            // Somebody has to wait for it to end, or it stays as a zombie.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(err) => warn!("cannot run {command:?}: {err}"),
+        }
+    }
+
+    // --- pointer -----------------------------------------------------------
+
+    fn on_motion(&mut self, to: Point<f64, Logical>, time: u32) {
+        let Some(screen) = self.shell.screen_at(to.into()) else {
+            return;
+        };
+        let area = self.shell.screens()[screen].area;
+        let to = vec2(
+            to.x.clamp(area.x, area.max().x - 1.0),
+            to.y.clamp(area.y, area.max().y - 1.0),
+        );
+        self.shell.pointer_moved(to);
+
+        let location = Point::from(to);
+        let under = self.under(location);
+        if !self.pointer.is_grabbed() && under.window != self.hovered {
+            self.hovered = under.window;
+            if let Some(id) = under
+                .window
+                .filter(|_| self.config.input.focus_follows_mouse)
+            {
+                self.shell.hover(id);
+            }
+        }
+        self.point_at(location, &under, time);
+        self.needs_redraw |= self.backend.draws_cursor() || self.drag_icon.is_some();
+    }
+
+    fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let button = event.button_code();
+        let pointer = self.pointer.clone();
+        self.needs_redraw = true;
+
+        if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+            let location = pointer.current_location();
+            let under = self.under(location);
+            let held = self.modifier().is_pressed(&self.keyboard.modifier_state());
+            let purpose = match button {
+                BUTTON_LEFT if held => Some(Purpose::Drag),
+                BUTTON_RIGHT if held => Some(Purpose::Resize),
+                _ => None,
+            };
+            self.focused_layer = under
+                .layer
+                .filter(|panel| panel.can_receive_keyboard_focus());
+            if let Some(id) = under.window {
+                self.shell.focus(id);
+                if let Some(purpose) = purpose {
+                    let start = GrabStartData {
+                        focus: None,
+                        button,
+                        location,
+                    };
+                    self.grab_window(id, purpose, start, serial);
+                }
+            }
+        }
+
+        // If the pointer was just grabbed no client gets to see this.
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button,
+                state: event.state(),
+                serial,
+                time: event.time_msec(),
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn on_axis<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) {
+        let source = event.source();
+        let mut frame = AxisFrame::new(event.time_msec()).source(source);
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let steps = event.amount_v120(axis);
+            let amount = event
+                .amount(axis)
+                .unwrap_or_else(|| steps.unwrap_or(0.0) * 15.0 / 120.0);
+            if amount != 0.0 {
+                frame = frame
+                    .relative_direction(axis, event.relative_direction(axis))
+                    .value(axis, amount);
+                if let Some(steps) = steps {
+                    frame = frame.v120(axis, steps as i32);
+                }
+            } else if source == AxisSource::Finger {
+                // Lifting the fingers is what starts kinetic scrolling.
+                frame = frame.stop(axis);
+            }
+        }
+        let pointer = self.pointer.clone();
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+}

@@ -10,4 +10,5 @@
 ## Decisions
 
 - [ADR template](adr/TEMPLATE.md) — use when recording a consequential decision.
-- Accepted decisions: add links here as records are created.
+- [ADR-0001](adr/0001-soft-body-windows-on-smithay.md) — a compositor of its own,
+  with windows as soft bodies.

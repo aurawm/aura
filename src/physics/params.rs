@@ -1,0 +1,184 @@
+//! Tunables of the simulation. These are also the `[physics]` section of the
+//! configuration file, so every field here is user facing.
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Params {
+    pub jelly: Jelly,
+    pub hold: Hold,
+    pub tile: Tile,
+    pub impact: Impact,
+    pub throw: Throw,
+}
+
+/// How a window resists being bent out of shape.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Jelly {
+    /// How fast it springs back into a rectangle, in Hz. Higher is stiffer.
+    pub frequency: f64,
+    /// 0 wobbles forever, 1 does not wobble at all.
+    pub damping: f64,
+    /// Largest deformation, as a fraction of the window's shorter side.
+    pub max_stretch: f64,
+}
+
+impl Default for Jelly {
+    fn default() -> Self {
+        Self {
+            frequency: 5.5,
+            damping: 0.2,
+            max_stretch: 0.3,
+        }
+    }
+}
+
+/// How a window hangs from the cursor while it is being carried.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Hold {
+    /// 0 pinches the window at a single point, 1 glues it rigidly to the cursor.
+    pub grip: f64,
+    /// Downward pull in px/s². Makes a window sag from the corner you hold.
+    pub gravity: f64,
+    /// Air resistance in 1/s. Makes a window trail behind the cursor.
+    pub air_drag: f64,
+    /// How fast a tilted window swings back upright, in Hz.
+    pub upright: f64,
+    /// 0 swings forever, 1 returns upright without swinging.
+    pub upright_damping: f64,
+    /// How far you have to pull, in px, before a tiled window tears free.
+    pub tear_distance: f64,
+    /// Size of a carried window relative to its normal size.
+    pub zoom: f64,
+    /// A carried tile is shrunk until it covers at most this fraction of the
+    /// screen in either direction, so that you can see where it will land.
+    pub max_screen_fraction: f64,
+}
+
+impl Default for Hold {
+    fn default() -> Self {
+        Self {
+            grip: 0.12,
+            gravity: 2600.0,
+            air_drag: 2.4,
+            upright: 1.5,
+            upright_damping: 0.3,
+            tear_distance: 56.0,
+            zoom: 0.94,
+            max_screen_fraction: 0.62,
+        }
+    }
+}
+
+/// The spring that pulls a window into its slot.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Tile {
+    /// In Hz. Higher snaps faster.
+    pub frequency: f64,
+    /// Below 1 the window overshoots its slot, at 1 it does not.
+    pub damping: f64,
+}
+
+impl Default for Tile {
+    fn default() -> Self {
+        Self {
+            frequency: 3.4,
+            damping: 0.7,
+        }
+    }
+}
+
+/// What happens when a carried window slams into its slot.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Impact {
+    /// How hard its slot pulls a window in once you let go, in px/s².
+    pub pull: f64,
+    /// Fraction of the landing speed the window loses to its surroundings.
+    pub transfer: f64,
+    /// How hard the shock wave hits other windows. 0 disables it.
+    pub strength: f64,
+    /// How far the shock wave travels, in px.
+    pub reach: f64,
+    /// How fast the shock wave travels, in px/s.
+    pub speed: f64,
+}
+
+impl Default for Impact {
+    fn default() -> Self {
+        Self {
+            pull: 14_000.0,
+            transfer: 0.55,
+            strength: 1.0,
+            reach: 1100.0,
+            speed: 3200.0,
+        }
+    }
+}
+
+/// Letting go of a window while the cursor is still moving.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Throw {
+    /// Cursor speed in px/s above which letting go is a throw.
+    pub min_speed: f64,
+    /// A thrown tile lands where the cursor would be this many seconds later.
+    pub lead: f64,
+    /// How fast a thrown floating window slows down, in 1/s.
+    pub friction: f64,
+    /// Speed a floating window keeps when it bounces off a screen edge.
+    pub bounce: f64,
+}
+
+impl Default for Throw {
+    fn default() -> Self {
+        Self {
+            min_speed: 900.0,
+            lead: 0.2,
+            friction: 2.2,
+            bounce: 0.6,
+        }
+    }
+}
+
+impl Params {
+    /// Forces every value into the range the integrator is stable for. The
+    /// ranges are far wider than anything that looks sensible; the point is
+    /// that no configuration can make the simulation blow up.
+    pub fn sanitized(mut self) -> Self {
+        fn fix(value: &mut f64, min: f64, max: f64) {
+            *value = if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                min
+            };
+        }
+        fix(&mut self.jelly.frequency, 0.5, 30.0);
+        fix(&mut self.jelly.damping, 0.0, 2.0);
+        fix(&mut self.jelly.max_stretch, 0.0, 0.6);
+        fix(&mut self.hold.grip, 0.0, 1.0);
+        fix(&mut self.hold.gravity, -20_000.0, 20_000.0);
+        fix(&mut self.hold.air_drag, 0.0, 30.0);
+        fix(&mut self.hold.upright, 0.1, 15.0);
+        fix(&mut self.hold.upright_damping, 0.0, 2.0);
+        fix(&mut self.hold.tear_distance, 0.0, 2_000.0);
+        fix(&mut self.hold.zoom, 0.2, 1.5);
+        fix(&mut self.hold.max_screen_fraction, 0.1, 2.0);
+        fix(&mut self.tile.frequency, 0.5, 20.0);
+        fix(&mut self.tile.damping, 0.05, 2.0);
+        fix(&mut self.impact.pull, 100.0, 1_000_000.0);
+        fix(&mut self.impact.transfer, 0.0, 1.0);
+        fix(&mut self.impact.strength, 0.0, 3.0);
+        fix(&mut self.impact.reach, 1.0, 20_000.0);
+        fix(&mut self.impact.speed, 100.0, 100_000.0);
+        fix(&mut self.throw.min_speed, 0.0, 100_000.0);
+        fix(&mut self.throw.lead, 0.0, 2.0);
+        fix(&mut self.throw.friction, 0.1, 30.0);
+        fix(&mut self.throw.bounce, 0.0, 1.0);
+        self
+    }
+}

@@ -1,0 +1,621 @@
+//! One window as a soft body.
+//!
+//! A body is 16 particles held together by shape matching: every step finds the
+//! rigid pose that best explains where the particles are, and pulls each one
+//! towards its place in that pose. Rotation, swing, stretch and wobble all fall
+//! out of that single rule, and it has no failure mode where the mesh tangles.
+//!
+//! On top of that a body is in one of four situations: resting in a slot or
+//! pulled into it, held by the cursor, falling from the hand into a slot, or
+//! gliding free.
+
+use std::f64::consts::TAU;
+use std::ops::{Add, Mul, Sub};
+
+use super::HARDEST_JOLT;
+use super::params::Params;
+use super::surface::{self, NODES, Nodes};
+use crate::geom::{Rect, Vec2, vec2};
+
+/// Tilt, in radians, at which the pull back upright has doubled. Keeps a hard
+/// flick from spinning a window round.
+const TILT_STIFFENING: f64 = 0.4;
+/// How much harder a tile clings to its slot than it is pulled into it.
+const CLING: f64 = 1.7;
+/// Nothing on screen moves faster than this, in px/s.
+const MAX_SPEED: f64 = 9_000.0;
+/// Landings slower than this, in px/s, do not register as an impact.
+const MIN_IMPACT_SPEED: f64 = 250.0;
+/// Shortest and longest time, in seconds, a window takes to fall into its slot
+/// from the hand. A thrown one may be faster.
+const MIN_FALL: f64 = 0.13;
+const MAX_FALL: f64 = 0.24;
+/// How much more than its share of an impact the leading edge takes.
+const SQUASH: f64 = 0.8;
+/// How much of that comes out again at the sides.
+const BULGE: f64 = 0.45;
+/// How long it shows that a body was hit, in seconds.
+const AFTERGLOW: f64 = 0.13;
+/// A gliding window slower than this, in px/s, comes to rest.
+const MIN_GLIDE_SPEED: f64 = 45.0;
+/// Error in px, and speed in px/s, below which motion is invisible.
+const REST_DISTANCE: f64 = 0.05;
+const REST_SPEED: f64 = 1.5;
+
+/// A damped spring, precomputed from a frequency in Hz and a damping ratio.
+#[derive(Debug, Clone, Copy)]
+struct Spring {
+    stiffness: f64,
+    damping: f64,
+}
+
+impl Spring {
+    fn new(frequency: f64, ratio: f64) -> Self {
+        let omega = TAU * frequency;
+        Self {
+            stiffness: omega * omega,
+            damping: 2.0 * ratio * omega,
+        }
+    }
+
+    /// Fraction of velocity left after `h` seconds. Damping is integrated
+    /// exactly so that no amount of it can destabilise a step.
+    fn decay(self, h: f64) -> f64 {
+        (-self.damping * h).exp()
+    }
+}
+
+/// A value that follows a target like the particles do.
+#[derive(Debug, Clone, Copy)]
+struct Follower<T> {
+    value: T,
+    velocity: T,
+}
+
+impl<T> Follower<T>
+where
+    T: Copy + Default + Add<Output = T> + Sub<Output = T> + Mul<f64, Output = T>,
+{
+    fn at(value: T) -> Self {
+        Self {
+            value,
+            velocity: T::default(),
+        }
+    }
+
+    fn follow(&mut self, target: T, spring: Spring, h: f64) {
+        let pull = (target - self.value) * spring.stiffness;
+        self.velocity = (self.velocity + pull * h) * spring.decay(h);
+        self.value = self.value + self.velocity * h;
+    }
+}
+
+/// The best rigid explanation of where the particles are and how they move.
+#[derive(Debug, Clone, Copy)]
+struct Pose {
+    center: Vec2,
+    velocity: Vec2,
+    angle: f64,
+    /// Angular velocity in rad/s.
+    spin: f64,
+}
+
+impl Pose {
+    fn velocity_at(&self, offset: Vec2) -> Vec2 {
+        self.velocity + offset.perp() * self.spin
+    }
+}
+
+/// Where and how firmly the cursor holds a body.
+#[derive(Debug, Clone)]
+struct Grab {
+    /// Weights that locate the held point on the sheet.
+    at: [f64; NODES],
+    /// Share of the cursor's pull each node feels.
+    pull: [f64; NODES],
+    /// Cursor position at the start and at the end of the current frame.
+    from: Vec2,
+    to: Vec2,
+    /// Slot the window has not been torn out of yet.
+    slot: Option<Rect>,
+    zoom: f64,
+}
+
+/// The way from the hand into a slot: a parabola that ends on it. Unlike a
+/// spring, which brakes on arrival, it is fastest at the very end.
+#[derive(Debug, Clone, Copy)]
+struct Fall {
+    /// Seconds until the window arrives.
+    left: f64,
+    acceleration: Vec2,
+    /// Has the window upright by then.
+    upright: Spring,
+}
+
+impl Fall {
+    /// Plans a fall under an acceleration of `pull` px/s², in steps of `h`
+    /// seconds.
+    fn new(pose: &Pose, target: Vec2, pull: f64, h: f64) -> Self {
+        let way = target - pose.center;
+        let distance = way.length();
+        let approach = pose.velocity.dot(way.normalized());
+        let mut time = ((approach * approach + 2.0 * pull * distance).sqrt() - approach) / pull;
+        time = time
+            .clamp(MIN_FALL, MAX_FALL)
+            .max(2.0 * distance / MAX_SPEED);
+        if approach > 0.0 {
+            // What is already fast enough is not slowed down again.
+            time = time.min(distance / approach);
+        }
+        let time = time.max(h);
+        Self {
+            left: time,
+            acceleration: (way - pose.velocity * time) * (2.0 / (time * (time + h))),
+            upright: Spring::new(1.0 / time, 1.0),
+        }
+    }
+}
+
+#[expect(clippy::large_enum_variant, reason = "there is one per window")]
+#[derive(Debug, Clone)]
+enum Mode {
+    /// Pulled into a slot.
+    Slot(Rect),
+    /// Let go, on its way into a slot. The way is planned on the first step.
+    Falling(Rect, Option<Fall>),
+    Held(Grab),
+    /// Flying freely inside the given bounds.
+    Glide(Rect),
+}
+
+/// A window hitting its slot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Impact {
+    pub slot: Rect,
+    /// Where the window was going.
+    pub direction: Vec2,
+    /// Speed handed over to the surroundings, in px/s.
+    pub speed: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    Impact(Impact),
+    /// A gliding window stopped and now belongs at this rectangle.
+    CameToRest(Rect),
+}
+
+#[derive(Debug, Clone)]
+pub struct Body {
+    pos: Nodes,
+    vel: Nodes,
+    /// Size of the undeformed window before `zoom`.
+    extent: Follower<Vec2>,
+    zoom: Follower<f64>,
+    /// 0 lying in its slot, 1 up in the air.
+    lift: Follower<f64>,
+    /// How hard the body was hit a moment ago, 0 to 1.
+    glow: f64,
+    mode: Mode,
+    awake: bool,
+    /// Whether shock waves affect this body. Off for windows nobody can see.
+    pub tangible: bool,
+}
+
+impl Body {
+    /// A body that starts out centred on `slot` at `scale` times its size and
+    /// is pulled into place from there.
+    pub fn new(slot: Rect, scale: f64) -> Self {
+        Self {
+            pos: surface::flat(Rect::from_center_size(slot.center(), slot.size() * scale)),
+            vel: [Vec2::ZERO; NODES],
+            extent: Follower::at(slot.size()),
+            zoom: Follower::at(scale),
+            lift: Follower::at(0.0),
+            glow: 0.0,
+            mode: Mode::Slot(slot),
+            awake: true,
+            tangible: true,
+        }
+    }
+
+    pub fn nodes(&self) -> &Nodes {
+        &self.pos
+    }
+
+    /// Size of the undeformed window at normal zoom. This is the space window
+    /// contents, borders and corners are laid out in.
+    pub fn extent(&self) -> Vec2 {
+        self.extent.value
+    }
+
+    pub fn lift(&self) -> f64 {
+        self.lift.value.clamp(0.0, 1.0)
+    }
+
+    /// How hard the body was hit, from 0 to 1. Fades within a moment.
+    pub fn glow(&self) -> f64 {
+        self.glow
+    }
+
+    pub fn is_awake(&self) -> bool {
+        self.awake
+    }
+
+    pub fn is_held(&self) -> bool {
+        matches!(self.mode, Mode::Held(_))
+    }
+
+    pub fn is_gliding(&self) -> bool {
+        matches!(self.mode, Mode::Glide(_))
+    }
+
+    pub fn center(&self) -> Vec2 {
+        mean(&self.pos)
+    }
+
+    pub fn velocity(&self) -> Vec2 {
+        mean(&self.vel)
+    }
+
+    /// Where the window would be if it were neither tilted, bent nor zoomed.
+    pub fn upright_rect(&self) -> Rect {
+        Rect::from_center_size(self.center(), self.extent.value)
+    }
+
+    /// Sends the body to `slot`. Whatever momentum it has, it keeps: coming from
+    /// the hand it slams into the slot, otherwise it is drawn there smoothly.
+    pub fn send_to(&mut self, slot: Rect) {
+        let mode = match &self.mode {
+            Mode::Slot(current) | Mode::Falling(current, _) if *current == slot => return,
+            Mode::Slot(_) | Mode::Held(Grab { slot: Some(_), .. }) => Mode::Slot(slot),
+            Mode::Falling(..) | Mode::Held(_) | Mode::Glide(_) => Mode::Falling(slot, None),
+        };
+        self.mode = mode;
+        self.awake = true;
+    }
+
+    /// Moves the body and its slot together, without any visible motion
+    /// relative to each other.
+    pub fn teleport(&mut self, slot: Rect) {
+        self.pos = surface::flat(slot);
+        self.vel = [Vec2::ZERO; NODES];
+        self.extent = Follower::at(slot.size());
+        self.zoom = Follower::at(1.0);
+        self.lift = Follower::at(0.0);
+        self.glow = 0.0;
+        self.mode = Mode::Slot(slot);
+        self.awake = false;
+    }
+
+    /// Takes hold of the body at `cursor`. If `slot` is given the body keeps
+    /// clinging to it until [`Body::tear`] is called.
+    pub fn grab(&mut self, uv: Vec2, cursor: Vec2, slot: Option<Rect>, zoom: f64, params: &Params) {
+        let at = surface::weights(uv);
+        let norm: f64 = at.iter().map(|w| w * w).sum();
+        let grip = params.hold.grip;
+        self.mode = Mode::Held(Grab {
+            at,
+            pull: at.map(|w| (1.0 - grip) * w / norm + grip),
+            from: surface::blend(&self.pos, &at),
+            to: cursor,
+            slot,
+            zoom,
+        });
+        self.awake = true;
+    }
+
+    pub fn drag_to(&mut self, cursor: Vec2) {
+        if let Mode::Held(grab) = &mut self.mode {
+            grab.to = cursor;
+        }
+    }
+
+    /// Lets go of the slot the body was still clinging to.
+    pub fn tear(&mut self) {
+        if let Mode::Held(grab) = &mut self.mode {
+            grab.slot = None;
+        }
+    }
+
+    /// Lets the body fly until friction stops it.
+    pub fn glide(&mut self, bounds: Rect) {
+        self.mode = Mode::Glide(bounds);
+        self.awake = true;
+    }
+
+    /// Changes the velocity of the whole body to `velocity`, preserving wobble.
+    pub fn set_velocity(&mut self, velocity: Vec2) {
+        let change = velocity.clamp_length(MAX_SPEED) - self.velocity();
+        for v in &mut self.vel {
+            *v += change;
+        }
+        self.awake = true;
+    }
+
+    /// Adds velocity to each node as given by `kick(node position)`.
+    pub(super) fn kick(&mut self, mut kick: impl FnMut(Vec2) -> Vec2) {
+        for (pos, vel) in self.pos.iter().zip(&mut self.vel) {
+            let change = kick(*pos);
+            if change != Vec2::ZERO {
+                *vel += change;
+                self.glow = self.glow.max(glow_after(change.length()));
+                self.awake = true;
+            }
+        }
+    }
+
+    /// Advances by `h` seconds, ending `progress` (0..=1) through the frame.
+    pub(super) fn step(&mut self, h: f64, progress: f64, params: &Params) -> Option<Event> {
+        let jelly = Spring::new(params.jelly.frequency, params.jelly.damping);
+        let tile = Spring::new(params.tile.frequency, params.tile.damping);
+        let hanging = Spring::new(params.hold.upright, params.hold.upright_damping);
+
+        let size = self.extent.value * self.zoom.value;
+        let growth =
+            self.extent.velocity * self.zoom.value + self.extent.value * self.zoom.velocity;
+        let pose = self.pose(size);
+        let (sin, cos) = pose.angle.sin_cos();
+
+        // What acts on the body as a whole.
+        let mut slot = None;
+        let mut pull = Vec2::ZERO;
+        let mut drag = 0.0;
+        let mut upright = None;
+        match &mut self.mode {
+            Mode::Slot(rect) => slot = Some((surface::flat(*rect), tile)),
+            Mode::Falling(rect, fall) => {
+                let fall = fall
+                    .get_or_insert_with(|| Fall::new(&pose, rect.center(), params.impact.pull, h));
+                pull = fall.acceleration;
+                upright = Some(fall.upright);
+            }
+            Mode::Held(Grab {
+                slot: Some(rect), ..
+            }) => {
+                let cling = Spring::new(params.tile.frequency * CLING, params.tile.damping);
+                slot = Some((surface::flat(*rect), cling));
+            }
+            Mode::Held(_) => {
+                pull = vec2(0.0, params.hold.gravity);
+                drag = params.hold.air_drag;
+                upright = Some(hanging);
+            }
+            Mode::Glide(_) => {
+                drag = params.throw.friction;
+                upright = Some(hanging);
+            }
+        }
+        let spin_change = upright.map_or(0.0, |spring| {
+            let stiffening = 1.0 + (pose.angle / TILT_STIFFENING).powi(2);
+            let torque = -pose.angle * spring.stiffness * stiffening;
+            (pose.spin + torque * h) * spring.decay(h) - pose.spin
+        });
+
+        // The slot and the air only brake the window as a whole. How long it
+        // keeps wobbling is up to the jelly.
+        let wobble_left = jelly.decay(h);
+        let speed_left = (-drag * h).exp() * slot.as_ref().map_or(1.0, |(_, s)| s.decay(h));
+
+        let before = self.pos;
+        for i in 0..NODES {
+            let offset = self.pos[i] - pose.center;
+            let goal = pose.center + rotated(rest_offset(i, size), sin, cos);
+
+            // Moving, turning and changing size is not wobbling.
+            let rigid = pose.velocity_at(offset) + rotated(rest_offset(i, growth), sin, cos);
+            let wobble = self.vel[i] - rigid + (goal - self.pos[i]) * (jelly.stiffness * h);
+            let mut vel = rigid + offset.perp() * spin_change + pull * h;
+            if let Some((home, spring)) = &slot {
+                vel += (home[i] - self.pos[i]) * (spring.stiffness * h);
+            }
+            self.vel[i] = vel * speed_left + wobble * wobble_left;
+            self.pos[i] += self.vel[i] * h;
+        }
+
+        self.resize(tile, h);
+        self.glow *= (-h / AFTERGLOW).exp();
+        let size = self.extent.value * self.zoom.value;
+
+        if let Mode::Held(grab) = &self.mode {
+            let error = grab.from.lerp(grab.to, progress) - surface::blend(&self.pos, &grab.at);
+            for (pos, pull) in self.pos.iter_mut().zip(&grab.pull) {
+                *pos += error * *pull;
+            }
+        }
+        self.limit_stretch(size, sin, cos, params.jelly.max_stretch);
+        if let Mode::Held(grab) = &self.mode {
+            // Whatever the limit undid comes back as motion of the whole
+            // window: the held point is under the cursor, always.
+            let error = grab.from.lerp(grab.to, progress) - surface::blend(&self.pos, &grab.at);
+            for pos in &mut self.pos {
+                *pos += error;
+            }
+        }
+        for i in 0..NODES {
+            self.vel[i] = ((self.pos[i] - before[i]) / h).clamp_length(MAX_SPEED);
+        }
+
+        match &mut self.mode {
+            Mode::Falling(slot, Some(fall)) => {
+                let slot = *slot;
+                fall.left -= h;
+                if fall.left > 0.0 {
+                    return None;
+                }
+                self.mode = Mode::Slot(slot);
+                self.hit(slot, params.impact.transfer).map(Event::Impact)
+            }
+            Mode::Glide(bounds) => {
+                let bounds = *bounds;
+                self.bounce(bounds, params.throw.bounce);
+                self.come_to_rest(bounds, pose.spin)
+            }
+            Mode::Slot(_) | Mode::Falling(_, None) | Mode::Held(_) => None,
+        }
+    }
+
+    /// Called once all steps of a frame are done.
+    pub(super) fn end_frame(&mut self) {
+        match &mut self.mode {
+            Mode::Held(grab) => grab.from = grab.to,
+            Mode::Slot(slot) => {
+                let slot = *slot;
+                if self.is_settled(slot) {
+                    self.teleport(slot);
+                }
+            }
+            Mode::Falling(..) | Mode::Glide(_) => {}
+        }
+        debug_assert!(self.pos.iter().all(|p| p.is_finite()));
+    }
+
+    /// Advances the undeformed size. It obeys the same spring as the particles,
+    /// so a window that merely changes size is never under tension.
+    fn resize(&mut self, tile: Spring, h: f64) {
+        let (extent, zoom, lift) = match &self.mode {
+            Mode::Slot(slot) | Mode::Falling(slot, _) => (slot.size(), 1.0, 0.0),
+            Mode::Held(grab) if grab.slot.is_some() => (self.extent.value, 1.0, 0.35),
+            Mode::Held(grab) => (self.extent.value, grab.zoom, 1.0),
+            Mode::Glide(_) => (self.extent.value, 1.0, 1.0),
+        };
+        self.extent.follow(extent, tile, h);
+        self.zoom.follow(zoom, tile, h);
+        self.lift.follow(lift, Spring::new(3.2, 1.0), h);
+    }
+
+    fn pose(&self, size: Vec2) -> Pose {
+        let center = mean(&self.pos);
+        let velocity = mean(&self.vel);
+        let (mut along, mut across) = (0.0, 0.0);
+        let (mut inertia, mut momentum) = (0.0, 0.0);
+        for i in 0..NODES {
+            let rest = rest_offset(i, size);
+            let offset = self.pos[i] - center;
+            along += rest.dot(offset);
+            across += rest.cross(offset);
+            inertia += offset.length_sq();
+            momentum += offset.cross(self.vel[i] - velocity);
+        }
+        Pose {
+            center,
+            velocity,
+            angle: across.atan2(along),
+            spin: momentum / inertia.max(1.0),
+        }
+    }
+
+    /// Keeps every node within reach of its place in the rigid pose.
+    fn limit_stretch(&mut self, size: Vec2, sin: f64, cos: f64, max_stretch: f64) {
+        let limit = size.x.min(size.y) * max_stretch;
+        let center = mean(&self.pos);
+        for (i, pos) in self.pos.iter_mut().enumerate() {
+            let goal = center + rotated(rest_offset(i, size), sin, cos);
+            *pos = goal + (*pos - goal).clamp_length(limit);
+        }
+    }
+
+    /// Hands part of the momentum over to the surroundings as the body arrives
+    /// in its slot. The leading edge hits first, so it loses more than the
+    /// trailing one: the window squashes, and bulges at the sides.
+    fn hit(&mut self, slot: Rect, transfer: f64) -> Option<Impact> {
+        let velocity = self.velocity();
+        let speed = velocity.length();
+        if speed < MIN_IMPACT_SPEED {
+            return None;
+        }
+        let (direction, side) = (velocity / speed, (velocity / speed).perp());
+        let reach = |axis: Vec2| (slot.w * axis.x.abs() + slot.h * axis.y.abs()).max(1.0) * 0.5;
+        let (depth, breadth) = (reach(direction), reach(side));
+        let lost = speed * transfer;
+        for (i, vel) in self.vel.iter_mut().enumerate() {
+            let place = rest_offset(i, slot.size());
+            let lead = place.dot(direction) / depth;
+            let aside = place.dot(side) / breadth;
+            *vel -= direction * (lost * (1.0 + SQUASH * lead));
+            *vel += side * (lost * SQUASH * BULGE * aside);
+        }
+        self.glow = self.glow.max(glow_after(lost));
+        Some(Impact {
+            slot,
+            direction,
+            speed: lost,
+        })
+    }
+
+    /// Bounces individual nodes off the bounds, so that a window flattens
+    /// against a screen edge before it comes back.
+    fn bounce(&mut self, bounds: Rect, restitution: f64) {
+        let size = self.extent.value;
+        let (min, max) = (bounds.min(), bounds.max());
+        let fits = (size.x < bounds.w, size.y < bounds.h);
+        for (pos, vel) in self.pos.iter_mut().zip(&mut self.vel) {
+            if fits.0 {
+                bounce_axis(&mut pos.x, &mut vel.x, min.x, max.x, restitution);
+            }
+            if fits.1 {
+                bounce_axis(&mut pos.y, &mut vel.y, min.y, max.y, restitution);
+            }
+        }
+    }
+
+    fn come_to_rest(&mut self, bounds: Rect, spin: f64) -> Option<Event> {
+        if self.velocity().length() > MIN_GLIDE_SPEED || spin.abs() > 0.3 {
+            return None;
+        }
+        let slot = self.upright_rect().round().moved_inside(bounds);
+        self.mode = Mode::Slot(slot);
+        Some(Event::CameToRest(slot))
+    }
+
+    fn is_settled(&self, slot: Rect) -> bool {
+        let home = surface::flat(slot);
+        let still = |distance: f64, speed: f64| distance < REST_DISTANCE && speed < REST_SPEED;
+        self.pos
+            .iter()
+            .zip(&home)
+            .zip(&self.vel)
+            .all(|((pos, home), vel)| still((*pos - *home).length(), vel.length()))
+            && still(
+                (self.extent.value - slot.size()).length(),
+                self.extent.velocity.length(),
+            )
+            && still(
+                (self.zoom.value - 1.0).abs() * slot.w.max(slot.h),
+                self.zoom.velocity.abs() * slot.w.max(slot.h),
+            )
+            && self.lift.value.abs() < 0.004
+            && self.glow < 0.01
+    }
+}
+
+/// How bright a sudden change of speed makes a body glow.
+fn glow_after(change: f64) -> f64 {
+    (change / HARDEST_JOLT).tanh()
+}
+
+fn bounce_axis(pos: &mut f64, vel: &mut f64, min: f64, max: f64, restitution: f64) {
+    if *pos < min {
+        *pos = min;
+        *vel = vel.abs() * restitution;
+    } else if *pos > max {
+        *pos = max;
+        *vel = -vel.abs() * restitution;
+    }
+}
+
+fn rest_offset(i: usize, size: Vec2) -> Vec2 {
+    (surface::rest_uv(i) - vec2(0.5, 0.5)).scale(size)
+}
+
+fn rotated(v: Vec2, sin: f64, cos: f64) -> Vec2 {
+    vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
+}
+
+fn mean(nodes: &Nodes) -> Vec2 {
+    let mut sum = Vec2::ZERO;
+    for node in nodes {
+        sum += *node;
+    }
+    sum / NODES as f64
+}

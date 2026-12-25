@@ -1,0 +1,589 @@
+//! The state of the compositor and what keeps its parts in step.
+//!
+//! Events only ever change the state they are about. Afterwards
+//! [`Aura::settle`] works out what follows from that for the focus and the
+//! outputs, and [`Aura::advance`] does the same for the clients once per frame.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use smithay::desktop::utils::send_frames_surface_tree;
+use smithay::desktop::{
+    LayerSurface, PopupManager, Window, WindowSurfaceType, layer_map_for_output,
+};
+use smithay::input::SeatState;
+use smithay::input::keyboard::{KeyboardHandle, Keycode, XkbConfig};
+use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
+use smithay::output::Output;
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{Display, DisplayHandle};
+use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
+use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+use smithay::wayland::socket::ListeningSocketSource;
+use tracing::{info, warn};
+
+use crate::backend::{self, Backend};
+use crate::config::{self, Config};
+use crate::geom::{Rect, Vec2, vec2};
+use crate::handlers::{ClientState, Protocols, is_mapped};
+use crate::render::cursor::Cursor;
+use crate::render::{Picture, Stage};
+use crate::shell::{Shell, WindowId};
+
+/// The client side of a window in the shell.
+#[derive(Debug)]
+pub struct App {
+    /// `None` once the client is gone and only the picture is left.
+    pub window: Option<Window>,
+    pub picture: Picture,
+}
+
+pub struct Aura {
+    pub display: DisplayHandle,
+    pub event_loop: LoopHandle<'static, Self>,
+    pub stop: LoopSignal,
+    /// What clients find in `$WAYLAND_DISPLAY`.
+    pub socket: OsString,
+    pub clock: Clock<Monotonic>,
+
+    pub config: Config,
+    config_path: PathBuf,
+
+    pub shell: Shell,
+    pub apps: BTreeMap<WindowId, App>,
+    /// Windows that have nothing to show yet.
+    pub unmapped: Vec<Window>,
+    pub popups: PopupManager,
+    pub outputs: Vec<Output>,
+
+    pub keyboard: KeyboardHandle<Self>,
+    pub pointer: PointerHandle<Self>,
+    pub cursor: Cursor,
+    /// What is being dragged from one client to another.
+    pub drag_icon: Option<WlSurface>,
+    /// A panel that was clicked and wants to be typed into.
+    pub focused_layer: Option<LayerSurface>,
+    /// The window the pointer was over when it last moved.
+    pub hovered: Option<WindowId>,
+    pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
+    /// Keys whose press was a binding, so clients must not see the release.
+    pub captured_keys: HashSet<Keycode>,
+
+    pub backend: Backend,
+    pub stage: Stage,
+    pub needs_redraw: bool,
+    /// When the animation got to, unless nothing is moving.
+    animated_until: Option<Duration>,
+
+    pub protocols: Protocols,
+}
+
+/// What is at some point of the screen.
+#[derive(Debug, Default)]
+pub struct Under {
+    /// The surface there and its position.
+    pub surface: Option<(WlSurface, Point<f64, Logical>)>,
+    pub window: Option<WindowId>,
+    pub layer: Option<LayerSurface>,
+}
+
+impl Aura {
+    pub fn new(
+        event_loop: &mut EventLoop<'static, Self>,
+        config: Config,
+        config_path: PathBuf,
+        mut backend: Backend,
+    ) -> Result<Self> {
+        let display = Display::<Self>::new().context("cannot create a Wayland display")?;
+        let handle = display.handle();
+        let events = event_loop.handle();
+
+        let listener = ListeningSocketSource::new_auto().context("cannot listen for clients")?;
+        let socket = listener.socket_name().to_owned();
+        events
+            .insert_source(listener, |stream, _, state| {
+                let client = Arc::new(ClientState::default());
+                if let Err(err) = state.display.insert_client(stream, client) {
+                    warn!("cannot accept a client: {err}");
+                }
+            })
+            .map_err(|err| err.error)?;
+        events
+            .insert_source(
+                Generic::new(display, Interest::READ, Mode::Level),
+                |_, display, state| {
+                    // SAFETY: the display is not dropped here.
+                    unsafe { display.get_mut() }.dispatch_clients(state)?;
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|err| err.error)?;
+        events
+            .insert_source(Timer::from_duration(HIDDEN_FRAME), |_, _, state| {
+                state.send_hidden_frames();
+                TimeoutAction::ToDuration(HIDDEN_FRAME)
+            })
+            .map_err(|err| err.error)?;
+
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&handle, "seat0");
+        let wanted = config.input.keyboard.or_system();
+        let keyboard = seat
+            .add_keyboard(
+                xkb(&wanted),
+                wanted.repeat_delay.into(),
+                wanted.repeat_rate.into(),
+            )
+            .or_else(|err| {
+                warn!("cannot use the configured keyboard layout: {err}");
+                seat.add_keyboard(XkbConfig::default(), 300, 30)
+            })
+            .context("cannot load a keyboard layout")?;
+        let pointer = seat.add_pointer();
+        let protocols = Protocols::new(&handle, &mut backend, seat_state);
+
+        let stage = Stage::new(backend.renderer())?;
+        info!("clients can connect to {}", socket.display());
+        Ok(Self {
+            display: handle,
+            event_loop: events,
+            stop: event_loop.get_signal(),
+            socket,
+            clock: Clock::new(),
+            shell: Shell::new(&config),
+            cursor: Cursor::new(&config.cursor),
+            config,
+            config_path,
+            apps: BTreeMap::new(),
+            unmapped: Vec::new(),
+            popups: PopupManager::default(),
+            outputs: Vec::new(),
+            keyboard,
+            pointer,
+            drag_icon: None,
+            focused_layer: None,
+            hovered: None,
+            pointer_focus: None,
+            captured_keys: HashSet::new(),
+            backend,
+            stage,
+            needs_redraw: true,
+            animated_until: None,
+            protocols,
+        })
+    }
+
+    /// Seconds on the clock that everything in the shell is measured by.
+    pub fn now(&self) -> f64 {
+        Duration::from(self.clock.now()).as_secs_f64()
+    }
+
+    /// The same for the timestamp of an event, which is in ms and wraps around.
+    pub fn time_of(&self, event: u32) -> f64 {
+        let now = Duration::from(self.clock.now());
+        let age = (now.as_millis() as u32).wrapping_sub(event) as i32;
+        now.as_secs_f64() - f64::from(age.clamp(0, 1000)) / 1000.0
+    }
+
+    // --- outputs -----------------------------------------------------------
+
+    pub fn add_output(&mut self, output: Output) {
+        info!("new output {}", output.name());
+        self.shell.add_screen(output.name(), area(&output));
+        self.outputs.push(output);
+        self.needs_redraw = true;
+    }
+
+    pub fn remove_output(&mut self, output: &Output) {
+        info!("output {} is gone", output.name());
+        self.shell.remove_screen(&output.name());
+        self.outputs.retain(|other| other != output);
+        self.needs_redraw = true;
+    }
+
+    /// Has to be called when an output or a panel on it changes.
+    pub fn arrange_output(&mut self, output: &Output) {
+        let area = area(output);
+        let mut panels = layer_map_for_output(output);
+        panels.arrange();
+        let usable = Rect::from(panels.non_exclusive_zone()).translated(area.min());
+        self.shell.update_screen(&output.name(), area, usable);
+        self.needs_redraw = true;
+    }
+
+    pub fn output_named(&self, name: &str) -> Option<&Output> {
+        self.outputs.iter().find(|output| output.name() == name)
+    }
+
+    /// The output new things should appear on.
+    pub fn active_output(&self) -> Option<&Output> {
+        let screen = self
+            .shell
+            .screen_at(self.pointer.current_location().into())?;
+        self.output_named(&self.shell.screens()[screen].name)
+    }
+
+    /// The output a window is on, or would be if its workspace were visible.
+    pub fn output_of(&self, id: WindowId) -> Option<&Output> {
+        let screen = self.shell.screens().get(self.shell.screen_of(id)?)?;
+        self.output_named(&screen.name)
+    }
+
+    // --- windows -----------------------------------------------------------
+
+    pub fn window_of(&self, root: &WlSurface) -> Option<WindowId> {
+        self.apps
+            .iter()
+            .find(|(_, app)| {
+                let surface = app.window.as_ref().and_then(|window| window.wl_surface());
+                surface.is_some_and(|surface| *surface == *root)
+            })
+            .map(|(id, _)| *id)
+    }
+
+    /// Where the contents of a window belong on screen.
+    pub fn contents(&self, id: WindowId) -> Option<Rect> {
+        let slot = self.shell.window(id)?.slot();
+        Some(match self.shell.is_fullscreen(id) {
+            true => slot,
+            false => slot.inset(self.config.theme.border_width.into()),
+        })
+    }
+
+    /// Size of a window including the border around `contents`.
+    pub fn with_border(&self, contents: Size<i32, Logical>) -> Vec2 {
+        let border = 2.0 * f64::from(self.config.theme.border_width);
+        Vec2::from(contents) + vec2(border, border)
+    }
+
+    /// Shows a window that has just drawn its first picture.
+    pub fn open(&mut self, window: Window, floats: bool, fullscreen: bool) {
+        let size = floats.then(|| self.with_border(window.geometry().size));
+        let id = self.shell.open(size);
+        if fullscreen {
+            self.shell.set_fullscreen(id, true);
+        }
+        self.apps.insert(
+            id,
+            App {
+                window: Some(window),
+                picture: Picture::default(),
+            },
+        );
+        self.focused_layer = None;
+        self.needs_redraw = true;
+    }
+
+    /// Has to be called when a client takes a window away.
+    pub fn close(&mut self, id: WindowId) -> Option<Window> {
+        self.shell.close(id);
+        self.needs_redraw = true;
+        self.apps.get_mut(&id)?.window.take()
+    }
+
+    /// Prepares what a client is told about its window.
+    pub fn describe(&self, id: WindowId) {
+        let Some(size) = self.contents(id).map(|rect| rect.size().into()) else {
+            return;
+        };
+        let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
+        let Some(toplevel) = window.and_then(|window| window.toplevel()) else {
+            return;
+        };
+        let floats = self.shell.window(id).is_some_and(|w| w.is_floating());
+        toplevel.with_pending_state(|state| {
+            state.size = Some(size);
+            for (flag, on) in [
+                (State::Activated, self.shell.focused() == Some(id)),
+                (State::Fullscreen, self.shell.is_fullscreen(id)),
+                (State::Resizing, self.shell.is_resizing(id)),
+                (State::TiledLeft, !floats),
+                (State::TiledRight, !floats),
+                (State::TiledTop, !floats),
+                (State::TiledBottom, !floats),
+            ] {
+                match on {
+                    true => state.states.set(flag),
+                    false => state.states.unset(flag),
+                };
+            }
+        });
+    }
+
+    // --- focus -------------------------------------------------------------
+
+    pub fn under(&self, point: Point<f64, Logical>) -> Under {
+        let position = Vec2::from(point);
+        let Some(index) = self.shell.screen_at(position) else {
+            return Under::default();
+        };
+        let screen = &self.shell.screens()[index];
+        let Some(output) = self.output_named(&screen.name) else {
+            return Under::default();
+        };
+
+        let panel = |layer| {
+            let panels = layer_map_for_output(output);
+            let origin = Point::from(screen.area.min());
+            panels.layers_on(layer).rev().find_map(|panel| {
+                let at = origin + panels.layer_geometry(panel)?.loc.to_f64();
+                let (surface, offset) = panel.surface_under(point - at, WindowSurfaceType::ALL)?;
+                Some(Under {
+                    surface: Some((surface, at + offset.to_f64())),
+                    window: None,
+                    layer: Some(panel.clone()),
+                })
+            })
+        };
+        let surface_of = |id, kind| {
+            let window = self.apps.get(&id)?.window.as_ref()?;
+            let contents = Point::from(self.contents(id)?.min());
+            let at = contents - window.geometry().loc.to_f64();
+            let (surface, offset) = window.surface_under(point - at, kind)?;
+            Some((surface, at + offset.to_f64()))
+        };
+        let menu = || {
+            let kind = WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE;
+            self.shell
+                .stacking()
+                .into_iter()
+                .filter(|id| self.shell.window(*id).is_some_and(|w| w.is_visible()))
+                .find_map(|id| {
+                    Some(Under {
+                        surface: Some(surface_of(id, kind)?),
+                        window: Some(id),
+                        layer: None,
+                    })
+                })
+        };
+        let window = || {
+            let id = self.shell.window_at(position)?;
+            let kind = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
+            let inside = self.contents(id)?.contains(position);
+            Some(Under {
+                surface: inside.then(|| surface_of(id, kind)).flatten(),
+                window: Some(id),
+                layer: None,
+            })
+        };
+
+        let covered = self.shell.fullscreen_on(index).is_some();
+        panel(Layer::Overlay)
+            .or_else(menu)
+            .or_else(|| (!covered).then(|| panel(Layer::Top)).flatten())
+            .or_else(window)
+            .or_else(|| panel(Layer::Bottom))
+            .or_else(|| panel(Layer::Background))
+            .unwrap_or_default()
+    }
+
+    /// Sends the pointer to `location`, telling clients about it.
+    pub fn point_at(&mut self, location: Point<f64, Logical>, under: &Under, time: u32) {
+        self.pointer_focus = under.surface.clone();
+        let event = MotionEvent {
+            location,
+            serial: SERIAL_COUNTER.next_serial(),
+            time,
+        };
+        let pointer = self.pointer.clone();
+        pointer.motion(self, under.surface.clone(), &event);
+        pointer.frame(self);
+    }
+
+    /// Windows move under a resting pointer, too.
+    fn update_pointer_focus(&mut self) {
+        let location = self.pointer.current_location();
+        let under = self.under(location);
+        if self.pointer.is_grabbed() {
+            return;
+        }
+        self.hovered = under.window;
+        if under.surface != self.pointer_focus {
+            let time = Duration::from(self.clock.now()).as_millis() as u32;
+            self.point_at(location, &under, time);
+        }
+        if under.surface.is_none() && !matches!(self.cursor.image, CursorImageStatus::Named(_)) {
+            self.cursor.image = CursorImageStatus::default_named();
+            self.needs_redraw = true;
+        }
+    }
+
+    fn update_keyboard_focus(&mut self) {
+        let demanding = self.outputs.iter().find_map(|output| {
+            let panels = layer_map_for_output(output);
+            [Layer::Overlay, Layer::Top].into_iter().find_map(|layer| {
+                panels
+                    .layers_on(layer)
+                    .rev()
+                    .find(|panel| {
+                        panel.cached_state().keyboard_interactivity
+                            == KeyboardInteractivity::Exclusive
+                            && is_mapped(panel.wl_surface())
+                    })
+                    .cloned()
+            })
+        });
+        if self.focused_layer.as_ref().is_some_and(|panel| {
+            !panel.alive() || !panel.can_receive_keyboard_focus() || !is_mapped(panel.wl_surface())
+        }) {
+            self.focused_layer = None;
+        }
+        let window = || {
+            let app = self.apps.get(&self.shell.focused()?)?;
+            Some(app.window.as_ref()?.wl_surface()?.into_owned())
+        };
+        let target = demanding
+            .or(self.focused_layer.clone())
+            .map(|panel| panel.wl_surface().clone())
+            .or_else(window);
+        let keyboard = self.keyboard.clone();
+        if keyboard.current_focus() != target {
+            keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
+            self.needs_redraw = true;
+        }
+    }
+
+    // --- keeping up --------------------------------------------------------
+
+    /// Runs after every batch of events.
+    pub fn settle(&mut self) {
+        self.popups.cleanup();
+        for output in &self.outputs {
+            layer_map_for_output(output).cleanup();
+        }
+        self.update_keyboard_focus();
+        self.update_pointer_focus();
+        if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {
+            self.backend.queue_redraw();
+        }
+        backend::tty::draw(self);
+        if let Err(err) = self.display.flush_clients() {
+            warn!("cannot reach the clients: {err}");
+        }
+    }
+
+    /// Moves everything on to the moment the next frame will be seen.
+    pub fn advance(&mut self, to: Duration) {
+        let step = match self.animated_until {
+            Some(from) => to.saturating_sub(from),
+            None => FRAME,
+        };
+        let step = step.as_secs_f64();
+        for id in self.shell.tick(step, to.as_secs_f64()) {
+            self.apps.remove(&id);
+        }
+        let mut moving = self.shell.is_animating();
+        let focused = self.shell.focused();
+        for (id, app) in &mut self.apps {
+            moving |= app.picture.animate(focused == Some(*id), step);
+        }
+        self.animated_until = moving.then_some(to);
+        self.needs_redraw |= moving;
+
+        for (id, app) in &self.apps {
+            self.describe(*id);
+            if let Some(toplevel) = app.window.as_ref().and_then(|w| w.toplevel()) {
+                toplevel.send_pending_configure();
+            }
+        }
+    }
+
+    /// Tells everything visible on `output` that it is time to draw again.
+    pub fn send_frames(&self, output: &Output) {
+        let time = self.clock.now();
+        for (id, app) in &self.apps {
+            let visible = self.shell.window(*id).is_some_and(|w| w.is_visible());
+            if let Some(window) = app.window.as_ref().filter(|_| visible)
+                && self.output_of(*id) == Some(output)
+            {
+                window.send_frame(output, time, None, |_, _| Some(output.clone()));
+            }
+        }
+        for panel in layer_map_for_output(output).layers() {
+            panel.send_frame(output, time, None, |_, _| Some(output.clone()));
+        }
+        let cursor = match &self.cursor.image {
+            CursorImageStatus::Surface(surface) => Some(surface),
+            _ => None,
+        };
+        for surface in cursor.into_iter().chain(&self.drag_icon) {
+            send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
+        }
+    }
+
+    /// Some clients stop responding altogether when they cannot draw. So let
+    /// the ones out of sight draw as well, just very slowly.
+    fn send_hidden_frames(&self) {
+        let time = self.clock.now();
+        for (id, app) in &self.apps {
+            let visible = self.shell.window(*id).is_some_and(|w| w.is_visible());
+            if let Some(window) = app.window.as_ref().filter(|_| !visible)
+                && let Some(output) = self.output_of(*id)
+            {
+                window.send_frame(output, time, None, |_, _| Some(output.clone()));
+            }
+        }
+    }
+
+    pub fn reload_config(&mut self) {
+        let config = match Config::load(&self.config_path) {
+            Ok(config) => config,
+            Err(err) => return warn!("keeping the old configuration: {err:#}"),
+        };
+        info!("reloaded {}", self.config_path.display());
+        let keyboard = self.keyboard.clone();
+        if config.input.keyboard != self.config.input.keyboard {
+            let wanted = config.input.keyboard.or_system();
+            keyboard.change_repeat_info(wanted.repeat_rate.into(), wanted.repeat_delay.into());
+            if let Err(err) = keyboard.set_xkb_config(self, xkb(&wanted)) {
+                warn!("cannot use the configured keyboard layout: {err}");
+            }
+        }
+        self.cursor = Cursor::new(&config.cursor);
+        self.backend.configure_devices(&config.input);
+        self.shell.reconfigure(&config);
+        let outputs_changed = config.output != self.config.output;
+        self.config = config;
+        if outputs_changed {
+            backend::tty::connect(self);
+        }
+        self.needs_redraw = true;
+    }
+}
+
+/// Frames for windows out of sight come this far apart.
+const HIDDEN_FRAME: Duration = Duration::from_millis(1000);
+/// How far to advance on the first frame after standing still.
+const FRAME: Duration = Duration::from_micros(16_667);
+
+fn xkb(config: &config::Keyboard) -> XkbConfig<'_> {
+    XkbConfig {
+        rules: "",
+        model: &config.model,
+        layout: &config.layout,
+        variant: &config.variant,
+        options: (!config.options.is_empty()).then(|| config.options.clone()),
+    }
+}
+
+/// The part of the global space an output shows.
+fn area(output: &Output) -> Rect {
+    let size = output
+        .current_mode()
+        .map_or((1, 1).into(), |mode| mode.size);
+    let size = output
+        .current_transform()
+        .transform_size(size)
+        .to_f64()
+        .to_logical(output.current_scale().fractional_scale());
+    Rect::from_min_size(output.current_location().into(), vec2(size.w, size.h)).round()
+}

@@ -33,4 +33,16 @@ A behavior change also adds a `CHANGELOG.md` entry.
 
 Describe the problem, the change, verification performed, and known limitations.
 
-Project-specific commands and review requirements: <add or link them here>.
+Run these before opening one:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets
+cargo test
+```
+
+The tests cover the simulation, the layout and the window model. They cannot tell
+how something looks or feels, so try changes to anything on screen with
+`cargo run --release`, which opens aura in a window. `AURA_LOG=debug` makes the
+log more detailed. If there are several GPUs, `AURA_DRM_DEVICE=/dev/dri/card1`
+chooses the one whose screens aura uses.
