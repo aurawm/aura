@@ -35,7 +35,8 @@ it, not people, and there is no release.
   program tried to unlock the screen, to cover the lock and to type the
   password. No picture showed a window, and no window got a key.
 - **Screenshots** with grim 1.5.0 and slurp, of everything, of a part, and of two
-  monitors at once, compared with what was on the screen. A window in the hand, a
+  monitors at once, compared with what was on the screen. At scale 1.5 grim leaves
+  out one row of pixels, as it does in sway; the picture aura hands over has it. A window in the hand, a
   fullscreen window and the cursor are in them as well.
 - **Sharing the screen** in a call between two ends inside one Firefox 162, through
   xdg-desktop-portal-wlr 0.8.4 and PipeWire. The other end got 30 pictures per
@@ -50,9 +51,11 @@ it, not people, and there is no release.
 - **Speed** of the release build on an Intel HD 4600 from 2013, in a window of
   1600×900 and of 2560×1440. Swinging a tile over five others keeps up with the
   60 Hz of the host at a tenth of one CPU core, and 99 % of the frames come
-  within 24 ms of the last. That is no different while the screen is shared,
-  which takes another fortieth of a core. At rest there is no measurable CPU
-  time. aura takes 59 MB of memory.
+  within 24 ms of the last. While the screen is shared that stays true, but single
+  frames took up to 42 ms, and up to 82 ms for programs that want the pictures in
+  main memory. Sharing takes another fortieth of a core with buffers on the GPU,
+  which the video call used, and a ninth of a core with main memory. At rest there
+  is no measurable CPU time. aura takes 59 MB of memory.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
