@@ -70,6 +70,9 @@ acceleration = true
 natural-scroll = true
 tap = true
 disable-while-typing = true
+# Moving this many fingers together carries the window under the cursor: 3, 4, or
+# 0 for never.
+carry-fingers = 3
 
 # One section per screen. They only matter when aura is not running in a window.
 # The names are in the log at startup.

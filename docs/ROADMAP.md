@@ -12,7 +12,6 @@ every day. Feel stays first: nothing below may make a drag less smooth.
 
 ## Later
 
-- Perhaps carrying windows with a touchpad gesture.
 - Perhaps several windows in one slot, as tabs or a stack.
 - Perhaps rules for where windows of a certain program open.
 - Perhaps sounds for impacts.

@@ -84,6 +84,8 @@ pub struct Aura {
     /// The window the pointer was over when it last moved.
     pub hovered: Option<WindowId>,
     pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
+    /// When fingers on a touchpad that carry a window moved last.
+    pub carried_by_fingers: Option<f64>,
     /// Keys whose press was a binding, so clients must not see the release.
     pub captured_keys: HashSet<Keycode>,
 
@@ -187,6 +189,7 @@ impl Aura {
             focused_layer: None,
             hovered: None,
             pointer_focus: None,
+            carried_by_fingers: None,
             captured_keys: HashSet::new(),
             backend,
             stage,

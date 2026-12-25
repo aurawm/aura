@@ -216,6 +216,9 @@ pub struct Touchpad {
     pub natural_scroll: bool,
     pub tap: bool,
     pub disable_while_typing: bool,
+    /// How many fingers carry a window. 0 for never.
+    #[serde(deserialize_with = "fingers")]
+    pub carry_fingers: u32,
 }
 
 impl Default for Touchpad {
@@ -226,7 +229,18 @@ impl Default for Touchpad {
             natural_scroll: true,
             tap: true,
             disable_while_typing: true,
+            carry_fingers: 3,
         }
+    }
+}
+
+/// Fewer than three move the cursor and scroll.
+fn fingers<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    match u32::deserialize(deserializer)? {
+        number @ (0 | 3 | 4) => Ok(number),
+        number => Err(de::Error::custom(format!(
+            "windows can be carried with 3 or 4 fingers, or with 0 for never, but not with {number}"
+        ))),
     }
 }
 
@@ -642,6 +656,7 @@ mod tests {
             ("modifier = \"hyper\"", "hyper"),
             ("[theme]\nbackground = \"blue\"", "not a colour"),
             ("[output.DP-1]\nmode = \"big\"", "not a mode"),
+            ("[input.touchpad]\ncarry-fingers = 2", "3 or 4 fingers"),
             ("[binds]\n\"mod+nokey\" = \"close\"", "nokey"),
             ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
             ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 9"),

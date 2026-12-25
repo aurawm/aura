@@ -18,6 +18,11 @@ it, not people, and there is no release.
   headless sway, and the resulting pictures were looked at: tearing a tile out,
   swinging, making room, landing, throwing, bouncing off edges, resizing, floating,
   fullscreen, workspaces, and a program that dies while its window is carried.
+- **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
+  touchpad that a script moved its fingers on. Windows were carried, thrown and
+  pulled out of fullscreen, also when the fingers left one after the other. No
+  window stayed in the hand when a finger was lifted early, the console switched,
+  the screen locked, the touchpad unplugged or the window closed meanwhile.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
@@ -76,8 +81,8 @@ it, not people, and there is no release.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
 - Games cannot lock the pointer.
-- Touchpads only move, click and scroll. There are no gestures, and touchscreens
-  and drawing tablets do nothing.
+- Carrying windows is the only touchpad gesture. Programs do not hear of any, so
+  they cannot zoom by pinching. Touchscreens and drawing tablets do nothing.
 - Key bindings do not repeat while they are held.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
@@ -87,7 +92,8 @@ it, not people, and there is no release.
 - **Real hardware without another desktop in between.** That includes sessions
   managed by systemd-logind, starting from a login screen with
   `resources/aura.desktop`, and GPUs from AMD and NVIDIA.
-- Touchpad and mouse settings on real devices, and the lights of keyboards.
+- Carrying and throwing with real fingers on a touchpad, touchpad and mouse
+  settings on real devices, and the lights of keyboards.
 - Carrying a window between monitors of different scale.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.

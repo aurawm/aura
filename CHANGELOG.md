@@ -23,6 +23,8 @@ headings that have no entries for a release.
   light up at the border.
 - A window that is let go in motion is thrown: a tile lands where it was headed,
   a floating window glides and bounces off the screen edges.
+- Three fingers on a touchpad carry and throw the window under the cursor. The
+  number of fingers can be configured.
 - While a tile is carried the others make room, and an outline shows where it
   would land.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,

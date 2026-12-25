@@ -5,8 +5,9 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+    GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
+    PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
@@ -15,12 +16,16 @@ use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
 use crate::geom::vec2;
-use crate::grabs::Purpose;
+use crate::grabs::{FINGERS, Purpose};
 use crate::state::Aura;
 
 /// Button codes from linux/input-event-codes.h.
 const BUTTON_LEFT: u32 = 0x110;
 const BUTTON_RIGHT: u32 = 0x111;
+
+/// How long it takes at most to lift all fingers off a touchpad, in seconds.
+/// While that goes on nothing is heard of the ones that still move.
+const LIFTING_TIME: f64 = 0.1;
 
 /// Used when the configuration names no command. The first one installed wins.
 const TERMINALS: &[&str] = &[
@@ -66,6 +71,13 @@ impl Aura {
             }
             InputEvent::PointerButton { event } => self.on_button::<B>(&event),
             InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
+            InputEvent::GestureSwipeBegin { event } => self.on_swipe_begin::<B>(&event),
+            InputEvent::GestureSwipeUpdate { event } if self.carried_by_fingers.is_some() => {
+                self.carried_by_fingers = Some(self.time_of(event.time_msec()));
+                let to = self.pointer.current_location() + event.delta();
+                self.on_motion(to, event.time_msec());
+            }
+            InputEvent::GestureSwipeEnd { event } => self.on_swipe_end(event.time_msec()),
             _ => {}
         }
     }
@@ -318,6 +330,43 @@ impl Aura {
         }
         let pointer = self.pointer.clone();
         pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    // --- touchpad ----------------------------------------------------------
+
+    /// Fingers that start to move together pick up the window under the cursor,
+    /// which then follows them.
+    fn on_swipe_begin<B: InputBackend>(&mut self, event: &B::GestureSwipeBeginEvent) {
+        let pointer = self.pointer.clone();
+        if event.fingers() != self.config.input.touchpad.carry_fingers || pointer.is_grabbed() {
+            return;
+        }
+        let location = pointer.current_location();
+        if let Some(id) = self.under(location).window {
+            let start = GrabStartData {
+                focus: None,
+                button: FINGERS,
+                location,
+            };
+            self.focused_layer = None;
+            self.grab_window(id, Purpose::Drag, start, SERIAL_COUNTER.next_serial());
+            self.carried_by_fingers = Some(self.time_of(event.time_msec()));
+        }
+    }
+
+    fn on_swipe_end(&mut self, time: u32) {
+        let Some(moved) = self.carried_by_fingers else {
+            return;
+        };
+        // It is as fast as it was before the first finger was lifted.
+        let now = self.time_of(time);
+        self.shell.end_drag(match now - moved < LIFTING_TIME {
+            true => moved,
+            false => now,
+        });
+        let pointer = self.pointer.clone();
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
         pointer.frame(self);
     }
 }

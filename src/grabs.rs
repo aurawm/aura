@@ -21,13 +21,18 @@ pub enum Purpose {
     Resize,
 }
 
+/// Takes the place of a button when fingers on a touchpad hold the window. No
+/// button has this code.
+pub const FINGERS: u32 = 0;
+
 struct WindowGrab {
     start: GrabStartData<Aura>,
     purpose: Purpose,
 }
 
 impl Aura {
-    /// Takes hold of a window at the point where the button went down.
+    /// Takes hold of a window at the point where the button went down, or where
+    /// the cursor was when the fingers started to move.
     pub fn grab_window(
         &mut self,
         id: WindowId,
@@ -106,7 +111,8 @@ impl PointerGrab<Aura> for WindowGrab {
         event: &ButtonEvent,
     ) {
         handle.button(state, event);
-        if !handle.current_pressed().contains(&self.start.button) {
+        let button = self.start.button;
+        if button != FINGERS && !handle.current_pressed().contains(&button) {
             if self.purpose == Purpose::Drag {
                 state.shell.end_drag(state.time_of(event.time));
             }
@@ -120,6 +126,7 @@ impl PointerGrab<Aura> for WindowGrab {
             Purpose::Drag => state.shell.end_drag(state.now()),
             Purpose::Resize => state.shell.end_resize(),
         }
+        state.carried_by_fingers = None;
         state.cursor.busy = None;
         state.needs_redraw = true;
     }

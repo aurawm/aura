@@ -65,6 +65,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | Keys | |
 |---|---|
 | `mod` + left drag | grab a window to carry, drop or throw it |
+| three fingers on a touchpad | the same, without a key |
 | `mod` + right drag | resize |
 | `mod+return`, `mod+d` | open a terminal, a launcher |
 | `mod+h` `j` `k` `l` or arrows | focus the window on that side |
@@ -90,6 +91,8 @@ The file explains every option. `[physics]` is about how windows feel, and
 - X11 programs run if
   [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) 0.7 or
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
+- Carrying windows with a touchpad works when aura has the screen to itself, not
+  in a window. `carry-fingers` in the configuration changes the number of fingers.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out
