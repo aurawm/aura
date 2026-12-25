@@ -35,9 +35,9 @@ it, not people, and there is no release.
   program tried to unlock the screen, to cover the lock and to type the
   password. No picture showed a window, and no window got a key.
 - **Screenshots** with grim 1.5.0 and slurp, of everything, of a part, and of two
-  monitors at once, compared with what was on the screen. At scale 1.5 grim leaves
-  out one row of pixels, as it does in sway; the picture aura hands over has it. A window in the hand, a
-  fullscreen window and the cursor are in them as well.
+  monitors at once, compared with what was on the screen. A window in the hand, a
+  fullscreen window and the cursor are in them as well. At scale 1.5 grim leaves
+  out one row of pixels, as it does in sway; the picture aura hands over has it.
 - **Sharing the screen** in a call between two ends inside one Firefox 162, through
   xdg-desktop-portal-wlr 0.8.4 and PipeWire. The other end got 30 pictures per
   second that kept up with a clock. The call went on when the screen was locked,
