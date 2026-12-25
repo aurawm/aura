@@ -33,5 +33,7 @@ headings that have no entries for a release.
   clipboard managers, and input methods such as fcitx5.
 - X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
   together with the first of them.
+- Locking the screen with swaylock and similar programs, on `mod+shift+escape`. If
+  the program crashes the screen stays locked, and the same keys start it again.
 - A documented configuration file that can be reloaded while aura is running.
   Nothing has to be configured, and the keyboard layout is the one of the system.

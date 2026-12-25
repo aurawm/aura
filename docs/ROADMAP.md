@@ -9,10 +9,8 @@ every day. Feel stays first: nothing below may make a drag less smooth.
 
 - **A day on real hardware.** Done when aura was started from a console and from a
   login screen, and somebody worked in it for a day.
-- **Locking the screen.** Done when swaylock works, and the screen stays locked if
-  it crashes.
 - **Screenshots and screen sharing.** Done when grim and a video call can capture
-  a monitor.
+  a monitor, but not what is behind a locked screen.
 - **Workspaces in bars.** Done when waybar shows and switches them.
 
 ## Later

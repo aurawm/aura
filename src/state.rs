@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use smithay::desktop::utils::send_frames_surface_tree;
+use smithay::desktop::utils::{send_frames_surface_tree, under_from_surface_tree};
 use smithay::desktop::{
     LayerSurface, PopupManager, Window, WindowSurfaceType, layer_map_for_output,
 };
@@ -35,6 +35,7 @@ use crate::backend::{self, Backend};
 use crate::config::{self, Config};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Protocols, is_mapped};
+use crate::lock::Lock;
 use crate::render::cursor::Cursor;
 use crate::render::{Picture, Stage};
 use crate::shell::{Shell, WindowId};
@@ -66,6 +67,8 @@ pub struct Aura {
     pub unmapped: Vec<Window>,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
+    /// Hides everything above and keeps input away from it.
+    pub lock: Option<Lock>,
 
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
@@ -170,6 +173,7 @@ impl Aura {
             unmapped: Vec::new(),
             popups: PopupManager::default(),
             outputs: Vec::new(),
+            lock: None,
             keyboard,
             pointer,
             drag_icon: None,
@@ -197,6 +201,11 @@ impl Aura {
         now.as_secs_f64() - f64::from(age.clamp(0, 1000)) / 1000.0
     }
 
+    /// The time that goes with events to clients.
+    pub fn milliseconds(&self) -> u32 {
+        Duration::from(self.clock.now()).as_millis() as u32
+    }
+
     // --- outputs -----------------------------------------------------------
 
     pub fn add_output(&mut self, output: Output) {
@@ -210,6 +219,9 @@ impl Aura {
         info!("output {} is gone", output.name());
         self.shell.remove_screen(&output.name());
         self.outputs.retain(|other| other != output);
+        if let Some(lock) = &mut self.lock {
+            lock.remove_output(output);
+        }
         self.needs_redraw = true;
     }
 
@@ -220,6 +232,9 @@ impl Aura {
         panels.arrange();
         let usable = Rect::from(panels.non_exclusive_zone()).translated(area.min());
         self.shell.update_screen(&output.name(), area, usable);
+        if let Some(lock) = &self.lock {
+            lock.arrange(output, area);
+        }
         self.needs_redraw = true;
     }
 
@@ -251,6 +266,11 @@ impl Aura {
                 surface.is_some_and(|surface| *surface == *root)
             })
             .map(|(id, _)| *id)
+    }
+
+    /// Whether somebody could be looking at a window right now.
+    pub fn is_in_sight(&self, id: WindowId) -> bool {
+        self.lock.is_none() && self.shell.window(id).is_some_and(|w| w.is_visible())
     }
 
     /// Where the contents of a window belong on screen.
@@ -333,6 +353,18 @@ impl Aura {
         let Some(output) = self.output_named(&screen.name) else {
             return Under::default();
         };
+        if let Some(lock) = &self.lock {
+            let at = Point::from(screen.area.min());
+            let kind = WindowSurfaceType::ALL;
+            let surface = lock.surface_on(output).and_then(|root| {
+                let (surface, offset) = under_from_surface_tree(root, point - at, (0, 0), kind)?;
+                Some((surface, at + offset.to_f64()))
+            });
+            return Under {
+                surface,
+                ..Under::default()
+            };
+        }
 
         let panel = |layer| {
             let panels = layer_map_for_output(output);
@@ -411,8 +443,7 @@ impl Aura {
         }
         self.hovered = under.window;
         if under.surface != self.pointer_focus {
-            let time = Duration::from(self.clock.now()).as_millis() as u32;
-            self.point_at(location, &under, time);
+            self.point_at(location, &under, self.milliseconds());
         }
         if under.surface.is_none() && !matches!(self.cursor.image, CursorImageStatus::Named(_)) {
             self.cursor.image = CursorImageStatus::default_named();
@@ -444,10 +475,13 @@ impl Aura {
             let app = self.apps.get(&self.shell.focused()?)?;
             Some(app.window.as_ref()?.wl_surface()?.into_owned())
         };
-        let target = demanding
-            .or(self.focused_layer.clone())
-            .map(|panel| panel.wl_surface().clone())
-            .or_else(window);
+        let target = match &self.lock {
+            Some(lock) => lock.keyboard_focus(self.active_output()).cloned(),
+            None => demanding
+                .or(self.focused_layer.clone())
+                .map(|panel| panel.wl_surface().clone())
+                .or_else(window),
+        };
         let keyboard = self.keyboard.clone();
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
@@ -463,6 +497,7 @@ impl Aura {
         for output in &self.outputs {
             layer_map_for_output(output).cleanup();
         }
+        self.check_lock();
         self.update_keyboard_focus();
         self.update_pointer_focus();
         if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {
@@ -504,21 +539,23 @@ impl Aura {
     pub fn send_frames(&self, output: &Output) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
-            let visible = self.shell.window(*id).is_some_and(|w| w.is_visible());
-            if let Some(window) = app.window.as_ref().filter(|_| visible)
+            if let Some(window) = app.window.as_ref().filter(|_| self.is_in_sight(*id))
                 && self.output_of(*id) == Some(output)
             {
                 window.send_frame(output, time, None, |_, _| Some(output.clone()));
             }
         }
-        for panel in layer_map_for_output(output).layers() {
-            panel.send_frame(output, time, None, |_, _| Some(output.clone()));
+        if self.lock.is_none() {
+            for panel in layer_map_for_output(output).layers() {
+                panel.send_frame(output, time, None, |_, _| Some(output.clone()));
+            }
         }
+        let lock = self.lock.as_ref().and_then(|lock| lock.surface_on(output));
         let cursor = match &self.cursor.image {
             CursorImageStatus::Surface(surface) => Some(surface),
             _ => None,
         };
-        for surface in cursor.into_iter().chain(&self.drag_icon) {
+        for surface in lock.into_iter().chain(cursor).chain(&self.drag_icon) {
             send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
         }
     }
@@ -528,8 +565,7 @@ impl Aura {
     fn send_hidden_frames(&self) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
-            let visible = self.shell.window(*id).is_some_and(|w| w.is_visible());
-            if let Some(window) = app.window.as_ref().filter(|_| !visible)
+            if let Some(window) = app.window.as_ref().filter(|_| !self.is_in_sight(*id))
                 && let Some(output) = self.output_of(*id)
             {
                 window.send_frame(output, time, None, |_, _| Some(output.clone()));
@@ -579,7 +615,7 @@ fn xkb(config: &config::Keyboard) -> XkbConfig<'_> {
 }
 
 /// The part of the global space an output shows.
-fn area(output: &Output) -> Rect {
+pub fn area(output: &Output) -> Rect {
     let size = output
         .current_mode()
         .map_or((1, 1).into(), |mode| mode.size);

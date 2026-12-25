@@ -32,6 +32,9 @@ const TERMINALS: &[&str] = &[
     "konsole",
 ];
 const LAUNCHERS: &[&str] = &["fuzzel", "wofi --show drun", "rofi -show drun", "tofi-drun"];
+/// Not hyprlock, which crashes in most configurations because it wants to take a
+/// screenshot first.
+const LOCKERS: &[&str] = &["swaylock", "gtklock", "waylock"];
 
 /// Whether there is a program with this name.
 pub fn is_installed(program: &str) -> bool {
@@ -80,6 +83,10 @@ impl Aura {
     fn on_key<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.keyboard.clone();
+        if self.lock.is_some() {
+            // An input method can grab it at any time and would get the password.
+            keyboard.unset_grab(self);
+        }
         let command = keyboard.input(
             self,
             event.key_code(),
@@ -120,7 +127,9 @@ impl Aura {
                 let number = symbol - keysyms::KEY_XF86Switch_VT_1 + 1;
                 return Some(Intercepted::SwitchTerminal(number as i32));
             }
-            if modifiers.ctrl && modifiers.alt && key.raw_syms().contains(&Keysym::BackSpace) {
+            let is_quit = key.raw_syms().contains(&Keysym::BackSpace);
+            // Behind the lock is whatever aura was started from.
+            if modifiers.ctrl && modifiers.alt && is_quit && self.lock.is_none() {
                 return Some(Intercepted::Quit);
             }
         }
@@ -129,7 +138,11 @@ impl Aura {
             .config
             .binds
             .action(symbol, modifiers, self.modifier())?;
-        Some(Intercepted::Action(action.clone()))
+        // All that is left to do while the screen is locked is to put somebody
+        // in charge of the lock again.
+        let allowed =
+            (self.lock.as_ref()).is_none_or(|lock| lock.is_abandoned() && *action == Action::Lock);
+        allowed.then(|| Intercepted::Action(action.clone()))
     }
 
     fn act(&mut self, action: Action) {
@@ -138,6 +151,7 @@ impl Aura {
         match action {
             Action::Terminal => self.spawn_one_of(&self.config.terminal.clone(), TERMINALS),
             Action::Launcher => self.spawn_one_of(&self.config.launcher.clone(), LAUNCHERS),
+            Action::Lock => self.spawn_one_of(&self.config.locker.clone(), LOCKERS),
             Action::Spawn(command) => self.spawn(&command),
             Action::Close => {
                 let app = focused.and_then(|id| self.apps.get(&id));

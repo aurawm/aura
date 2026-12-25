@@ -20,6 +20,7 @@ use tracing::warn;
 
 use crate::config::{Color, Theme};
 use crate::geom::{Vec2, vec2};
+use crate::lock::Lock;
 use crate::physics::surface::Nodes;
 use crate::shell::{Screen, Shell, WindowId};
 use crate::state::{App, Aura};
@@ -49,6 +50,9 @@ const FRAME_FADE: f64 = 32.0;
 /// Strength of the outline and of the inside of the landing spot.
 const SPOT_BORDER: f32 = 0.6;
 const SPOT_FILL: f32 = 0.09;
+/// Dark, but nobody mistakes it for a screen that is off: the screen is locked,
+/// and the program that should unlock it is gone.
+const ALARM: Color32F = Color32F::new(0.2, 0.0, 0.0, 1.0);
 
 /// What the renderer remembers about a window.
 #[derive(Debug, Default)]
@@ -82,8 +86,10 @@ impl Picture {
 pub struct Stage {
     painter: Painter,
     landing_spot: Memory,
-    /// The black behind a fullscreen window.
+    /// The black behind a fullscreen window or whatever locks the screen.
     curtain: Id,
+    /// What takes its place when nobody can unlock the screen.
+    alarm: Id,
 }
 
 impl Stage {
@@ -92,6 +98,7 @@ impl Stage {
             painter: Painter::new(renderer)?,
             landing_spot: Memory::default(),
             curtain: Id::new(),
+            alarm: Id::new(),
         })
     }
 }
@@ -130,7 +137,10 @@ impl Aura {
                 director.surface(icon, pointer);
             }
         }
-        director.desktop();
+        match &self.lock {
+            Some(lock) => director.lock(lock),
+            None => director.desktop(),
+        }
         director.scene
     }
 }
@@ -179,6 +189,30 @@ impl Director<'_> {
     fn pixel(&self, p: Vec2) -> Point<i32, Physical> {
         let p = self.place(p);
         (p.x.round() as i32, p.y.round() as i32).into()
+    }
+
+    /// The curtain is there even if the surface covers everything. Clients can
+    /// make holes in their surfaces.
+    fn lock(&mut self, lock: &Lock) {
+        if let Some(surface) = lock.surface_on(self.output) {
+            self.surface(surface, self.screen.area.min());
+        }
+        match lock.is_abandoned() {
+            true => self.cover(self.stage.alarm.clone(), ALARM),
+            false => self.cover(self.stage.curtain.clone(), Color32F::BLACK),
+        }
+    }
+
+    /// Fills the whole screen with one colour.
+    fn cover(&mut self, id: Id, color: Color32F) {
+        let size = self
+            .output
+            .current_mode()
+            .map_or_else(Size::default, |mode| mode.size);
+        let size = self.output.current_transform().transform_size(size);
+        let area = Rectangle::from_size(size);
+        let cover = SolidColorRenderElement::new(id, area, 0_usize, color, Kind::Unspecified);
+        self.scene.push(cover.into());
     }
 
     fn desktop(&mut self) {
@@ -284,17 +318,7 @@ impl Director<'_> {
         };
         let at = self.screen.area.min() - window.geometry().loc.into();
         self.surface(&root, at);
-        let size = self.pixel(self.screen.area.max());
-        self.scene.push(
-            SolidColorRenderElement::new(
-                self.stage.curtain.clone(),
-                Rectangle::from_size(Size::from((size.x, size.y))),
-                0_usize,
-                Color32F::BLACK,
-                Kind::Unspecified,
-            )
-            .into(),
-        );
+        self.cover(self.stage.curtain.clone(), Color32F::BLACK);
         true
     }
 

@@ -28,6 +28,7 @@ simulation animates anything.
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
+| `lock` | Whether the session is hidden, and which client may show it again |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
@@ -40,6 +41,8 @@ compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
   `grabs` and `state` change it.
+- The shell does not know about the lock. Windows open, close and move behind it
+  as always. Whatever draws or passes on input has to ask `Aura::lock` first.
 - `render` changes nothing but its own caches. It can be called for any output at
   any time.
 - `backend` decides when to draw, never what.
@@ -50,7 +53,8 @@ compositor. `convert` holds the conversions to Smithay's types.
 Clients are not trusted to behave: they may refuse a size, disappear in the hand,
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
-clipboard, typing, and placing itself above everything else.
+clipboard, typing, and placing itself above everything else. That trust ends when
+the session is locked.
 
 ## Important Flows
 
@@ -76,6 +80,14 @@ from the outline of the slot and jolts each point of the other windows it passes
 
 **A new size.** The body of a window changes its size at once and the client
 catches up. Until it has, the picture is made of what it drew last.
+
+**Locking.** A client asks for it, and from that moment `Aura::scene` consists of
+the surfaces of that client in front of an opaque background, and nobody else gets
+input. Menus are closed and everybody who holds on to the pointer or the keyboard
+loses it. The client is told that the session is locked once the backend knows that
+no screen shows an older frame any more. Only the same client can end this. If it
+disappears first, the background changes its colour, and all that aura accepts is
+another client that locks the session, which the `lock` action starts.
 
 ## Constraints
 

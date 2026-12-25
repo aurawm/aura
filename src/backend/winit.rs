@@ -21,6 +21,7 @@ pub struct Winit {
     output: Output,
     tracker: OutputDamageTracker,
     shown_cursor: Option<CursorIcon>,
+    shows_session: bool,
 }
 
 /// Ends aura when it is dropped, because without a window nobody could reach it.
@@ -54,6 +55,7 @@ impl Winit {
             tracker: OutputDamageTracker::from_output(&output),
             output,
             shown_cursor: Some(CursorIcon::Default),
+            shows_session: false,
             graphics,
         };
         winit.resize(winit.graphics.window_size(), winit.graphics.scale_factor());
@@ -95,6 +97,10 @@ impl Winit {
 
     pub fn renderer(&mut self) -> &mut GlesRenderer {
         self.graphics.renderer()
+    }
+
+    pub fn shows_session(&self) -> bool {
+        self.shows_session
     }
 
     pub fn queue_redraw(&self) {
@@ -157,8 +163,9 @@ fn draw(state: &mut Aura) {
     let Backend::Winit(winit) = &mut state.backend else {
         return;
     };
-    if let Err(err) = winit.show(&scene, background) {
-        warn!("cannot draw: {err:#}");
+    match winit.show(&scene, background) {
+        Ok(()) => winit.shows_session = state.lock.is_none(),
+        Err(err) => warn!("cannot draw: {err:#}"),
     }
     state.send_frames(&output);
 }

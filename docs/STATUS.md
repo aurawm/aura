@@ -26,6 +26,13 @@ it, not people, and there is no release.
   thrown; Firefox opened its menus and went fullscreen; a dialog floated; text was
   copied in both directions; and at a scale of 1.5 everything stayed sharp. If the
   satellite crashes, the next program gets a new one.
+- **Locking the screen** with swaylock 1.8.6, in a window and in the virtual
+  machine, down to the password. While it was locked, scripts typed, clicked, used
+  key bindings, opened windows, switched consoles, and plugged a monitor in and
+  out. The screen was locked in the middle of a drag, with a menu open, and while
+  fcitx5 had the keyboard and did not respond. swaylock was killed at different
+  moments, and a hostile program tried to unlock the screen, to cover the lock and
+  to type the password. No picture showed a window, and no window got a key.
 - **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
@@ -42,7 +49,10 @@ it, not people, and there is no release.
 ## Partial or Missing
 
 - X11 programs need xwayland-satellite, which has to be installed separately.
-- There is no way to lock the screen, take screenshots, or share the screen.
+- There is no way to take screenshots or share the screen. That is also why
+  hyprlock 0.9.8 crashes in aura unless its animations are turned off.
+- Locking the screen needs a program for it. It never happens by itself, because
+  aura does not tell programs like swayidle that nobody is there.
 - Bars cannot show the workspaces or the open windows, because aura has no
   protocol to tell them.
 - Screens never turn off by themselves, and programs that would do that, dim the
@@ -63,6 +73,7 @@ it, not people, and there is no release.
 - Carrying a window between monitors of different scale.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.
+- Locking the screen with gtklock or waylock, and before the computer sleeps.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

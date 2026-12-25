@@ -44,8 +44,8 @@ use crate::state::Aura;
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
 type Exporter = GbmFramebufferExporter<DrmDeviceFd>;
-type Manager = DrmOutputManager<Allocator, Exporter, (), DrmDeviceFd>;
-type Surface = DrmOutput<Allocator, Exporter, (), DrmDeviceFd>;
+type Manager = DrmOutputManager<Allocator, Exporter, FrameKind, DrmDeviceFd>;
+type Surface = DrmOutput<Allocator, Exporter, FrameKind, DrmDeviceFd>;
 
 const FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
 /// Windows and the cursor may go to the screen without being copied. Overlay
@@ -88,7 +88,16 @@ struct Monitor {
     frame: Frame,
     /// When the screen last showed a new frame.
     refreshed: Duration,
+    /// Whether that frame, or the one on its way, shows more than the lock.
+    shows_session: bool,
     failing: bool,
+}
+
+/// What a frame on its way to the screen shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FrameKind {
+    Session,
+    Lock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,6 +144,7 @@ impl Monitor {
         renderer: &mut GlesRenderer,
         scene: &[SceneElement],
         background: [f32; 4],
+        kind: FrameKind,
     ) -> Result<bool, SwapBuffersError> {
         let frame = (self.surface)
             .render_frame(renderer, scene, background, PLANES)
@@ -153,7 +163,8 @@ impl Monitor {
             let _ = picture.sync.wait();
         }
         drop(frame);
-        self.surface.queue_frame(())?;
+        self.shows_session |= kind == FrameKind::Session;
+        self.surface.queue_frame(kind)?;
         Ok(true)
     }
 }
@@ -284,6 +295,11 @@ impl Tty {
 
     pub fn renderer(&mut self) -> &mut GlesRenderer {
         &mut self.renderer
+    }
+
+    /// Nothing is visible while another terminal is.
+    pub fn shows_session(&self) -> bool {
+        self.manager.device().is_active() && self.monitors.iter().any(|m| m.shows_session)
     }
 
     pub fn queue_redraw(&mut self) {
@@ -487,6 +503,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         mode,
         frame: Frame::Due,
         refreshed: Duration::ZERO,
+        shows_session: false,
         failing: false,
     });
     let is_first = state.outputs.is_empty();
@@ -626,16 +643,25 @@ pub fn draw(state: &mut Aura) {
 fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
     let scene = state.scene(output);
     let background = state.config.theme.background.0;
+    let kind = match state.lock {
+        Some(_) => FrameKind::Lock,
+        None => FrameKind::Session,
+    };
     let Some(tty) = state.backend.tty() else {
         return;
     };
     let Some(monitor) = (tty.monitors.iter_mut()).find(|m| m.output == *output) else {
         return;
     };
-    let shown = monitor.show(&mut tty.renderer, &scene, background);
+    let shown = monitor.show(&mut tty.renderer, &scene, background, kind);
     monitor.frame = Frame::Shown {
         again: shown.is_err(),
     };
+    if shown.is_err() {
+        // Otherwise the next frame could count as shown already because it was
+        // drawn, and what is on the screen would stay there.
+        (monitor.surface).with_compositor(|compositor| compositor.reset_buffer_ages());
+    }
     let rest = match &shown {
         // The screen reports when it got there.
         Ok(true) => None,
@@ -678,8 +704,10 @@ fn refreshed(state: &mut Aura, crtc: crtc::Handle, metadata: Option<DrmEventMeta
     };
     let monitor = tty.monitors.iter_mut().find(|m| m.surface.crtc() == crtc);
     let Some(monitor) = monitor else { return };
-    if let Err(err) = monitor.surface.frame_submitted() {
-        warn!("cannot finish a frame: {err}");
+    match monitor.surface.frame_submitted() {
+        Ok(Some(FrameKind::Lock)) => monitor.shows_session = false,
+        Ok(_) => {}
+        Err(err) => warn!("cannot finish a frame: {err}"),
     }
     let time = match metadata.map(|metadata| metadata.time) {
         Some(DrmEventTime::Monotonic(time)) if !time.is_zero() => time,

@@ -52,6 +52,7 @@ use smithay::wayland::selection::primary_selection::{
     PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
 };
 use smithay::wayland::selection::wlr_data_control;
+use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
     WlrLayerShellState,
@@ -94,6 +95,7 @@ pub struct Protocols {
     wlr_data_control: wlr_data_control::DataControlState,
     ext_data_control: ext_data_control::DataControlState,
     activation: XdgActivationState,
+    pub session_lock: SessionLockManagerState,
 }
 
 impl Protocols {
@@ -136,6 +138,7 @@ impl Protocols {
             ),
             primary_selection,
             activation: XdgActivationState::new::<Aura>(display),
+            session_lock: SessionLockManagerState::new::<Aura, _>(display, |_| true),
         }
     }
 }
@@ -222,6 +225,8 @@ impl CompositorHandler for Aura {
             self.commit_panel(&output, &root);
         } else if let Some(popup) = self.popups.find_popup(&root) {
             self.commit_popup(&popup);
+        } else if self.lock.as_ref().is_some_and(|lock| lock.shows(&root)) {
+            self.needs_redraw = true;
         } else {
             self.commit_loose(surface);
         }
@@ -289,7 +294,7 @@ impl Aura {
         if let Some(output) = self.output_of(id) {
             announce_output(&window, output, &self.outputs);
         }
-        self.needs_redraw |= self.shell.window(id).is_some_and(|w| w.is_visible());
+        self.needs_redraw |= self.is_in_sight(id);
 
         // Floating windows may insist on a size of their own. That only counts
         // once the client knows which size we asked for.
@@ -431,7 +436,7 @@ fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
     });
 }
 
-fn announce_scale(surface: &WlSurface, states: &SurfaceData, output: &Output) {
+pub fn announce_scale(surface: &WlSurface, states: &SurfaceData, output: &Output) {
     let scale = output.current_scale();
     let transform = output.current_transform();
     send_surface_state(surface, states, scale.integer_scale(), transform);
@@ -524,6 +529,9 @@ impl XdgShellHandler for Aura {
     }
 
     fn grab(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
+        if self.lock.is_some() {
+            return surface.send_popup_done();
+        }
         let Some(seat) = Seat::<Self>::from_resource(&seat) else {
             return;
         };
@@ -811,7 +819,6 @@ smithay::delegate_seat!(Aura);
 smithay::delegate_cursor_shape!(Aura);
 smithay::delegate_text_input_manager!(Aura);
 smithay::delegate_input_method_manager!(Aura);
-smithay::delegate_virtual_keyboard_manager!(Aura);
 smithay::delegate_data_device!(Aura);
 smithay::delegate_primary_selection!(Aura);
 smithay::delegate_data_control!(Aura);

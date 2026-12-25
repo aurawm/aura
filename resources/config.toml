@@ -10,10 +10,11 @@
 modifier = "super"
 nested-modifier = "alt"
 
-# Commands for the "terminal" and "launcher" actions. Empty means the first
-# common one that is installed.
+# Commands for the "terminal", "launcher" and "lock" actions. Empty means the
+# first common one that is installed.
 terminal = ""
 launcher = ""
+locker = ""
 
 # Commands to run once at startup, for example ["waybar", "swaybg -i ~/bg.png"].
 autostart = []
@@ -147,9 +148,12 @@ bounce = 0.6
 # mod + left drag    grab a window, throw it, or tear it out of its tile
 # mod + right drag   resize
 #
-# Actions: terminal, launcher, spawn <command>, close, toggle-floating,
+# Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-fullscreen, focus <side>, move <side>, resize <side>, workspace <1-9>,
 # send-to <1-9>, reload, quit, none. A side is left, right, up or down.
+#
+# While the screen is locked no binding works, with one exception: if the program
+# that locked it has crashed, "lock" starts it again.
 [binds]
 "mod+return" = "terminal"
 "mod+d" = "launcher"
@@ -200,5 +204,6 @@ bounce = 0.6
 "mod+shift+8" = "send-to 8"
 "mod+shift+9" = "send-to 9"
 
+"mod+shift+escape" = "lock"
 "mod+shift+r" = "reload"
 "mod+shift+e" = "quit"

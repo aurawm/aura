@@ -46,6 +46,14 @@ impl Backend {
         !self.is_nested()
     }
 
+    /// Whether anything besides the lock may be on a screen right now.
+    pub fn shows_session(&self) -> bool {
+        match self {
+            Self::Winit(winit) => winit.shows_session(),
+            Self::Tty(tty) => tty.shows_session(),
+        }
+    }
+
     /// Asks for a new frame on every output.
     pub fn queue_redraw(&mut self) {
         match self {

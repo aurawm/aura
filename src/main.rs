@@ -21,6 +21,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod layout;
+mod lock;
 mod physics;
 mod render;
 mod shell;

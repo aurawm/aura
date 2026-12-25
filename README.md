@@ -46,7 +46,8 @@ cargo install --locked --path .
 
 Switch to a text console, for example with ctrl+alt+F3, log in and run `aura`.
 Use the log if something goes wrong: `aura 2> aura.log`. The way out is
-`super+shift+e`, or ctrl+alt+backspace whatever the configuration says.
+`super+shift+e`, or ctrl+alt+backspace whatever the configuration says. Neither
+works while the screen is locked.
 
 A login screen lists aura once it can find both the program and its session file:
 
@@ -70,6 +71,7 @@ sudo install -Dm644 resources/aura.desktop /usr/share/wayland-sessions/aura.desk
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge |
 | `mod+space`, `mod+f`, `mod+q` | float, fullscreen, close |
 | `mod+1` to `9` | show a workspace, with `shift` send the window there |
+| `mod+shift+escape` | lock the screen |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
 
 ### Configuration
@@ -87,6 +89,14 @@ The file explains every option. `[physics]` is about how windows feel, and
 - X11 programs run if
   [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) 0.7 or
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
+- Locking the screen takes a program that does it, such as swaylock:
+  `sudo pacman -S swaylock`. If it crashes, the screen turns dark red and stays
+  locked, and `mod+shift+escape` starts it again.
+- hyprlock crashes in aura unless its configuration says
+  `animations { enabled = false }`, because its animations need screenshots. With
+  that, set `locker = "hyprlock"` to use it.
+- A lock is only as good as what is behind it. On a text console, start aura with
+  `exec aura`, so that no shell is waiting there if aura ever crashes.
 - Services started by D-Bus, such as the file dialogs of sandboxed programs, only
   find aura after you run
   `dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP`
