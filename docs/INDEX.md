@@ -12,3 +12,5 @@
 - [ADR template](adr/TEMPLATE.md) — use when recording a consequential decision.
 - [ADR-0001](adr/0001-soft-body-windows-on-smithay.md) — a compositor of its own,
   with windows as soft bodies.
+- [ADR-0002](adr/0002-x11-through-xwayland-satellite.md) — X11 programs through
+  xwayland-satellite.

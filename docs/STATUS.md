@@ -6,8 +6,8 @@ Last reviewed: 2026-12-25
 
 aura 0.1.0 is a working compositor. It tiles, floats, carries and throws windows,
 runs in a window of another desktop or directly on the screen, and ordinary
-Wayland programs work in it. It is brand new: so far scripts have used it, not
-people, and there is no release.
+Wayland and X11 programs work in it. It is brand new: so far scripts have used
+it, not people, and there is no release.
 
 ## Verified
 
@@ -21,6 +21,11 @@ people, and there is no release.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
+- **X11 programs** with xwayland-satellite 0.8.3, in a window and in the virtual
+  machine. A terminal was started from the launcher, typed into, carried and
+  thrown; Firefox opened its menus and went fullscreen; a dialog floated; text was
+  copied in both directions; and at a scale of 1.5 everything stayed sharp. If the
+  satellite crashes, the next program gets a new one.
 - **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
@@ -36,7 +41,7 @@ people, and there is no release.
 
 ## Partial or Missing
 
-- X11 programs do not run.
+- X11 programs need xwayland-satellite, which has to be installed separately.
 - There is no way to lock the screen, take screenshots, or share the screen.
 - Bars cannot show the workspaces or the open windows, because aura has no
   protocol to tell them.
@@ -56,6 +61,8 @@ people, and there is no release.
   `resources/aura.desktop`, and GPUs from AMD and NVIDIA.
 - Touchpad and mouse settings on real devices, and the lights of keyboards.
 - Carrying a window between monitors of different scale.
+- X11 games, Java programs, and dragging something from an X11 program to a Wayland
+  one or back.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

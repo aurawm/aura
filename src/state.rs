@@ -38,6 +38,7 @@ use crate::handlers::{ClientState, Protocols, is_mapped};
 use crate::render::cursor::Cursor;
 use crate::render::{Picture, Stage};
 use crate::shell::{Shell, WindowId};
+use crate::x11::X11;
 
 /// The client side of a window in the shell.
 #[derive(Debug)]
@@ -53,6 +54,7 @@ pub struct Aura {
     pub stop: LoopSignal,
     /// What clients find in `$WAYLAND_DISPLAY`.
     pub socket: OsString,
+    pub x11: Option<X11>,
     pub clock: Clock<Monotonic>,
 
     pub config: Config,
@@ -158,6 +160,7 @@ impl Aura {
             event_loop: events,
             stop: event_loop.get_signal(),
             socket,
+            x11: None,
             clock: Clock::new(),
             shell: Shell::new(&config),
             cursor: Cursor::new(&config.cursor),

@@ -28,6 +28,7 @@ simulation animates anything.
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
+| `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
 

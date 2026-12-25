@@ -31,5 +31,7 @@ headings that have no entries for a release.
   position can be configured.
 - Bars, launchers, wallpapers and notifications through the layer-shell protocol,
   clipboard managers, and input methods such as fcitx5.
+- X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
+  together with the first of them.
 - A documented configuration file that can be reloaded while aura is running.
   Nothing has to be configured, and the keyboard layout is the one of the system.

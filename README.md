@@ -84,11 +84,12 @@ The file explains every option. `[physics]` is about how windows feel, and
 
 ### Good to know
 
-- X11 programs do not run in aura by itself. xwayland-satellite is made for such
-  compositors, but nobody has tried the two together yet.
+- X11 programs run if
+  [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) 0.7 or
+  newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
 - Services started by D-Bus, such as the file dialogs of sandboxed programs, only
   find aura after you run
-  `dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`
+  `dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP`
   inside it. Do not do that while aura is a window on another desktop, whose
   services would then turn to aura.
 

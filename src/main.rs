@@ -25,6 +25,7 @@ mod physics;
 mod render;
 mod shell;
 mod state;
+mod x11;
 
 /// What to log unless $AURA_LOG says otherwise. The DRM code of Smithay complains
 /// whenever the session was quicker to take or give back the screen. Anything
@@ -103,6 +104,7 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
         state
     };
 
+    x11::start(&mut state);
     for command in state.config.autostart.clone() {
         state.spawn(&command);
     }

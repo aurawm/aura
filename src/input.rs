@@ -2,7 +2,6 @@
 
 use std::env;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 use smithay::backend::input::{
@@ -33,6 +32,12 @@ const TERMINALS: &[&str] = &[
     "konsole",
 ];
 const LAUNCHERS: &[&str] = &["fuzzel", "wofi --show drun", "rofi -show drun", "tofi-drun"];
+
+/// Whether there is a program with this name.
+pub fn is_installed(program: &str) -> bool {
+    let directories = env::var_os("PATH").unwrap_or_default();
+    env::split_paths(&directories).any(|directory| directory.join(program).is_file())
+}
 
 /// What a key press does instead of reaching a client.
 enum Intercepted {
@@ -167,12 +172,10 @@ impl Aura {
     }
 
     fn spawn_one_of(&self, configured: &str, candidates: &[&str]) {
-        let installed = |command: &&&str| {
-            let program = command.split(' ').next().unwrap_or(command);
-            let directories = env::var_os("PATH").unwrap_or_default();
-            env::split_paths(&directories).any(|directory| directory.join(program).is_file())
-        };
-        match (configured, candidates.iter().find(installed)) {
+        let installed = candidates
+            .iter()
+            .find(|command| command.split(' ').next().is_some_and(is_installed));
+        match (configured, installed) {
             ("", None) => warn!("found none of {candidates:?}, please configure a command"),
             ("", Some(command)) => self.spawn(command),
             (command, _) => self.spawn(command),
@@ -181,23 +184,30 @@ impl Aura {
 
     pub fn spawn(&self, command: &str) {
         info!("running {command:?}");
-        let mut child = Command::new(Path::new("/bin/sh"));
-        child
-            .args(["-c", command])
-            .env("WAYLAND_DISPLAY", &self.socket)
-            .env("XDG_CURRENT_DESKTOP", "aura")
-            .env("XDG_SESSION_TYPE", "wayland")
-            // Inherited from the desktop aura is nested in. X11 programs would
-            // open over there.
-            .env_remove("DISPLAY")
-            .stdin(Stdio::null())
-            // Out of reach of a ctrl+c meant for aura.
-            .process_group(0);
-        match child.spawn() {
+        match self.program("/bin/sh").args(["-c", command]).spawn() {
             // Somebody has to wait for it to end, or it stays as a zombie.
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(err) => warn!("cannot run {command:?}: {err}"),
         }
+    }
+
+    /// A program that will run inside aura.
+    pub fn program(&self, path: &str) -> Command {
+        let mut program = Command::new(path);
+        program
+            .env("WAYLAND_DISPLAY", &self.socket)
+            .env("XDG_CURRENT_DESKTOP", "aura")
+            .env("XDG_SESSION_TYPE", "wayland")
+            .stdin(Stdio::null())
+            // Out of reach of a ctrl+c meant for aura.
+            .process_group(0);
+        match &self.x11 {
+            Some(x11) => program.env("DISPLAY", x11.name()),
+            // Inherited from the desktop aura is nested in. X11 programs would
+            // open over there.
+            None => program.env_remove("DISPLAY"),
+        };
+        program
     }
 
     // --- pointer -----------------------------------------------------------

@@ -9,8 +9,6 @@ every day. Feel stays first: nothing below may make a drag less smooth.
 
 - **A day on real hardware.** Done when aura was started from a console and from a
   login screen, and somebody worked in it for a day.
-- **X11 programs** with the help of xwayland-satellite. Done when one can be
-  started from the launcher, carried and thrown like any other window.
 - **Locking the screen.** Done when swaylock works, and the screen stays locked if
   it crashes.
 - **Screenshots and screen sharing.** Done when grim and a video call can capture
