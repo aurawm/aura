@@ -90,6 +90,10 @@ The file explains every option. `[physics]` is about how windows feel, and
 - X11 programs run if
   [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) 0.7 or
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
+- waybar shows the workspaces and switches between them with the module
+  `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
+  `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out
+  unless you add `"ignore-hidden": false`.
 - Locking the screen takes a program that does it, such as swaylock:
   `sudo pacman -S swaylock`. If it crashes, the screen turns dark red and stays
   locked, and `mod+shift+escape` starts it again.

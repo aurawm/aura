@@ -283,6 +283,37 @@ fn hidden_workspaces_never_fly_across_the_screen() {
 }
 
 #[test]
+fn workspaces_tell_whether_they_are_shown_and_used() {
+    let mut desk = Desk::new(1);
+    desk.shell
+        .add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
+    let overview = |desk: &Desk, index| {
+        let workspace = desk.shell.workspace(index);
+        (workspace.screen, workspace.is_shown, workspace.is_empty)
+    };
+    assert_eq!(overview(&desk, 0), (0, true, false));
+    assert_eq!(overview(&desk, 1), (1, true, true));
+    assert_eq!(overview(&desk, 2), (0, false, true));
+
+    // Pulled over to the second screen, it belongs there from then on.
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    desk.shell.switch_to(2);
+    desk.shell.open(None);
+    desk.shell.switch_to(1);
+    assert_eq!(overview(&desk, 2), (1, false, false));
+    desk.shell.pointer_moved(SCREEN.center());
+    desk.shell.show_workspace(2);
+    assert_eq!(overview(&desk, 2), (1, true, false));
+    assert_eq!(overview(&desk, 0), (0, true, false));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+
+    // Nobody can see a window that is closing on a hidden workspace.
+    desk.shell.show_workspace(1);
+    desk.shell.close(WindowId(2));
+    assert_eq!(overview(&desk, 2), (1, false, true));
+}
+
+#[test]
 fn a_window_can_be_carried_to_another_workspace() {
     let mut desk = Desk::new(2);
     desk.grab(1, vec2(0.5, 0.5));
@@ -505,6 +536,7 @@ fn random_use_keeps_the_shell_consistent() {
             (2, Some(id)) if ids.len() > 4 => desk.shell.close(id),
             (3, Some(id)) => desk.shell.toggle_floating(id),
             (4, Some(id)) => desk.shell.set_fullscreen(id, random(2) == 0),
+            (5, _) if random(3) == 0 => desk.shell.show_workspace(random(4)),
             (5, _) => desk.shell.switch_to(random(4)),
             (6, _) => desk.shell.send_to(random(4)),
             (7, _) => desk.shell.move_side(sides[random(4)]),
@@ -549,6 +581,11 @@ fn random_use_keeps_the_shell_consistent() {
         }
         for (i, screen) in shell.screens.iter().enumerate() {
             assert_eq!(shell.workspaces[screen.workspace].screen, i, "step {step}");
+        }
+        for index in 0..WORKSPACES {
+            let used = (shell.windows.values())
+                .any(|window| window.workspace == index && window.closing.is_none());
+            assert_eq!(shell.workspace(index).is_empty, !used, "step {step}");
         }
     }
     desk.shell.end_drag(desk.now);

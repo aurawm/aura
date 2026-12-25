@@ -31,6 +31,7 @@ headings that have no entries for a release.
   position can be configured.
 - Bars, launchers, wallpapers and notifications through the layer-shell protocol,
   clipboard managers, and input methods such as fcitx5.
+- Bars such as waybar show the workspaces of each monitor and switch between them.
 - X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
   together with the first of them.
 - Locking the screen with swaylock and similar programs, on `mod+shift+escape`. If

@@ -9,7 +9,6 @@ every day. Feel stays first: nothing below may make a drag less smooth.
 
 - **A day on real hardware.** Done when aura was started from a console and from a
   login screen, and somebody worked in it for a day.
-- **Workspaces in bars.** Done when waybar shows and switches them.
 
 ## Later
 

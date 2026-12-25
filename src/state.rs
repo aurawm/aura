@@ -32,6 +32,7 @@ use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{info, warn};
 
 use crate::backend::{self, Backend};
+use crate::bars::Bar;
 use crate::capture::Captures;
 use crate::config::{self, Config};
 use crate::geom::{Rect, Vec2, vec2};
@@ -71,6 +72,7 @@ pub struct Aura {
     /// Hides everything above and keeps input away from it.
     pub lock: Option<Lock>,
     pub captures: Captures,
+    pub bars: Vec<Bar>,
 
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
@@ -178,6 +180,7 @@ impl Aura {
             outputs: Vec::new(),
             lock: None,
             captures,
+            bars: Vec::new(),
             keyboard,
             pointer,
             drag_icon: None,
@@ -510,6 +513,7 @@ impl Aura {
             self.backend.queue_redraw();
         }
         backend::tty::draw(self);
+        self.update_bars();
         if let Err(err) = self.display.flush_clients() {
             warn!("cannot reach the clients: {err}");
         }

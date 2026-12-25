@@ -74,6 +74,7 @@ use smithay::wayland::xdg_activation::{
 use tracing::warn;
 
 use crate::backend::Backend;
+use crate::bars;
 use crate::geom::Rect;
 use crate::grabs::Purpose;
 use crate::shell::WindowId;
@@ -111,6 +112,7 @@ impl Protocols {
         TextInputManagerState::new::<Aura>(display);
         InputMethodManagerState::new::<Aura, _>(display, |_| true);
         VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
+        bars::announce(display);
 
         let mut dmabuf = DmabufState::new();
         backend.announce_dmabuf(&mut dmabuf, display);
@@ -482,7 +484,11 @@ impl FractionalScaleHandler for Aura {
     }
 }
 
-impl OutputHandler for Aura {}
+impl OutputHandler for Aura {
+    fn output_bound(&mut self, output: Output, bound: WlOutput) {
+        self.introduce_output(&output, &bound);
+    }
+}
 
 // --- windows ----------------------------------------------------------------
 

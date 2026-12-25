@@ -30,6 +30,7 @@ simulation animates anything.
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
 | `lock` | Whether the session is hidden, and which client may show it again |
 | `capture` | Who wants pictures of the screen, and what they have seen already |
+| `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
@@ -41,7 +42,7 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs` and `state` change it.
+  `grabs`, `bars` and `state` change it.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first.
 - `render` changes nothing but its own caches. It can be called for any output at
@@ -54,15 +55,15 @@ compositor. `convert` holds the conversions to Smithay's types.
 Clients are not trusted to behave: they may refuse a size, disappear in the hand,
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
-clipboard, typing, recording the screen, and placing itself above everything else.
-That trust ends when the session is locked.
+clipboard, typing, recording the screen, switching workspaces, and placing itself
+above everything else. That trust ends when the session is locked.
 
 ## Important Flows
 
 **A batch of events.** Events only change the state they are about. After each
 batch, `Aura::settle` derives what follows from it: where the keyboard and pointer
-focus is, whether a new picture is needed, and on the hardware backend it draws
-the screens that are due.
+focus is, whether a new picture is needed, and what is new to bars. On the hardware
+backend it also draws the screens that are due.
 
 **A frame.** `Aura::advance` runs the simulation up to the moment the picture will
 be visible and tells clients about new sizes. `Aura::scene` then lists what there

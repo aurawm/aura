@@ -91,6 +91,15 @@ struct Home {
     shown: bool,
 }
 
+/// What a workspace looks like from the outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Overview {
+    /// The screen it is on, or was on last.
+    pub screen: usize,
+    pub is_shown: bool,
+    pub is_empty: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screen {
     pub name: String,
@@ -593,6 +602,15 @@ impl Shell {
 
     // --- workspaces --------------------------------------------------------
 
+    pub fn workspace(&self, index: usize) -> Overview {
+        let workspace = &self.workspaces[index];
+        Overview {
+            screen: workspace.screen,
+            is_shown: self.screens.iter().any(|s| s.workspace == index),
+            is_empty: workspace.focus.is_empty(),
+        }
+    }
+
     /// Shows a workspace. One that is already on another screen is focused
     /// there rather than pulled over.
     pub fn switch_to(&mut self, index: usize) {
@@ -610,12 +628,16 @@ impl Shell {
         self.arrange();
     }
 
+    /// The same, but on the screen where the workspace is or was last.
+    pub fn show_workspace(&mut self, index: usize) {
+        self.active_screen = self.workspaces[index].screen;
+        self.switch_to(index);
+    }
+
     /// Focuses a window wherever it is, switching workspaces if need be.
     pub fn show(&mut self, id: WindowId) {
         if let Some(window) = self.windows.get(&id) {
-            let index = window.workspace;
-            self.active_screen = self.workspaces[index].screen;
-            self.switch_to(index);
+            self.show_workspace(window.workspace);
             self.focus(id);
         }
     }

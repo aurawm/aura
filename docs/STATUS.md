@@ -21,6 +21,11 @@ it, not people, and there is no release.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
+- **Workspaces in bars** with waybar 0.16.0 and quickshell 0.3.2, by clicking and,
+  in waybar, by scrolling. On two monitors in the virtual machine each bar showed
+  its own workspaces, also after one monitor was unplugged and came back. A script
+  followed every message and found none that contradicted another, and requests
+  that break the rules did no harm. Bars do not slow down a drag.
 - **X11 programs** with xwayland-satellite 0.8.3, in a window and in the virtual
   machine. A terminal was started from the launcher, typed into, carried and
   thrown; Firefox opened its menus and went fullscreen; a dialog floated; text was
@@ -67,8 +72,7 @@ it, not people, and there is no release.
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because
   aura does not tell programs like swayidle that nobody is there.
-- Bars cannot show the workspaces or the open windows, because aura has no
-  protocol to tell them.
+- Bars cannot show the open windows, because aura has no protocol to tell them.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
 - Games cannot lock the pointer.
