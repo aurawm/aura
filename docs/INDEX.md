@@ -14,3 +14,5 @@
   with windows as soft bodies.
 - [ADR-0002](adr/0002-x11-through-xwayland-satellite.md) — X11 programs through
   xwayland-satellite.
+- [ADR-0003](adr/0003-tabs-are-a-part-of-the-window.md) — tabs are a part of the
+  window.

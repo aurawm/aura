@@ -40,6 +40,8 @@ const AFTERGLOW: f64 = 0.13;
 const MIN_GLIDE_SPEED: f64 = 45.0;
 /// Error in px, and speed in px/s, below which motion is invisible.
 const REST_DISTANCE: f64 = 0.05;
+/// A body whose outline is off by no more than this, in px, covers its slot.
+const COVERS: f64 = 4.0;
 const REST_SPEED: f64 = 1.5;
 
 /// A damped spring, precomputed from a frequency in Hz and a damping ratio.
@@ -248,6 +250,15 @@ impl Body {
 
     pub fn is_gliding(&self) -> bool {
         matches!(self.mode, Mode::Glide(_))
+    }
+
+    /// Whether it arrived in its slot, even if it still wobbles a little.
+    pub fn covers_slot(&self) -> bool {
+        let Mode::Slot(slot) = &self.mode else {
+            return false;
+        };
+        let home = surface::flat(*slot);
+        (self.pos.iter().zip(&home)).all(|(pos, home)| (*pos - *home).length() < COVERS)
     }
 
     pub fn center(&self) -> Vec2 {

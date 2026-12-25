@@ -130,6 +130,8 @@ pub enum Layer {
 #[derive(Debug)]
 pub struct Contents {
     pub texture: GlesTexture,
+    /// The tabs above it.
+    pub strip: Option<GlesTexture>,
     /// The parts that need drawing even though the sheet itself is the same.
     pub changed: Vec<Rectangle<i32, Physical>>,
     pub opaque: Vec<Rectangle<i32, Physical>>,
@@ -147,6 +149,8 @@ pub struct Style {
     pub alpha: f64,
     /// Part of the texture that shows the window.
     pub contents: Vec2,
+    /// How much of the tabs shows.
+    pub head: f64,
     pub supersample: bool,
     /// Offset and softness of the shadow.
     pub offset: Vec2,
@@ -180,9 +184,14 @@ impl Memory {
             Layer::Fill => (&painter.fill, None),
             Layer::Shadow => (&painter.shadow, None),
         };
-        let (texture, changed, opaque) = match contents {
-            Some(contents) => (Some(contents.texture), contents.changed, contents.opaque),
-            None => (None, Vec::new(), Vec::new()),
+        let (texture, strip, changed, opaque) = match contents {
+            Some(contents) => (
+                Some(contents.texture),
+                contents.strip,
+                contents.changed,
+                contents.opaque,
+            ),
+            None => (None, None, Vec::new(), Vec::new()),
         };
         let mesh = match &self.last {
             Some((last, last_style)) if **last == mesh && *last_style == style => {
@@ -202,6 +211,7 @@ impl Memory {
             mesh,
             style,
             texture,
+            strip,
             opaque,
         }
     }
@@ -216,6 +226,7 @@ pub struct Sheet {
     mesh: Rc<Mesh>,
     style: Style,
     texture: Option<GlesTexture>,
+    strip: Option<GlesTexture>,
     /// Relative to the bounds of the mesh.
     opaque: Vec<Rectangle<i32, Physical>>,
 }
@@ -275,7 +286,8 @@ impl RenderElement<GlesRenderer> for Sheet {
             let shift = dst.loc - self.mesh.bounds.loc;
             let projection = shifted(projection, shift.x as f32, shift.y as f32);
             let program = &self.program;
-            program.bind(gl, &projection, &self.style, self.texture.as_ref());
+            let textures = [self.texture.as_ref(), self.strip.as_ref()];
+            program.bind(gl, &projection, &self.style, textures);
 
             let stride = size_of::<Vertex>() as i32;
             let start = self.mesh.vertices.as_ptr();
@@ -315,7 +327,10 @@ impl RenderElement<GlesRenderer> for Sheet {
             gl.Scissor(0, 0, viewport[2], viewport[3]);
             gl.DisableVertexAttribArray(program.a_position);
             gl.DisableVertexAttribArray(program.a_local);
-            gl.BindTexture(ffi::TEXTURE_2D, 0);
+            for unit in [ffi::TEXTURE1, ffi::TEXTURE0] {
+                gl.ActiveTexture(unit);
+                gl.BindTexture(ffi::TEXTURE_2D, 0);
+            }
             gl.UseProgram(0);
         })
     }
@@ -395,6 +410,9 @@ struct Program {
     u_texture: i32,
     u_texture_size: i32,
     u_contents: i32,
+    u_strip: i32,
+    u_strip_size: i32,
+    u_head: i32,
     u_supersample: i32,
     u_offset: i32,
     u_spread: i32,
@@ -440,6 +458,9 @@ impl Program {
                 u_texture: uniform(c"u_texture"),
                 u_texture_size: uniform(c"u_texture_size"),
                 u_contents: uniform(c"u_contents"),
+                u_strip: uniform(c"u_strip"),
+                u_strip_size: uniform(c"u_strip_size"),
+                u_head: uniform(c"u_head"),
                 u_supersample: uniform(c"u_supersample"),
                 u_offset: uniform(c"u_offset"),
                 u_spread: uniform(c"u_spread"),
@@ -454,7 +475,7 @@ impl Program {
         gl: &ffi::Gles2,
         projection: &[f32; 9],
         style: &Style,
-        texture: Option<&GlesTexture>,
+        textures: [Option<&GlesTexture>; 2],
     ) {
         unsafe {
             let color = |at, color: Color| gl.Uniform4fv(at, 1, color.0.as_ptr());
@@ -474,12 +495,20 @@ impl Program {
             point(self.u_contents, style.contents);
             point(self.u_offset, style.offset);
             number(self.u_spread, style.spread);
+            // Without a picture of the tabs there is nothing to show of them.
+            let head = textures[1].map_or(0.0, |_| style.head);
+            number(self.u_head, head);
 
-            if let Some(texture) = texture {
+            let uniforms = [
+                (self.u_texture, self.u_texture_size),
+                (self.u_strip, self.u_strip_size),
+            ];
+            for (unit, (texture, uniforms)) in textures.into_iter().zip(uniforms).enumerate() {
+                let Some(texture) = texture else { continue };
                 let size = texture.size();
-                gl.Uniform2f(self.u_texture_size, size.w as f32, size.h as f32);
-                gl.Uniform1i(self.u_texture, 0);
-                gl.ActiveTexture(ffi::TEXTURE0);
+                gl.Uniform2f(uniforms.1, size.w as f32, size.h as f32);
+                gl.Uniform1i(uniforms.0, unit as i32);
+                gl.ActiveTexture(ffi::TEXTURE0 + unit as u32);
                 gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
                 for (name, value) in [
                     (ffi::TEXTURE_MIN_FILTER, ffi::LINEAR),

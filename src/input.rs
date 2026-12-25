@@ -184,8 +184,11 @@ impl Aura {
                     self.shell.set_fullscreen(id, !fullscreen);
                 }
             }
+            Action::NextTab => self.shell.focus_tab(true),
+            Action::PreviousTab => self.shell.focus_tab(false),
             Action::Focus(side) => self.shell.focus_side(side),
             Action::Move(side) => self.shell.move_side(side),
+            Action::Join(side) => self.shell.join_side(side),
             Action::Resize(side) => self.shell.resize_side(side),
             Action::Workspace(index) => self.shell.switch_to(index),
             Action::SendTo(index) => self.shell.send_to(index),
@@ -275,14 +278,15 @@ impl Aura {
             let under = self.under(location);
             let held = self.modifier().is_pressed(&self.keyboard.modifier_state());
             let purpose = match button {
-                BUTTON_LEFT if held => Some(Purpose::Drag),
+                // A tab is ours, so it takes no key to pull at it.
+                BUTTON_LEFT if held || under.tab.is_some() => Some(Purpose::Drag),
                 BUTTON_RIGHT if held => Some(Purpose::Resize),
                 _ => None,
             };
             self.focused_layer = under
                 .layer
                 .filter(|panel| panel.can_receive_keyboard_focus());
-            if let Some(id) = under.window {
+            if let Some(id) = under.tab.or(under.window) {
                 self.shell.focus(id);
                 if let Some(purpose) = purpose {
                     let start = GrabStartData {
@@ -343,7 +347,8 @@ impl Aura {
             return;
         }
         let location = pointer.current_location();
-        if let Some(id) = self.under(location).window {
+        let under = self.under(location);
+        if let Some(id) = under.tab.or(under.window) {
             let start = GrabStartData {
                 focus: None,
                 button: FINGERS,

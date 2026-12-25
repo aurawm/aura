@@ -86,6 +86,10 @@ pub struct Theme {
     pub shadow: Color,
     pub shadow_size: u16,
     pub carried_opacity: f32,
+    pub tab_height: u16,
+    pub tab: Color,
+    pub text: Color,
+    pub font: String,
 }
 
 impl Default for Theme {
@@ -100,6 +104,10 @@ impl Default for Theme {
             shadow: Color::rgba(0, 0, 0, 0x99),
             shadow_size: 28,
             carried_opacity: 0.93,
+            tab_height: 26,
+            tab: Color::rgb(0x2f, 0x33, 0x48),
+            text: Color::rgb(0xc0, 0xca, 0xf5),
+            font: "sans 10".into(),
         }
     }
 }
@@ -355,8 +363,11 @@ pub enum Action {
     Close,
     ToggleFloating,
     ToggleFullscreen,
+    NextTab,
+    PreviousTab,
     Focus(Side),
     Move(Side),
+    Join(Side),
     Resize(Side),
     /// Workspaces are counted from zero internally.
     Workspace(usize),
@@ -394,6 +405,7 @@ impl FromStr for Action {
             },
             "focus" => return Ok(Self::Focus(side()?)),
             "move" => return Ok(Self::Move(side()?)),
+            "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
             "workspace" => return Ok(Self::Workspace(workspace()?)),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
@@ -403,6 +415,8 @@ impl FromStr for Action {
             "close" => Self::Close,
             "toggle-floating" => Self::ToggleFloating,
             "toggle-fullscreen" => Self::ToggleFullscreen,
+            "next-tab" => Self::NextTab,
+            "previous-tab" => Self::PreviousTab,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
             "none" => Self::None,

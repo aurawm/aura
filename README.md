@@ -13,9 +13,9 @@ None of these are canned animations. Every window is a small soft-body
 simulation, so what happens follows from where you hold it and how you move.
 
 The rest of the time aura is a keyboard-driven tiling window manager with
-workspaces, floating and fullscreen windows, several monitors, and support for
-the usual bars, launchers and input methods. It is for people who like tiling but
-want moving a window to feel like something.
+workspaces, tabs, floating and fullscreen windows, several monitors, and support
+for the usual bars, launchers and input methods. It is for people who like tiling
+but want moving a window to feel like something.
 
 [docs/STATUS.md](docs/STATUS.md) says what works, how that was checked, and what
 is missing.
@@ -23,10 +23,10 @@ is missing.
 ## Getting Started
 
 You need [Rust](https://rustup.rs) 1.88 or newer and the libraries libseat,
-libinput, libxkbcommon, libgbm and libudev. On Arch Linux these come with:
+libinput, libxkbcommon, libgbm, libudev and Pango. On Arch Linux these come with:
 
 ```sh
-sudo pacman -S --needed base-devel seatd libinput libxkbcommon mesa
+sudo pacman -S --needed base-devel seatd libinput libxkbcommon mesa pango
 ```
 
 Try it in a window on your current desktop first:
@@ -66,10 +66,14 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 |---|---|
 | `mod` + left drag | grab a window to carry, drop or throw it |
 | three fingers on a touchpad | the same, without a key |
+| … onto the middle of a window | share its slot, as tabs |
+| click a tab, or drag it | show it, or pull it out |
 | `mod` + right drag | resize |
 | `mod+return`, `mod+d` | open a terminal, a launcher |
 | `mod+h` `j` `k` `l` or arrows | focus the window on that side |
-| … with `shift` | move the window to that side |
+| … with `shift` | move the window to that side, out of its tabs if it has any |
+| … with `ctrl+shift` | make it a tab of the window on that side |
+| `mod+tab` | show the next tab, with `shift` the previous one |
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge |
 | `mod+space`, `mod+f`, `mod+q` | float, fullscreen, close |
 | `mod+1` to `9` | show a workspace, with `shift` send the window there |
@@ -93,6 +97,8 @@ The file explains every option. `[physics]` is about how windows feel, and
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
 - Carrying windows with a touchpad works when aura has the screen to itself, not
   in a window. `carry-fingers` in the configuration changes the number of fingers.
+- A new window opens as a tab if the focused one is a tab. `mod+shift` and a
+  direction takes it out again.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

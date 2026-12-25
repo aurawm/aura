@@ -19,18 +19,21 @@ use smithay::wayland::shell::wlr_layer::Layer as WlrLayer;
 use tracing::warn;
 
 use crate::config::{Color, Theme};
-use crate::geom::{Vec2, vec2};
+use crate::geom::{Rect, Vec2, vec2};
 use crate::lock::Lock;
 use crate::physics::surface::Nodes;
-use crate::shell::{Screen, Shell, WindowId};
+use crate::shell::{Screen, Shell, Window, WindowId};
 use crate::state::{App, Aura};
 
 mod canvas;
 pub mod cursor;
 mod sheet;
+mod strip;
 
 use canvas::Canvas;
 use sheet::{Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
+pub use strip::prepare as prepare_tabs;
+use strip::{Look, Strip, Tab};
 
 render_elements! {
     pub SceneElement<=GlesRenderer>;
@@ -58,6 +61,7 @@ const ALARM: Color32F = Color32F::new(0.2, 0.0, 0.0, 1.0);
 #[derive(Debug, Default)]
 pub struct Picture {
     canvas: Canvas,
+    strip: Strip,
     contents: Memory,
     shadow: Memory,
     /// 0 with the border of an unfocused window, 1 with that of a focused one.
@@ -174,6 +178,9 @@ struct Pose {
     glow: f64,
     radius: f64,
     border: f64,
+    /// Height of the tabs, and how much of that shows.
+    tabs: f64,
+    head: f64,
 }
 
 impl Pose {
@@ -239,7 +246,9 @@ impl Director<'_> {
 
         // A window in the hand may still belong to another screen.
         let shell = self.shell;
+        let covered = |id: WindowId| shell.window(id).is_some_and(Window::is_covered);
         let (airborne, grounded): (Vec<_>, Vec<_>) = (shell.stacking().into_iter())
+            .filter(|id| !covered(*id))
             .filter(|id| shell.is_airborne(*id) || shell.screen_of(*id) == Some(self.index))
             .partition(|id| shell.is_airborne(*id));
         for id in &airborne {
@@ -270,13 +279,24 @@ impl Director<'_> {
         if fullscreen.is_some() {
             self.layer(WlrLayer::Top);
         }
+        if shell.is_landing_among_tabs() {
+            self.landing_spot();
+        }
         for id in &tiled {
             self.window(*id);
+        }
+        // A tab that is not in its slot yet lets another one be seen.
+        for id in (airborne.iter().chain(&tiled)).filter_map(|id| shell.tab_behind(*id)) {
+            if shell.screen_of(id) == Some(self.index) {
+                self.window(id);
+            }
         }
         for id in &tiled {
             self.shadow(*id);
         }
-        self.landing_spot();
+        if !shell.is_landing_among_tabs() {
+            self.landing_spot();
+        }
         self.layer(WlrLayer::Bottom);
         self.layer(WlrLayer::Background);
     }
@@ -318,11 +338,11 @@ impl Director<'_> {
             .and_then(|window| window.wl_surface())
             .map(|s| s.into_owned());
         if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
-            let border = match self.shell.is_fullscreen(id) {
-                true => 0.0,
-                false => self.theme.border_width.into(),
-            };
-            let origin = body.upright_rect().min() + vec2(border, border);
+            let mut origin = body.upright_rect().min();
+            if !self.shell.is_fullscreen(id) {
+                let border = self.theme.border_width.into();
+                origin += vec2(border, border + self.tab_height(id));
+            }
             self.popups(&root, origin);
         }
     }
@@ -339,6 +359,37 @@ impl Director<'_> {
         self.surface(&root, at);
         self.cover(self.stage.curtain.clone(), Color32F::BLACK);
         true
+    }
+
+    /// How much room a window leaves for tabs, in logical px.
+    fn tab_height(&self, id: WindowId) -> f64 {
+        let window = self.shell.window(id);
+        let window = window.filter(|window| !window.tabs().is_empty());
+        window.map_or(0.0, |window| self.shell.tab_height_in(window.slot()))
+    }
+
+    /// The tabs in the slot of a window. Once its client is gone they stay as
+    /// they were.
+    fn tabs(&self, id: WindowId) -> Option<Vec<Tab>> {
+        self.apps.get(&id)?.window.as_ref()?;
+        let tab = |tab: &WindowId| {
+            let is_landing = *tab == crate::shell::LANDING_SPOT;
+            let id = if is_landing {
+                self.shell.carried()?
+            } else {
+                *tab
+            };
+            Some(Tab {
+                title: self.apps.get(&id)?.title(),
+                look: match self.shell.window(*tab) {
+                    None => Look::Landing,
+                    Some(window) if window.is_covered() => Look::Hidden,
+                    Some(_) => Look::Shown,
+                },
+            })
+        };
+        let tabs = self.shell.window(id)?.tabs();
+        Some(tabs.iter().filter_map(tab).collect())
     }
 
     fn pose(&self, id: WindowId) -> Option<Pose> {
@@ -360,6 +411,7 @@ impl Director<'_> {
         }
         let border = (f64::from(self.theme.border_width) * self.scale).round();
         let radius = f64::from(self.theme.corner_radius) * self.scale;
+        let tabs = (self.tab_height(id) * self.scale).round();
         Some(Pose {
             flat,
             nodes,
@@ -371,6 +423,8 @@ impl Director<'_> {
             glow: body.glow(),
             radius: radius * framed,
             border: border * framed,
+            tabs,
+            head: (tabs * framed).round(),
         })
     }
 
@@ -394,6 +448,8 @@ impl Director<'_> {
             return;
         }
         let alpha = self.opacity(id, pose.lift);
+        let tabs = self.tabs(id).filter(|tabs| !tabs.is_empty());
+        let slot = self.shell.window(id).map_or(Rect::default(), |w| w.slot());
         let Some(App { window, picture }) = self.apps.get_mut(&id) else {
             return;
         };
@@ -411,17 +467,36 @@ impl Director<'_> {
 
         let size = picture.canvas.size();
         let border = pose.border.round() as i32;
+        let head = pose.head as i32;
         let mut opaque = Vec::new();
         for rect in &mut changed {
-            rect.loc += (border, border).into();
+            rect.loc += (border, border + head).into();
+        }
+        if let Some(tabs) = tabs {
+            // They are as wide as the slot already, and the client catches up.
+            let frame = 2.0 * (f64::from(self.theme.border_width) * self.scale).round();
+            let width = (slot.w * self.scale).round() - frame;
+            let size = Size::from(((width as i32).max(1), (pose.tabs as i32).max(1)));
+            match (picture.strip).update(self.renderer, tabs, size, self.scale, self.theme) {
+                Ok(true) => changed.push(Rectangle::new(
+                    (border, border).into(),
+                    (size.w, head).into(),
+                )),
+                Ok(false) => {}
+                Err(err) => warn!("cannot draw the tabs of a window: {err:#}"),
+            }
         }
         if pose.flat.is_some() && alpha >= 1.0 {
             let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
             let inside = Size::from((
                 size.w.min(pose.size.x as i32 - 2 * border),
-                size.h.min(pose.size.y as i32 - 2 * border),
+                (size.h + head).min(pose.size.y as i32 - 2 * border),
             ));
-            opaque = without_corners(picture.canvas.opaque(), inside, radius);
+            opaque = picture.canvas.opaque().to_vec();
+            for rect in &mut opaque {
+                rect.loc.y += head;
+            }
+            opaque = without_corners(&opaque, inside, radius);
             for rect in &mut opaque {
                 rect.loc += (border, border).into();
             }
@@ -445,6 +520,7 @@ impl Director<'_> {
             fill: theme.background,
             alpha,
             contents: shown,
+            head: pose.head,
             supersample: pose.flat.is_none(),
             offset: Vec2::ZERO,
             spread: 0.0,
@@ -452,6 +528,7 @@ impl Director<'_> {
         let painter = &self.stage.painter;
         let contents = Layer::Contents(Contents {
             texture,
+            strip: picture.strip.texture().cloned(),
             changed,
             opaque,
         });
@@ -479,6 +556,7 @@ impl Director<'_> {
             fill: self.theme.shadow,
             alpha: self.opacity(id, 0.0) * (1.0 - 0.25 * pose.lift),
             contents: Vec2::ZERO,
+            head: 0.0,
             supersample: false,
             offset: vec2(0.0, fall),
             spread,
@@ -509,6 +587,7 @@ impl Director<'_> {
             fill: fade(mix(colors[0], colors[1], 0.5), SPOT_FILL),
             alpha: 1.0,
             contents: Vec2::ZERO,
+            head: 0.0,
             supersample: false,
             offset: Vec2::ZERO,
             spread: 0.0,

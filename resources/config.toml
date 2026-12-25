@@ -38,6 +38,13 @@ shadow = "#00000099"
 shadow-size = 28
 # Opacity of a window while you carry it.
 carried-opacity = 0.93
+# Windows that share a slot have tabs with their titles above them, this many px
+# high. The tab that is shown has its own colour, the others have the background's.
+tab-height = 26
+tab = "#2f3348"
+text = "#c0caf5"
+# A name fontconfig knows, and a size in points.
+font = "sans 10"
 
 [cursor]
 # Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE.
@@ -152,8 +159,12 @@ bounce = 0.6
 # mod + right drag   resize
 #
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
-# toggle-fullscreen, focus <side>, move <side>, resize <side>, workspace <1-9>,
-# send-to <1-9>, reload, quit, none. A side is left, right, up or down.
+# toggle-fullscreen, focus <side>, move <side>, resize <side>, join <side>,
+# next-tab, previous-tab, workspace <1-9>, send-to <1-9>, reload, quit, none. A
+# side is left, right, up or down.
+#
+# "join" puts a window into the slot on that side, where both become tabs. "move"
+# takes a tab out again and puts it on that side of the slot.
 #
 # While the screen is locked no binding works, with one exception: if the program
 # that locked it has crashed, "lock" starts it again.
@@ -186,6 +197,14 @@ bounce = 0.6
 "mod+ctrl+j" = "resize down"
 "mod+ctrl+k" = "resize up"
 "mod+ctrl+l" = "resize right"
+
+"mod+ctrl+shift+h" = "join left"
+"mod+ctrl+shift+j" = "join down"
+"mod+ctrl+shift+k" = "join up"
+"mod+ctrl+shift+l" = "join right"
+
+"mod+tab" = "next-tab"
+"mod+shift+tab" = "previous-tab"
 
 "mod+1" = "workspace 1"
 "mod+2" = "workspace 2"

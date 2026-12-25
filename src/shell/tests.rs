@@ -58,6 +58,18 @@ impl Desk {
         self.shell.windows.values().map(|w| w.slot).collect()
     }
 
+    fn tabs(&self, id: u32) -> Vec<u32> {
+        let window = self.shell.window(WindowId(id)).unwrap();
+        window.tabs().iter().map(|id| id.0).collect()
+    }
+
+    /// The windows on screen, tabs behind others left out.
+    fn shown(&self) -> Vec<u32> {
+        let windows = self.shell.windows.iter();
+        let shown = windows.filter(|(_, w)| w.is_visible() && w.closing.is_none());
+        shown.map(|(id, _)| id.0).collect()
+    }
+
     /// Where a window can actually be seen.
     fn seen(&self, id: u32) -> Rect {
         self.shell.body(WindowId(id)).unwrap().upright_rect()
@@ -87,7 +99,13 @@ fn a_client_is_told_the_size_it_will_actually_get() {
     let mut desk = Desk::new(3);
     let promised = desk.shell.slot_for_new().unwrap();
     let id = desk.shell.open(None);
-    assert_eq!(desk.shell.window(id).unwrap().slot(), promised);
+    assert_eq!((desk.slot(id.0), false), promised);
+
+    desk.shell.join_side(Side::Left);
+    let promised = desk.shell.slot_for_new().unwrap();
+    let id = desk.shell.open(None);
+    assert_eq!((desk.slot(id.0), true), promised);
+    assert_eq!(desk.tabs(id.0).len(), 3);
 }
 
 #[test]
@@ -506,6 +524,194 @@ fn both_ways_of_resizing_move_the_same_boundary() {
     assert_eq!(desk.slot(id.0), expected);
 }
 
+/// Two windows in one slot that fills the screen. The second one is shown.
+fn desk_with_tabs() -> Desk {
+    let mut desk = Desk::new(2);
+    desk.shell.join_side(Side::Left);
+    desk.wait(2.0);
+    assert_eq!(desk.tabs(1), [1, 2]);
+    assert_eq!(desk.shown(), [2]);
+    desk
+}
+
+const WHOLE: Rect = Rect::new(10.0, 10.0, 1580.0, 880.0);
+
+#[test]
+fn a_tile_dropped_on_the_middle_of_another_becomes_a_tab() {
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.1));
+    desk.move_to(vec2(1400.0, 100.0), 0.3);
+    desk.move_to(SCREEN.center(), 0.3);
+    desk.wait(0.3);
+    assert!(desk.shell.is_landing_among_tabs());
+    assert_eq!(desk.tabs(2), [2, LANDING_SPOT.0], "seen before it happens");
+    assert_eq!(desk.slot(2), WHOLE, "nobody has to make room");
+
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.tabs(2), [2, 1]);
+    assert_eq!(desk.shown(), [1]);
+    assert_eq!(desk.shell.tab_behind(WindowId(1)), Some(WindowId(2)));
+    desk.wait(2.0);
+    assert_eq!(desk.shell.tab_behind(WindowId(1)), None, "it has landed");
+    assert_eq!(desk.slots(), [WHOLE; 2]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn only_a_tile_that_was_offered_a_tab_becomes_one() {
+    // Dropped before anything was shown.
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.1));
+    desk.move_to(vec2(1400.0, 100.0), 0.3);
+    desk.wait(0.2);
+    desk.cursor = SCREEN.center();
+    desk.shell.drag_to(desk.cursor, desk.now);
+    desk.shell.end_drag(desk.now + 0.06);
+    assert_eq!(desk.tabs(2), []);
+
+    // Thrown so that it lands in the middle.
+    let mut desk = Desk::new(2);
+    desk.grab(1, vec2(0.5, 0.5));
+    desk.move_to(vec2(300.0, 450.0), 0.2);
+    desk.move_to(vec2(480.0, 450.0), 0.1);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.tabs(2), []);
+    assert_ne!(desk.slot(1), desk.slot(2));
+}
+
+#[test]
+fn another_tab_is_there_at_once_and_moves_like_the_last_one() {
+    let mut desk = desk_with_tabs();
+    desk.shell.focus_tab(true);
+    assert_eq!(desk.shown(), [1]);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    desk.assert_at_rest();
+
+    // While the slot is being resized.
+    desk.shell.open(None);
+    desk.shell.move_side(Side::Right);
+    desk.shell.focus_side(Side::Left);
+    desk.wait(0.05);
+    let before = *desk.shell.body(WindowId(1)).unwrap().nodes();
+    desk.shell.focus_tab(false);
+    assert_eq!(desk.shown(), [2, 3]);
+    assert_eq!(*desk.shell.body(WindowId(2)).unwrap().nodes(), before);
+    assert_eq!(desk.shell.tab_behind(WindowId(2)), None);
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_tab_is_pulled_out_and_put_back() {
+    let mut desk = desk_with_tabs();
+    let tab = |index: f64| WHOLE.min() + vec2(WHOLE.w * (index + 0.5) / 2.0, 14.0);
+    assert_eq!(desk.shell.tab_at(tab(0.0)), Some(WindowId(1)));
+    assert_eq!(desk.shell.tab_at(tab(1.0)), Some(WindowId(2)));
+    assert_eq!(desk.shell.tab_at(SCREEN.center()), None);
+
+    // A click shows it, and that is all.
+    desk.cursor = tab(0.0);
+    desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
+    assert_eq!(desk.shown(), [1]);
+    assert_eq!(desk.shell.tab_behind(WindowId(1)), Some(WindowId(2)));
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.tabs(1), [1, 2]);
+
+    // To the other end.
+    desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
+    desk.move_to(tab(1.0), 0.3);
+    desk.wait(0.2);
+    assert_eq!(desk.tabs(2), [2, LANDING_SPOT.0]);
+    assert_eq!(desk.tabs(1), [], "it is out");
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.tabs(1), [2, 1]);
+
+    // Out and back into the middle, where it keeps its place.
+    desk.wait(1.0);
+    desk.cursor = tab(0.0);
+    desk.shell.begin_drag(WindowId(2), desk.cursor, desk.now);
+    desk.move_to(vec2(1500.0, 450.0), 0.4);
+    desk.wait(0.2);
+    assert_eq!(desk.tabs(1), []);
+    assert_eq!(desk.slot(1), LEFT);
+    desk.move_to(SCREEN.center(), 0.4);
+    desk.wait(0.2);
+    assert_eq!(desk.tabs(1), [LANDING_SPOT.0, 1]);
+
+    // And right beside the slot it comes from.
+    desk.move_to(vec2(1500.0, 450.0), 0.4);
+    desk.wait(0.2);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    assert_eq!(desk.shown(), [1, 2]);
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn tabs_next_door_do_not_reach_into_a_reserved_spot() {
+    let mut desk = Desk::new(3);
+    desk.shell.join_side(Side::Top);
+    desk.wait(1.0);
+    assert_eq!(desk.tabs(2), [2, 3]);
+    let before = desk.slots();
+    // Held at its upper edge, as high up as the tabs of the others are.
+    desk.cursor = LEFT.min() + vec2(200.0, 10.0);
+    desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
+    desk.move_to(desk.cursor + vec2(150.0, 0.0), 0.3);
+    desk.wait(0.3);
+    assert_eq!(desk.tabs(3), [2, 3]);
+    assert_eq!(desk.slots(), before);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.slots(), before);
+}
+
+#[test]
+fn a_slot_shows_the_tab_used_last_when_one_goes_away() {
+    let mut desk = desk_with_tabs();
+    desk.shell.open(None);
+    assert_eq!(desk.tabs(1), [1, 2, 3]);
+    desk.shell.focus_tab(true);
+    assert_eq!(desk.shown(), [1]);
+    desk.shell.close(WindowId(1));
+    assert_eq!(desk.shown(), [3]);
+    assert_eq!(desk.shell.focused(), Some(WindowId(3)));
+
+    // Out of the slot, and into it again.
+    desk.shell.move_side(Side::Top);
+    assert_eq!(desk.shown(), [2, 3]);
+    assert!(desk.slot(3).y < desk.slot(2).y);
+    desk.shell.toggle_floating(WindowId(3));
+    desk.shell.join_side(Side::Bottom);
+    assert_eq!(desk.tabs(2), [], "only tiles have tabs");
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn fullscreen_goes_from_tab_to_tab() {
+    let mut desk = desk_with_tabs();
+    desk.shell.set_fullscreen(WindowId(2), true);
+    desk.shell.focus_tab(true);
+    assert!(desk.shell.is_fullscreen(WindowId(1)));
+    assert_eq!(desk.slot(1), SCREEN);
+    assert_eq!(desk.shown(), [1]);
+    assert_eq!(desk.shell.tab_at(vec2(800.0, 12.0)), None, "no tabs there");
+
+    // A client may ask for it while nobody sees it.
+    desk.shell.set_fullscreen(WindowId(1), false);
+    desk.shell.set_fullscreen(WindowId(2), true);
+    assert_eq!(desk.shown(), [2]);
+
+    // A window that is sent here is seen.
+    desk.shell.switch_to(1);
+    let sent = desk.shell.open(None);
+    desk.shell.send_to(0);
+    desk.shell.switch_to(0);
+    assert_eq!(desk.shown(), [sent.0]);
+    assert_eq!(desk.shell.fullscreen_on(0), None);
+}
+
 /// Whatever happens in whatever order, no window may get lost or overlap.
 #[test]
 fn random_use_keeps_the_shell_consistent() {
@@ -518,6 +724,7 @@ fn random_use_keeps_the_shell_consistent() {
     };
     let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom];
     let mut desk = Desk::new(3);
+    let mut most_tabs = 0;
     for step in 0..6000 {
         let ids: Vec<_> = desk
             .shell
@@ -528,7 +735,7 @@ fn random_use_keeps_the_shell_consistent() {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(18), any) {
+        match (random(21), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 desk.shell.open((random(3) == 0).then_some(size));
@@ -558,6 +765,12 @@ fn random_use_keeps_the_shell_consistent() {
                 desk.shell.add_screen("B".into(), area);
             }
             (17, _) if random(3) == 0 => desk.shell.remove_screen("B"),
+            (18, _) => desk.shell.focus_tab(random(2) == 0),
+            (19, _) => desk.shell.join_side(sides[random(4)]),
+            (20, Some(id)) => match random(2) {
+                0 => desk.shell.hover(id),
+                _ => desk.shell.show(id),
+            },
             _ => desk.wait(0.05),
         }
 
@@ -582,12 +795,36 @@ fn random_use_keeps_the_shell_consistent() {
         for (i, screen) in shell.screens.iter().enumerate() {
             assert_eq!(shell.workspaces[screen.workspace].screen, i, "step {step}");
         }
+        for (index, workspace) in shell.workspaces.iter().enumerate() {
+            let on_screen = workspace.screen < shell.screens.len()
+                && shell.screens[workspace.screen].workspace == index;
+            for (ids, _) in workspace.tree.arrange(SCREEN, 0.0) {
+                let shown = workspace.shown(ids);
+                most_tabs = most_tabs.max(ids.len());
+                for id in ids.iter().filter(|id| !shell.is_dragging(**id)) {
+                    let window = &shell.windows[id];
+                    assert_eq!(window.covered, *id != shown, "step {step}: {id:?}");
+                    let expected = on_screen && *id == shown;
+                    assert_eq!(window.visible, expected, "step {step}: {id:?}");
+                    let mut tabs = window.tabs.clone();
+                    tabs.retain(|id| *id != LANDING_SPOT);
+                    let offered = window.tabs.len() > tabs.len();
+                    let expected = if ids.len() > 1 || offered { ids } else { &[] };
+                    assert_eq!(tabs, expected, "step {step}: {id:?}");
+                }
+            }
+            if let Some(id) = workspace.fullscreen {
+                let covered = shell.windows[&id].covered;
+                assert!(!covered, "step {step}: {id:?} is fullscreen");
+            }
+        }
         for index in 0..WORKSPACES {
             let used = (shell.windows.values())
                 .any(|window| window.workspace == index && window.closing.is_none());
             assert_eq!(shell.workspace(index).is_empty, !used, "step {step}");
         }
     }
+    assert!(most_tabs > 2, "tabs were hardly tried");
     desk.shell.end_drag(desk.now);
     desk.wait(8.0);
     desk.assert_at_rest();

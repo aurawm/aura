@@ -42,5 +42,5 @@ something should go.
 - Dragging a window over a screen full of others holds the refresh rate of the
   screen on ten-year-old integrated graphics.
 - Nothing is drawn and no CPU time is used while nothing moves.
-- No sequence of drags, throws and key presses leaves two windows in one slot or
-  one window in none.
+- No sequence of drags, throws and key presses leaves a window without a slot, or
+  two in the same one unless they were put there as tabs.

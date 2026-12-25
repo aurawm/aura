@@ -26,8 +26,10 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::Sta
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
+use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{info, warn};
 
@@ -39,7 +41,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Protocols, is_mapped};
 use crate::lock::Lock;
 use crate::render::cursor::Cursor;
-use crate::render::{Picture, Stage};
+use crate::render::{self, Picture, Stage};
 use crate::shell::{Shell, WindowId};
 use crate::x11::X11;
 
@@ -49,6 +51,25 @@ pub struct App {
     /// `None` once the client is gone and only the picture is left.
     pub window: Option<Window>,
     pub picture: Picture,
+}
+
+impl App {
+    /// What the client calls the window, or itself.
+    pub fn title(&self) -> String {
+        let toplevel = self.window.as_ref().and_then(|window| window.toplevel());
+        let Some(toplevel) = toplevel else {
+            return String::new();
+        };
+        with_states(toplevel.wl_surface(), |states| {
+            let data = states.data_map.get::<XdgToplevelSurfaceData>();
+            let data = data.and_then(|data| data.lock().ok());
+            data.and_then(|data| {
+                let title = data.title.clone().filter(|title| !title.is_empty());
+                title.or_else(|| data.app_id.clone())
+            })
+            .unwrap_or_default()
+        })
+    }
 }
 
 pub struct Aura {
@@ -103,7 +124,10 @@ pub struct Aura {
 pub struct Under {
     /// The surface there and its position.
     pub surface: Option<(WlSurface, Point<f64, Logical>)>,
+    /// The window that is shown there.
     pub window: Option<WindowId>,
+    /// The window whose tab is there.
+    pub tab: Option<WindowId>,
     pub layer: Option<LayerSurface>,
 }
 
@@ -164,6 +188,7 @@ impl Aura {
         let captures = Captures::new(&handle, &mut backend);
 
         let stage = Stage::new(backend.renderer())?;
+        render::prepare_tabs(&config.theme);
         info!("clients can connect to {}", socket.display());
         Ok(Self {
             display: handle,
@@ -287,11 +312,22 @@ impl Aura {
 
     /// Where the contents of a window belong on screen.
     pub fn contents(&self, id: WindowId) -> Option<Rect> {
-        let slot = self.shell.window(id)?.slot();
+        let window = self.shell.window(id)?;
         Some(match self.shell.is_fullscreen(id) {
-            true => slot,
-            false => slot.inset(self.config.theme.border_width.into()),
+            true => window.slot(),
+            false => self.inside(window.slot(), !window.tabs().is_empty()),
         })
+    }
+
+    /// The part of a slot that is left for the client.
+    pub fn inside(&self, slot: Rect, has_tabs: bool) -> Rect {
+        let mut inside = slot.inset(self.config.theme.border_width.into());
+        if has_tabs {
+            let tabs = self.shell.tab_height_in(slot);
+            inside.y += tabs;
+            inside.h -= tabs;
+        }
+        inside
     }
 
     /// Size of a window including the border around `contents`.
@@ -386,8 +422,8 @@ impl Aura {
                 let (surface, offset) = panel.surface_under(point - at, WindowSurfaceType::ALL)?;
                 Some(Under {
                     surface: Some((surface, at + offset.to_f64())),
-                    window: None,
                     layer: Some(panel.clone()),
+                    ..Under::default()
                 })
             })
         };
@@ -408,7 +444,7 @@ impl Aura {
                     Some(Under {
                         surface: Some(surface_of(id, kind)?),
                         window: Some(id),
-                        layer: None,
+                        ..Under::default()
                     })
                 })
         };
@@ -419,6 +455,7 @@ impl Aura {
             Some(Under {
                 surface: inside.then(|| surface_of(id, kind)).flatten(),
                 window: Some(id),
+                tab: self.shell.tab_at(position),
                 layer: None,
             })
         };
@@ -535,7 +572,12 @@ impl Aura {
         let mut moving = self.shell.is_animating();
         let focused = self.shell.focused();
         for (id, app) in &mut self.apps {
-            moving |= app.picture.animate(focused == Some(*id), step);
+            // A tab behind the focused one is ready to take its place.
+            let is_focused = focused.is_some_and(|focused| {
+                focused == *id
+                    || (self.shell.window(*id)).is_some_and(|w| w.tabs().contains(&focused))
+            });
+            moving |= app.picture.animate(is_focused, step);
         }
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;

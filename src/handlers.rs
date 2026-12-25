@@ -257,7 +257,9 @@ impl Aura {
             let slot = match (fullscreen, floats) {
                 (true, _) => screen.map(|screen| screen.area),
                 (false, true) => None,
-                (false, false) => self.shell.slot_for_new().map(|slot| slot.inset(border)),
+                (false, false) => {
+                    (self.shell.slot_for_new()).map(|(slot, has_tabs)| self.inside(slot, has_tabs))
+                }
             };
             toplevel.with_pending_state(|state| {
                 state.size = slot.map(|slot| slot.size().into());
@@ -582,6 +584,14 @@ impl XdgShellHandler for Aura {
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
         self.request_fullscreen(&surface, false);
+    }
+
+    /// It can be seen on a tab even if the window cannot.
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        let id = self.window_of(surface.wl_surface());
+        if let Some(window) = id.and_then(|id| self.shell.window(id)) {
+            self.needs_redraw |= window.tabs().iter().any(|id| self.is_in_sight(*id));
+        }
     }
 
     /// Every tile is as large as it can be. The protocol still wants an answer.

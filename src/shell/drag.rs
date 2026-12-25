@@ -2,10 +2,11 @@
 //!
 //! A tile first clings to its slot and stretches. Pulled far enough it tears
 //! free, and from then on the layout shows live where it would land: the other
-//! windows make room under the cursor. The spot it was torn out of stays
-//! reserved, so that changing your mind never scrambles the layout.
+//! windows make room under the cursor, or offer to share their slot. The spot it
+//! was torn out of stays reserved, so that changing your mind never scrambles the
+//! layout.
 
-use super::{REACHABLE, Shell, Trail, WindowId};
+use super::{REACHABLE, Shell, Tabs, Trail, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::Place;
 use crate::physics::Impact;
@@ -21,7 +22,7 @@ const RECOIL: f64 = 700.0;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Target {
     pub workspace: usize,
-    pub place: Place,
+    pub place: Place<WindowId>,
 }
 
 /// The spot a tile was torn out of.
@@ -55,6 +56,10 @@ impl Shell {
 
     pub fn begin_drag(&mut self, id: WindowId, cursor: Vec2, now: f64) {
         self.set_fullscreen(id, false);
+        if self.drag.is_none() {
+            // A tab has to be shown before it can be held.
+            self.focus(id);
+        }
         let (Some(window), Some(body)) = (self.windows.get(&id), self.world.body(id)) else {
             return;
         };
@@ -89,7 +94,6 @@ impl Shell {
             target: None,
             candidate: None,
         });
-        self.focus(id);
     }
 
     pub fn drag_to(&mut self, cursor: Vec2, now: f64) {
@@ -122,7 +126,11 @@ impl Shell {
                 true => drag.cursor + velocity * throw.lead,
                 false => drag.cursor,
             };
-            let target = self.target_at(landing, Some(&hole)).unwrap_or(hole.target);
+            // Nobody sees beforehand where a throw ends, or wants to share a slot
+            // without having seen it. So it takes an offer to become a tab.
+            let offered = drag.target.and_then(|target| target.place.companion());
+            let tabs = offered.filter(|_| !thrown).map(|_| self.tabs(offered));
+            let target = (self.target_at(landing, Some(&hole), tabs)).unwrap_or(hole.target);
             self.move_to_workspace(id, target.workspace);
             let tree = &mut self.workspaces[target.workspace].tree;
             tree.insert(id, &target.place);
@@ -170,6 +178,8 @@ impl Shell {
             workspace: window.workspace,
             place,
         };
+        let window = self.windows.get_mut(&drag.id).expect("checked above");
+        window.tabs.clear();
         drag.carried = true;
         drag.target = Some(target.clone());
         drag.hole = Some(Hole { target, rect });
@@ -189,26 +199,57 @@ impl Shell {
         self.arrange();
     }
 
-    /// Where a tile dropped at `point` would go.
-    fn target_at(&self, point: Vec2, hole: Option<&Hole>) -> Option<Target> {
+    fn tabs(&self, offered: Option<WindowId>) -> Tabs<WindowId> {
+        Tabs {
+            height: self.border + self.tab_height,
+            offered,
+        }
+    }
+
+    /// The window that shows tabs only because the one in the hand could become
+    /// one of them.
+    pub(super) fn offered(&self) -> Option<WindowId> {
+        self.drag.as_ref()?.target.as_ref()?.place.companion()
+    }
+
+    /// Where a tile dropped at `point` would go. It splits another one, unless
+    /// it may share a slot, which takes `tabs`.
+    fn target_at(
+        &self,
+        point: Vec2,
+        hole: Option<&Hole>,
+        tabs: Option<Tabs<WindowId>>,
+    ) -> Option<Target> {
         let screen = self.screen_at(point)?;
         let workspace = self.screens[screen].workspace;
-        if let Some(hole) = hole
-            && hole.target.workspace == workspace
-            && hole.rect.contains(point)
-        {
-            return Some(hole.target.clone());
-        }
+        let hole = hole.filter(|hole| hole.target.workspace == workspace);
         let area = self.tiling_area(screen);
         let point = vec2(
             point.x.clamp(area.x, area.max().x),
             point.y.clamp(area.y, area.max().y),
         );
         let tree = &self.workspaces[workspace].tree;
-        Some(Target {
-            workspace,
-            place: tree.place_at(point, area, self.gap),
-        })
+        let target = |place| Some(Target { workspace, place });
+        let companion = hole.and_then(|hole| hole.target.place.companion());
+        if let Some(hole) = hole
+            && companion.is_none()
+            && hole.rect.contains(point)
+        {
+            return Some(hole.target.clone());
+        }
+        if let Some(tabs) = tabs
+            && let Some(place) = tree.place_among_tabs_at(point, area, self.gap, tabs)
+        {
+            return target(place);
+        }
+        let place = tree.place_at(point, area, self.gap, tabs);
+        match (hole, companion, place.companion()) {
+            // Back among the tabs it comes from it takes its old place.
+            (Some(hole), Some(old), Some(new)) if tree.tabs(old).contains(&new) => {
+                Some(hole.target.clone())
+            }
+            _ => target(place),
+        }
     }
 
     /// Updates where the other windows make room for a carried tile.
@@ -217,7 +258,8 @@ impl Shell {
         if !drag.carried || self.windows[&drag.id].is_floating() {
             return;
         }
-        let target = self.target_at(drag.cursor, drag.hole.as_ref());
+        let tabs = self.tabs(self.offered());
+        let target = self.target_at(drag.cursor, drag.hole.as_ref(), Some(tabs));
         let drag = self.drag.as_mut().expect("checked above");
         let passing = drag.trail.velocity(now).length() > PASSING_SPEED;
         if passing || target == drag.target {

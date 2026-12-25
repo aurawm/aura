@@ -27,6 +27,9 @@ headings that have no entries for a release.
   number of fingers can be configured.
 - While a tile is carried the others make room, and an outline shows where it
   would land.
+- Several windows can share a slot, with a tab for each. Drop a tile on the middle
+  of another one or use a key binding to put them together, and pull at a tab to
+  take a window out.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and

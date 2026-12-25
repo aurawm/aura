@@ -2,7 +2,7 @@
 // window, in px from its top left corner, so borders and corners bend along
 // with the sheet. All colours have premultiplied alpha.
 //
-// CONTENTS  the window itself: its pixels inside of a border
+// CONTENTS  the window itself: its pixels inside of a border, below its tabs
 // FILL      the same with a plain colour in place of the pixels
 // SHADOW    a soft shadow around, but not underneath, the window
 
@@ -37,12 +37,25 @@ uniform vec2 u_texture_size;
 // The part of the texture that shows the window.
 uniform vec2 u_contents;
 uniform float u_supersample;
+// The tabs. Only the lowest part of them shows, this high.
+uniform sampler2D u_strip;
+uniform vec2 u_strip_size;
+uniform float u_head;
 
 // A window that has not caught up with its new size yet, or refuses to, has
 // nothing to show beyond its last pixel. Let that one fade out.
 vec4 contents(vec2 p) {
-    vec2 nearest = clamp(p, vec2(0.5), max(u_contents - 0.5, vec2(0.5)));
-    vec4 color = texture2D(u_texture, nearest / u_texture_size);
+    vec4 color;
+    vec2 nearest;
+    if (p.y < u_head) {
+        p.y += u_strip_size.y - u_head;
+        nearest = clamp(p, vec2(0.5), max(u_strip_size - 0.5, vec2(0.5)));
+        color = texture2D(u_strip, nearest / u_strip_size);
+    } else {
+        p.y -= u_head;
+        nearest = clamp(p, vec2(0.5), max(u_contents - 0.5, vec2(0.5)));
+        color = texture2D(u_texture, nearest / u_texture_size);
+    }
     return mix(color, u_fill, smoothstep(0.5, 72.0, distance(p, nearest)));
 }
 #endif

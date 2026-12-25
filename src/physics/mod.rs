@@ -84,6 +84,13 @@ impl<Id: Copy + Ord> World<Id> {
         !self.shocks.is_empty() || self.bodies.values().any(Body::is_awake)
     }
 
+    /// Has one body go on moving exactly as another one does.
+    pub fn take_over(&mut self, from: Id, to: Id) {
+        if let Some(body) = self.bodies.get(&from) {
+            self.bodies.insert(to, body.clone());
+        }
+    }
+
     pub fn grab(&mut self, id: Id, uv: Vec2, cursor: Vec2, slot: Option<Rect>, zoom: f64) {
         if let Some(body) = self.bodies.get_mut(&id) {
             body.grab(uv, cursor, slot, zoom, &self.params);

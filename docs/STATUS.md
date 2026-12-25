@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-25
+Last reviewed: 2026-12-26
 
 ## Current State
 
@@ -23,6 +23,12 @@ it, not people, and there is no release.
   pulled out of fullscreen, also when the fingers left one after the other. No
   window stayed in the hand when a finger was lifted early, the console switched,
   the screen locked, the touchpad unplugged or the window closed meanwhile.
+- **Tabs.** Windows were put together, taken apart and put in another order with the
+  mouse, the keyboard and the copy of a touchpad, across two monitors, and at a
+  scale of 1.5. Test programs wrote down what they were told: each had the right
+  size also while hidden, and clicks and keys only reached the one that was shown.
+  Menus of Firefox opened in the right place, and tabs went fullscreen, closed
+  while one was pulled out, and came back with a monitor that was unplugged.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
@@ -65,7 +71,8 @@ it, not people, and there is no release.
   frames took up to 42 ms, and up to 82 ms for programs that want the pictures in
   main memory. Sharing takes another fortieth of a core with buffers on the GPU,
   which the video call used, and a ninth of a core with main memory. At rest there
-  is no measurable CPU time. aura takes 59 MB of memory.
+  is no measurable CPU time. Carrying a tab is as fast, and titles that change 120
+  times a second take a twentieth of a core. aura takes 75 MB of memory.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -83,6 +90,9 @@ it, not people, and there is no release.
 - Games cannot lock the pointer.
 - Carrying windows is the only touchpad gesture. Programs do not hear of any, so
   they cannot zoom by pinching. Touchscreens and drawing tablets do nothing.
+- A slot with tabs cannot be carried as a whole, only one window at a time. Floating
+  windows cannot have tabs. Something dragged from one program to another does not
+  bring a tab to the front.
 - Key bindings do not repeat while they are held.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.

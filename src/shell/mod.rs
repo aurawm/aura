@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use crate::config::{Config, WORKSPACES};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::layout::{self, Side, Tree};
+use crate::layout::{self, Side, Tabs, Tree};
 use crate::physics::{Body, Event, World};
 
 mod drag;
@@ -45,6 +45,13 @@ pub struct Window {
     /// Outer rectangle, border included. `None` while tiled.
     floating: Option<Rect>,
     slot: Rect,
+    /// Everything in its slot in the order of the tabs, including the window
+    /// itself and [`LANDING_SPOT`]. Empty if it has the slot to itself.
+    tabs: Vec<WindowId>,
+    /// Whether another tab is shown in its place.
+    covered: bool,
+    /// Whether it is about to cover the tab that was shown before.
+    arriving: bool,
     visible: bool,
     /// Seconds since the window was closed.
     closing: Option<f64>,
@@ -61,9 +68,20 @@ impl Window {
         self.floating.is_some()
     }
 
-    /// Whether the window is on a workspace that is on screen.
+    /// Whether the window is on a workspace that is on screen, and not a tab
+    /// behind another one.
     pub fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    /// Everything that shares its slot, in order. Empty if nothing does.
+    pub fn tabs(&self) -> &[WindowId] {
+        &self.tabs
+    }
+
+    /// Whether another tab is shown in its place.
+    pub fn is_covered(&self) -> bool {
+        self.covered
     }
 
     pub fn opacity(&self) -> f64 {
@@ -82,6 +100,25 @@ struct Workspace {
     screen: usize,
     /// The screen it had to leave, for when that one comes back.
     home: Option<Home>,
+}
+
+impl Workspace {
+    /// Which window of a slot is shown: the one that had focus last.
+    fn shown(&self, tabs: &[WindowId]) -> WindowId {
+        let last = self.focus.iter().rev().find(|id| tabs.contains(id));
+        *last.unwrap_or(&tabs[0])
+    }
+
+    /// Makes `id` the focused window, and with it the shown one of its slot.
+    fn promote(&mut self, id: WindowId) {
+        self.focus.retain(|other| *other != id);
+        self.focus.push(id);
+        if let Some(fullscreen) = &mut self.fullscreen
+            && self.tree.tabs(id).contains(fullscreen)
+        {
+            *fullscreen = id;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -138,6 +175,8 @@ pub struct Shell {
     resize: Option<Resize>,
     gap: f64,
     margin: f64,
+    border: f64,
+    tab_height: f64,
     last_id: u32,
 }
 
@@ -155,6 +194,8 @@ impl Shell {
             resize: None,
             gap: config.layout.gap.into(),
             margin: config.layout.margin.into(),
+            border: config.theme.border_width.into(),
+            tab_height: config.theme.tab_height.into(),
             last_id: LANDING_SPOT.0,
         }
     }
@@ -162,6 +203,8 @@ impl Shell {
     pub fn reconfigure(&mut self, config: &Config) {
         self.gap = config.layout.gap.into();
         self.margin = config.layout.margin.into();
+        self.border = config.theme.border_width.into();
+        self.tab_height = config.theme.tab_height.into();
         self.world.set_params(config.physics.clone());
         self.arrange();
     }
@@ -219,6 +262,48 @@ impl Shell {
         let mut order: Vec<_> = self.stack.iter().rev().copied().collect();
         order.sort_by_key(|id| layer(*id));
         order
+    }
+
+    /// The tab to draw behind a window that does not cover its slot at the
+    /// moment: the one that was shown before, or will be once it is gone.
+    pub fn tab_behind(&self, id: WindowId) -> Option<WindowId> {
+        let window = self.windows.get(&id)?;
+        if window.covered || !(window.arriving || self.is_dragging(id)) {
+            return None;
+        }
+        let focus = &self.workspaces[window.workspace].focus;
+        (focus.iter().rev())
+            .find(|other| **other != id && window.tabs.contains(other))
+            .copied()
+    }
+
+    /// Whether the window in the hand would become a tab.
+    pub fn is_landing_among_tabs(&self) -> bool {
+        self.offered().is_some()
+    }
+
+    /// The window in the hand.
+    pub fn carried(&self) -> Option<WindowId> {
+        self.drag.as_ref().map(|drag| drag.id)
+    }
+
+    /// How much of a slot its tabs take up, below the border.
+    pub fn tab_height_in(&self, slot: Rect) -> f64 {
+        // Something has to be left for the window.
+        self.tab_height.min((slot.h * 0.4).floor())
+    }
+
+    /// The window whose tab is at `point`.
+    pub fn tab_at(&self, point: Vec2) -> Option<WindowId> {
+        let id = self.window_at(point)?;
+        let window = &self.windows[&id];
+        let height = self.tab_height_in(window.slot);
+        let is_above = point.y < window.slot.y + self.border + height;
+        if window.tabs.is_empty() || height == 0.0 || !is_above || self.is_fullscreen(id) {
+            return None;
+        }
+        let index = layout::tab_index(window.slot, window.tabs.len(), point.x);
+        Some(window.tabs[index]).filter(|id| *id != LANDING_SPOT)
     }
 
     /// The topmost window at `point`, going by where windows belong.
@@ -362,22 +447,24 @@ impl Shell {
         self.screens[screen].usable.inset(self.margin)
     }
 
-    /// Slots of the tiles of a workspace while it is on screen.
+    /// Slots of a workspace while it is on screen, by the window shown there.
     fn tiles(&self, workspace: usize) -> Vec<(WindowId, Rect)> {
         let workspace = &self.workspaces[workspace];
-        match self.screens.get(workspace.screen) {
-            Some(_) => workspace
-                .tree
-                .arrange(self.tiling_area(workspace.screen), self.gap),
-            None => Vec::new(),
+        if self.screens.get(workspace.screen).is_none() {
+            return Vec::new();
         }
+        let area = self.tiling_area(workspace.screen);
+        let slots = workspace.tree.arrange(area, self.gap).into_iter();
+        slots
+            .map(|(ids, slot)| (workspace.shown(ids), slot))
+            .collect()
     }
 
     // --- opening and closing -----------------------------------------------
 
-    /// The slot a new tiled window will get, so that the client can draw at
-    /// the right size before it is shown.
-    pub fn slot_for_new(&self) -> Option<Rect> {
+    /// The slot a new tiled window will get, and whether it will be a tab there,
+    /// so that the client can draw at the right size before it is shown.
+    pub fn slot_for_new(&self) -> Option<(Rect, bool)> {
         let workspace = &self.workspaces[self.active_workspace()];
         self.screens.get(workspace.screen)?;
         let area = self.tiling_area(workspace.screen);
@@ -386,8 +473,8 @@ impl Shell {
         tree.insert(LANDING_SPOT, &place);
         tree.arrange(area, self.gap)
             .into_iter()
-            .find(|(id, _)| *id == LANDING_SPOT)
-            .map(|(_, slot)| slot)
+            .find(|(ids, _)| ids.contains(&LANDING_SPOT))
+            .map(|(ids, slot)| (slot, ids.len() > 1))
     }
 
     /// Adds a window to the active workspace and focuses it. It is tiled
@@ -417,6 +504,9 @@ impl Shell {
                 workspace: index,
                 floating,
                 slot: floating.unwrap_or(area),
+                tabs: Vec::new(),
+                covered: false,
+                arriving: false,
                 visible: true,
                 closing: None,
             },
@@ -482,39 +572,67 @@ impl Shell {
         }
     }
 
-    /// Focuses a window but leaves it where it is in the stack.
+    /// Focuses a window but leaves it where it is in the stack. If it is a tab
+    /// behind another one, it is shown now.
     pub fn hover(&mut self, id: WindowId) {
         let Some(window) = self.windows.get(&id).filter(|w| w.closing.is_none()) else {
             return;
         };
         let workspace = &mut self.workspaces[window.workspace];
-        workspace.focus.retain(|other| *other != id);
-        workspace.focus.push(id);
+        workspace.promote(id);
         self.active_screen = workspace.screen;
+        if window.covered {
+            self.arrange();
+        }
+    }
+
+    /// Shows the next tab in the focused slot, or the previous one.
+    pub fn focus_tab(&mut self, forward: bool) {
+        let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
+            return;
+        };
+        let tabs = self.workspaces[self.windows[&id].workspace].tree.tabs(id);
+        let Some(index) = tabs.iter().position(|other| *other == id) else {
+            return;
+        };
+        let step = if forward { 1 } else { tabs.len() - 1 };
+        self.focus(tabs[(index + step) % tabs.len()]);
     }
 
     pub fn focus_side(&mut self, side: Side) {
         let Some(focused) = self.focused() else {
             return;
         };
-        // Whatever a fullscreen window covers cannot be seen.
-        let covered = |window: &Window| self.workspaces[window.workspace].fullscreen.is_some();
-        let windows: Vec<_> = self
-            .windows
-            .iter()
-            .filter(|(id, w)| **id == focused || (w.visible && w.closing.is_none() && !covered(w)))
-            .map(|(id, window)| (*id, window.slot))
-            .collect();
-        if let Some(id) = layout::neighbor(&windows, focused, side) {
+        if let Some(id) = self.neighbor(focused, side, |_| true) {
             self.focus(id);
         }
     }
 
+    /// The window next to `from`, on whatever screen that is, out of those that
+    /// can be seen and that `counts` is true for.
+    fn neighbor(
+        &self,
+        from: WindowId,
+        side: Side,
+        counts: impl Fn(WindowId) -> bool,
+    ) -> Option<WindowId> {
+        // Whatever a fullscreen window covers cannot be seen.
+        let hidden = |window: &Window| self.workspaces[window.workspace].fullscreen.is_some();
+        let windows: Vec<_> = (self.windows.iter())
+            .filter(|(id, w)| {
+                let seen = w.visible && w.closing.is_none() && !hidden(w);
+                **id == from || (seen && counts(**id))
+            })
+            .map(|(id, window)| (*id, window.slot))
+            .collect();
+        layout::neighbor(&windows, from, side)
+    }
+
     // --- rearranging -------------------------------------------------------
 
-    /// Moves the focused window: tiles trade places with their neighbour. At
-    /// the edge of a screen they go on to the next one, and where there is none
-    /// they take up that whole side.
+    /// Moves the focused window: a tab leaves its slot, and other tiles trade
+    /// places with their neighbour. At the edge of a screen they go on to the
+    /// next one, and where there is none they take up that whole side.
     pub fn move_side(&mut self, side: Side) {
         let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
             return;
@@ -526,6 +644,11 @@ impl Shell {
                 self.move_to_workspace(id, self.screens[screen].workspace);
             }
             self.windows.get_mut(&id).expect("focused").floating = Some(rect);
+        } else if self.workspaces[index].tree.tabs(id).len() > 1 {
+            let tree = &mut self.workspaces[index].tree;
+            if let Some(place) = tree.remove(id) {
+                tree.insert(id, &place.outside(side));
+            }
         } else if let Some(other) = layout::neighbor(&self.tiles(index), id, side) {
             self.workspaces[index].tree.swap(id, other);
         } else if let Some(screen) = self.screen_beside(self.workspaces[index].screen, side) {
@@ -537,6 +660,26 @@ impl Shell {
             let place = tree.place_along(side);
             tree.insert(id, &place);
         }
+        self.focus(id);
+        self.arrange();
+    }
+
+    /// Makes the focused tile a tab in the slot on the given side.
+    pub fn join_side(&mut self, side: Side) {
+        let is_tile = |id: WindowId| self.windows[&id].floating.is_none() && !self.is_dragging(id);
+        let Some(id) = self.focused().filter(|id| is_tile(*id)) else {
+            return;
+        };
+        let Some(other) = self.neighbor(id, side, is_tile) else {
+            return;
+        };
+        let index = self.windows[&other].workspace;
+        let Some(place) = self.workspaces[index].tree.place_among(other) else {
+            return;
+        };
+        self.detach(id);
+        self.workspaces[index].tree.insert(id, &place);
+        self.windows.get_mut(&id).expect("focused").workspace = index;
         self.focus(id);
         self.arrange();
     }
@@ -560,7 +703,7 @@ impl Shell {
         let tree = &mut self.workspaces[index].tree;
         let floating = match window.floating {
             Some(rect) => {
-                let place = tree.place_at(rect.center(), area, self.gap);
+                let place = tree.place_at(rect.center(), area, self.gap, None);
                 tree.insert(id, &place);
                 None
             }
@@ -591,10 +734,15 @@ impl Shell {
         let Some(window) = self.windows.get(&id) else {
             return;
         };
-        let current = &mut self.workspaces[window.workspace].fullscreen;
-        match (*current == Some(id), fullscreen) {
-            (false, true) => *current = Some(id),
-            (true, false) => *current = None,
+        let workspace = &mut self.workspaces[window.workspace];
+        match (workspace.fullscreen == Some(id), fullscreen) {
+            (false, true) => {
+                workspace.fullscreen = Some(id);
+                if window.covered {
+                    workspace.promote(id);
+                }
+            }
+            (true, false) => workspace.fullscreen = None,
             _ => return,
         }
         self.arrange();
@@ -672,7 +820,11 @@ impl Shell {
                 workspace.tree.insert(id, &place);
             }
         }
-        workspace.focus.push(id);
+        let joined = workspace.tree.tabs(id);
+        if (workspace.fullscreen).is_some_and(|fullscreen| joined.contains(&fullscreen)) {
+            workspace.fullscreen = None;
+        }
+        workspace.promote(id);
     }
 
     // --- putting it all in place -------------------------------------------
@@ -695,18 +847,32 @@ impl Shell {
             {
                 tree.insert(LANDING_SPOT, &target.place);
             }
-            let mut slots = tree.arrange(self.tiling_area(workspace.screen), self.gap);
-            slots.extend(
-                self.windows
-                    .iter()
-                    .filter(|(_, w)| w.workspace == index && w.closing.is_none())
-                    .filter_map(|(id, window)| Some((*id, window.floating?))),
-            );
+            let slots = tree.arrange(self.tiling_area(workspace.screen), self.gap);
+            let floating: Vec<_> = (self.windows.iter())
+                .filter(|(_, w)| w.workspace == index && w.closing.is_none())
+                .filter_map(|(id, window)| Some((*id, window.floating?)))
+                .collect();
+            let shown: Vec<_> = (slots.iter())
+                .map(|(ids, _)| workspace.shown(ids))
+                .collect();
             let fullscreen = workspace.fullscreen;
             let area = screen.area;
-            for (id, slot) in slots {
+            let settle = |id: WindowId, slot: Rect| {
                 let slot = if fullscreen == Some(id) { area } else { slot };
-                self.place(id, slot.translated(shift), visible);
+                slot.translated(shift)
+            };
+            for ((ids, slot), shown) in slots.into_iter().zip(shown) {
+                if visible {
+                    self.change_tabs(ids, shown);
+                }
+                for id in ids {
+                    let covered = ![shown, LANDING_SPOT].contains(id);
+                    let tabs = if ids.len() > 1 { ids } else { &[] };
+                    self.place(*id, settle(*id, slot), tabs, covered, visible);
+                }
+            }
+            for (id, slot) in floating {
+                self.place(id, settle(id, slot), &[], false, visible);
             }
         }
         if self.drag.as_ref().is_none_or(|drag| drag.target.is_none()) {
@@ -714,13 +880,36 @@ impl Shell {
         }
     }
 
-    fn place(&mut self, id: WindowId, slot: Rect, visible: bool) {
+    /// Prepares for showing another window of a slot that is on screen.
+    fn change_tabs(&mut self, tabs: &[WindowId], shown: WindowId) {
+        let is_shown =
+            |id: &&WindowId| **id != shown && self.windows.get(id).is_some_and(|w| w.visible);
+        let Some(last) = tabs.iter().find(is_shown).copied() else {
+            return;
+        };
+        let was_there = self.windows[&last].tabs.contains(&shown);
+        if !was_there {
+            // It is on its way, so the last one stays in sight for now.
+            self.windows.get_mut(&shown).expect("in a tree").arriving = true;
+        } else if self.world.body(last).is_some_and(|body| !body.is_held()) {
+            // Only what is on it changes, the sheet stays the same.
+            self.world.take_over(last, shown);
+        }
+    }
+
+    fn place(&mut self, id: WindowId, slot: Rect, tabs: &[WindowId], covered: bool, visible: bool) {
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.tabs = tabs.to_vec();
+        }
         if self.is_dragging(id) {
             return;
         }
+        let visible = visible && !covered;
         let mut was_visible = visible;
         if let Some(window) = self.windows.get_mut(&id) {
-            was_visible = std::mem::replace(&mut window.visible, visible);
+            window.covered = covered;
+            window.arriving &= visible;
+            was_visible = std::mem::replace(&mut window.visible, visible) && !covered;
             let old = std::mem::replace(&mut window.slot, slot);
             // A thrown window flies on until it is given another place.
             if visible && old == slot && self.world.body(id).is_some_and(|b| b.is_gliding()) {
@@ -760,6 +949,8 @@ impl Shell {
             if let Some(age) = &mut window.closing {
                 *age += dt;
             }
+            let landed = || self.world.body(*id).is_none_or(Body::covers_slot);
+            window.arriving = window.arriving && !landed();
         }
 
         let closed: Vec<_> = self

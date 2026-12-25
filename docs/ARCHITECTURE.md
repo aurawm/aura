@@ -21,7 +21,7 @@ simulation animates anything.
 | Module | Owns |
 |---|---|
 | `physics` | How windows move: bodies, shock waves, all time stepping |
-| `layout` | How a workspace is divided: a tree of splits, and the places in it where a window can go |
+| `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go |
 | `shell` | Which windows exist, on which workspace and screen, their slots, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
@@ -32,7 +32,7 @@ simulation animates anything.
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
-| `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
+| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, and `sheet` puts both on a bent mesh |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
 
 ## Boundaries
@@ -74,6 +74,12 @@ is held by the cursor and by its slot. Past the tear distance the slot lets go,
 and the layout is worked out as if the window was already where it would land. The
 place it came from stays reserved for as long as the cursor is over it, so nothing
 changes for somebody who changes their mind.
+
+**Tabs.** Windows that share a slot all belong there, but only the one that had
+focus last is shown. The others wait in the slot, unseen and at rest. When one of
+them is chosen it takes over the body of the last one, so that nothing moves
+([ADR-0003](adr/0003-tabs-are-a-part-of-the-window.md)). A window that comes from
+elsewhere falls onto the one that was shown, which stays in sight until then.
 
 **An impact.** A window that is let go falls: it accelerates along a parabola that
 ends exactly in its slot. There it loses part of its momentum, more of it at the
