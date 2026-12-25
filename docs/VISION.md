@@ -2,24 +2,45 @@
 
 ## Purpose
 
-<Why does this project exist?>
+aura is a tiling window manager in which moving a window feels powerful: windows
+have weight, momentum and give, and react to the hand that moves them.
 
 ## Problem
 
-<What problem or opportunity does it address?>
+Tiling window managers are efficient but lifeless. Windows jump from one place to
+the next, or slide there on a fixed curve that ignores how they were moved. The
+mouse is an afterthought, although dragging is the most direct way to say where
+something should go.
 
 ## Goals
 
-- <Describe an outcome, not an implementation task.>
+- Grabbing, carrying, dropping and throwing a window feels like handling a real
+  thing, without a noticeable delay or stutter.
+- A drag never leaves the layout in doubt: you always see where a window will
+  land, and changing your mind costs nothing.
+- Tiling is complete enough to work in all day, from the keyboard alone.
 
 ## Non-goals
 
-- <State what is intentionally outside the scope.>
+- A desktop environment. Bars, launchers, wallpapers and notifications are other
+  programs.
+- Decorative effects that nobody caused, such as blur or animated backgrounds.
 
 ## Principles
 
-- <State a decision-making principle and why it matters.>
+- **Motion has a cause.** What moves on screen is simulated from what the user
+  did. If something looks wrong, the forces are wrong; it is not patched with an
+  animation.
+- **Physics never gets in the way.** Windows belong to their slots from the
+  moment they are told to move there. Clicks and keys go by that, and no action
+  has to wait for a window to settle.
+- **Everything can be tuned.** Feel is a matter of taste, so every constant that
+  shapes it is in the configuration, with a unit.
 
 ## Success Criteria
 
-- <Describe an observable or measurable outcome.>
+- Dragging a window over a screen full of others holds the refresh rate of the
+  screen on ten-year-old integrated graphics.
+- Nothing is drawn and no CPU time is used while nothing moves.
+- No sequence of drags, throws and key presses leaves two windows in one slot or
+  one window in none.
