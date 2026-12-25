@@ -16,7 +16,7 @@ impl Desk {
         let mut shell = Shell::new(&Config::default());
         shell.add_screen("A".into(), SCREEN);
         for _ in 0..windows {
-            shell.open(None);
+            shell.open(0, None);
         }
         let mut desk = Self {
             shell,
@@ -32,6 +32,13 @@ impl Desk {
             self.now += FRAME;
             self.shell.tick(FRAME, self.now);
         }
+    }
+
+    /// Opens a window in front of the user, floating if it comes with a size.
+    fn open(&mut self, size: Option<Vec2>) -> WindowId {
+        let position = vec2(0.5, 0.5);
+        let floating = size.map(|size| Floating { size, position });
+        self.shell.open(self.shell.active_workspace(), floating)
     }
 
     fn grab(&mut self, id: u32, uv: Vec2) {
@@ -97,13 +104,13 @@ fn windows_tile_and_come_to_rest() {
 #[test]
 fn a_client_is_told_the_size_it_will_actually_get() {
     let mut desk = Desk::new(3);
-    let promised = desk.shell.slot_for_new().unwrap();
-    let id = desk.shell.open(None);
+    let promised = desk.shell.slot_for_new(0).unwrap();
+    let id = desk.open(None);
     assert_eq!((desk.slot(id.0), false), promised);
 
     desk.shell.join_side(Side::Left);
-    let promised = desk.shell.slot_for_new().unwrap();
-    let id = desk.shell.open(None);
+    let promised = desk.shell.slot_for_new(0).unwrap();
+    let id = desk.open(None);
     assert_eq!((desk.slot(id.0), true), promised);
     assert_eq!(desk.tabs(id.0).len(), 3);
 }
@@ -220,7 +227,7 @@ fn a_hard_throw_takes_the_whole_side() {
 #[test]
 fn a_floating_window_glides_when_thrown_and_can_be_caught() {
     let mut desk = Desk::new(1);
-    let id = desk.shell.open(Some(vec2(400.0, 300.0)));
+    let id = desk.open(Some(vec2(400.0, 300.0)));
     desk.wait(2.0);
     desk.grab(id.0, vec2(0.5, 0.1));
     let start = desk.slot(id.0);
@@ -244,7 +251,7 @@ fn a_floating_window_glides_when_thrown_and_can_be_caught() {
 fn a_thrown_window_goes_where_it_is_told_to_in_mid_flight() {
     let thrown = || {
         let mut desk = Desk::new(1);
-        desk.shell.open(Some(vec2(300.0, 200.0)));
+        desk.open(Some(vec2(300.0, 200.0)));
         desk.wait(2.0);
         desk.grab(2, vec2(0.5, 0.5));
         desk.move_to(desk.cursor + vec2(-250.0, 0.0), 0.1);
@@ -284,7 +291,7 @@ fn hidden_workspaces_never_fly_across_the_screen() {
     let mut desk = Desk::new(1);
     for workspace in [2, 4] {
         desk.shell.switch_to(workspace);
-        desk.shell.open(None);
+        desk.open(None);
         desk.wait(1.5);
     }
     // From 4 back to 0: workspace 2 changes sides without being shown.
@@ -316,7 +323,7 @@ fn workspaces_tell_whether_they_are_shown_and_used() {
     // Pulled over to the second screen, it belongs there from then on.
     desk.shell.pointer_moved(vec2(2000.0, 500.0));
     desk.shell.switch_to(2);
-    desk.shell.open(None);
+    desk.open(None);
     desk.shell.switch_to(1);
     assert_eq!(overview(&desk, 2), (1, false, false));
     desk.shell.pointer_moved(SCREEN.center());
@@ -423,7 +430,7 @@ fn windows_stay_on_their_screen_when_it_moves() {
 #[test]
 fn floating_windows_stay_in_view_when_their_screen_shrinks() {
     let mut desk = Desk::new(1);
-    let id = desk.shell.open(Some(vec2(600.0, 400.0)));
+    let id = desk.open(Some(vec2(600.0, 400.0)));
     let corner = Rect::new(1000.0, 500.0, 600.0, 400.0);
     desk.shell.windows.get_mut(&id).unwrap().floating = Some(corner);
 
@@ -444,10 +451,10 @@ fn a_screen_that_comes_back_gets_its_workspaces_back() {
     desk.shell.add_screen("B".into(), second);
     desk.shell.pointer_moved(second.center());
     desk.shell.switch_to(4);
-    desk.shell.open(None);
-    desk.shell.open(Some(vec2(300.0, 200.0)));
+    desk.open(None);
+    desk.open(Some(vec2(300.0, 200.0)));
     desk.shell.switch_to(6);
-    desk.shell.open(None);
+    desk.open(None);
     desk.wait(2.0);
     let slots = desk.slots();
 
@@ -515,7 +522,7 @@ fn both_ways_of_resizing_move_the_same_boundary() {
     desk.shell.resize_side(Side::Left);
     assert_eq!((desk.slot(1).w, desk.slot(2).w), (837.0, 733.0));
 
-    let id = desk.shell.open(Some(vec2(400.0, 300.0)));
+    let id = desk.open(Some(vec2(400.0, 300.0)));
     let before = desk.slot(id.0);
     desk.shell.begin_resize(id, before.at(vec2(0.1, 0.9)));
     desk.shell
@@ -588,7 +595,7 @@ fn another_tab_is_there_at_once_and_moves_like_the_last_one() {
     desk.assert_at_rest();
 
     // While the slot is being resized.
-    desk.shell.open(None);
+    desk.open(None);
     desk.shell.move_side(Side::Right);
     desk.shell.focus_side(Side::Left);
     desk.wait(0.05);
@@ -669,7 +676,7 @@ fn tabs_next_door_do_not_reach_into_a_reserved_spot() {
 #[test]
 fn a_slot_shows_the_tab_used_last_when_one_goes_away() {
     let mut desk = desk_with_tabs();
-    desk.shell.open(None);
+    desk.open(None);
     assert_eq!(desk.tabs(1), [1, 2, 3]);
     desk.shell.focus_tab(true);
     assert_eq!(desk.shown(), [1]);
@@ -705,7 +712,7 @@ fn fullscreen_goes_from_tab_to_tab() {
 
     // A window that is sent here is seen.
     desk.shell.switch_to(1);
-    let sent = desk.shell.open(None);
+    let sent = desk.open(None);
     desk.shell.send_to(0);
     desk.shell.switch_to(0);
     assert_eq!(desk.shown(), [sent.0]);
@@ -738,7 +745,13 @@ fn random_use_keeps_the_shell_consistent() {
         match (random(21), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
-                desk.shell.open((random(3) == 0).then_some(size));
+                let position = vec2(random(2) as f64, random(2) as f64);
+                let floating = (random(3) == 0).then_some(Floating { size, position });
+                let workspace = match random(2) {
+                    0 => desk.shell.active_workspace(),
+                    _ => random(4),
+                };
+                desk.shell.open(workspace, floating);
             }
             (2, Some(id)) if ids.len() > 4 => desk.shell.close(id),
             (3, Some(id)) => desk.shell.toggle_floating(id),
@@ -828,4 +841,56 @@ fn random_use_keeps_the_shell_consistent() {
     desk.shell.end_drag(desk.now);
     desk.wait(8.0);
     desk.assert_at_rest();
+}
+
+#[test]
+fn a_window_can_open_out_of_sight() {
+    let mut desk = Desk::new(2);
+    let before = desk.slots();
+    let there = desk.shell.open(3, None);
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    assert_eq!(desk.shell.active_workspace(), 0);
+    assert_eq!(desk.slots()[..2], before);
+    assert!(!desk.shell.window(there).unwrap().is_visible());
+    assert!(
+        !desk.shell.is_animating(),
+        "nobody sees it, so nothing moves"
+    );
+    assert!(!desk.shell.workspace(3).is_empty);
+
+    let position = vec2(1.0, 0.0);
+    let size = vec2(400.0, 300.0);
+    let floating = desk.shell.open(3, Some(Floating { size, position }));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    desk.shell.switch_to(3);
+    assert_eq!(desk.shell.focused(), Some(floating));
+    desk.wait(2.0);
+    assert_eq!(desk.seen(3).round(), SCREEN.inset(10.0));
+    let corner = Rect::new(1600.0 - 10.0 - 400.0, 10.0, 400.0, 300.0);
+    assert_eq!(desk.slot(4), corner);
+    assert_eq!(desk.seen(4).round(), corner);
+}
+
+#[test]
+fn a_window_that_opens_on_another_screen_leaves_the_focus_alone() {
+    let mut desk = Desk::new(1);
+    let right = SCREEN.translated(vec2(1600.0, 0.0));
+    desk.shell.add_screen("B".into(), right);
+    let there = desk.shell.workspaces.iter().position(|w| w.screen == 1);
+    let id = desk.shell.open(there.unwrap(), None);
+    assert!(desk.shell.window(id).unwrap().is_visible());
+    assert_eq!(desk.slot(2), right.inset(10.0));
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    desk.shell.show(id);
+    assert_eq!(desk.shell.focused(), Some(id));
+}
+
+#[test]
+fn a_floating_window_opens_on_the_screen_whatever_its_size() {
+    for (size, at) in [(vec2(300.0, 200.0), 0.0), (vec2(4000.0, 2000.0), 1.0)] {
+        let mut desk = Desk::new(0);
+        let position = vec2(at, at);
+        desk.shell.open(0, Some(Floating { size, position }));
+        assert!(SCREEN.contains(desk.slot(1).min()), "{size:?}");
+    }
 }

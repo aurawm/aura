@@ -1,0 +1,181 @@
+//! What the configuration says about the windows of certain programs.
+
+use std::num::NonZeroU16;
+
+use serde::{Deserialize, Deserializer, de};
+
+use crate::config::WORKSPACES;
+
+/// How some windows open. Whatever a rule does not mention is up to aura.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Rule {
+    app_id: Option<Pattern>,
+    title: Option<Pattern>,
+    /// Counted from zero.
+    #[serde(deserialize_with = "workspace")]
+    pub workspace: Option<usize>,
+    pub floating: Option<bool>,
+    pub fullscreen: Option<bool>,
+    /// Without the border, in px.
+    pub size: Option<[NonZeroU16; 2]>,
+    /// How much of the space that a floating window leaves is to the left of it
+    /// and above it, from 0 to 1.
+    pub position: Option<[f64; 2]>,
+}
+
+impl Rule {
+    fn is_for(&self, app_id: &str, title: &str) -> bool {
+        let fits = |pattern: &Option<Pattern>, text| {
+            (pattern.as_ref()).is_none_or(|pattern| pattern.matches(text))
+        };
+        fits(&self.app_id, app_id) && fits(&self.title, title)
+    }
+
+    /// What all rules together say about a window. If they disagree the last one
+    /// is right.
+    pub fn combined(rules: &[Self], app_id: &str, title: &str) -> Self {
+        let rules = rules.iter().filter(|rule| rule.is_for(app_id, title));
+        rules.fold(Self::default(), |all, rule| Self {
+            app_id: None,
+            title: None,
+            workspace: rule.workspace.or(all.workspace),
+            floating: rule.floating.or(all.floating),
+            fullscreen: rule.fullscreen.or(all.fullscreen),
+            size: rule.size.or(all.size),
+            position: rule.position.or(all.position),
+        })
+    }
+
+    fn mistake(&self) -> Option<&'static str> {
+        let is_share = |share: &f64| (0.0..=1.0).contains(share);
+        if self.app_id.is_none() && self.title.is_none() {
+            Some("needs an app-id or a title to say which windows it is for")
+        } else if self.floating != Some(true) && (self.size.is_some() || self.position.is_some()) {
+            Some("needs floating = true, because tiles have no size or position of their own")
+        } else if !self.position.iter().flatten().all(is_share) {
+            Some("has a position that is not from 0 to 1")
+        } else {
+            None
+        }
+    }
+}
+
+pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Rule>, D::Error> {
+    let rules = Vec::<Rule>::deserialize(deserializer)?;
+    for (index, rule) in rules.iter().enumerate() {
+        if let Some(mistake) = rule.mistake() {
+            let number = index + 1;
+            return Err(de::Error::custom(format!("rule {number} {mistake}")));
+        }
+    }
+    Ok(rules)
+}
+
+fn workspace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    match usize::deserialize(deserializer)? {
+        number @ 1..=WORKSPACES => Ok(Some(number - 1)),
+        number => Err(de::Error::custom(format!(
+            "there is no workspace {number}, only 1 to {WORKSPACES}"
+        ))),
+    }
+}
+
+/// Text in which `*` stands for anything. Case does not matter.
+#[derive(Debug, Clone, PartialEq)]
+struct Pattern(String);
+
+impl Pattern {
+    fn matches(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let mut parts = self.0.split('*');
+        let start = parts.next().unwrap_or_default();
+        let Some(mut rest) = text.strip_prefix(start) else {
+            return false;
+        };
+        let Some(end) = parts.next_back() else {
+            return rest.is_empty();
+        };
+        for part in parts {
+            let Some((_, after)) = rest.split_once(part) else {
+                return false;
+            };
+            rest = after;
+        }
+        rest.ends_with(end)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self(String::deserialize(deserializer)?.to_lowercase()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_star_stands_for_anything() {
+        let matches = |pattern: &str, text| Pattern(pattern.to_lowercase()).matches(text);
+        for (pattern, text) in [
+            ("kitty", "Kitty"),
+            ("*", ""),
+            ("*", "anything"),
+            ("org.gnome.*", "org.gnome.Nautilus"),
+            ("*picture*", "Picture-in-Picture"),
+            ("a*b*c", "abbc"),
+            ("a*b*c", "a-b-b-c"),
+            ("*é*", "CAFÉ"),
+        ] {
+            assert!(matches(pattern, text), "{pattern:?} is for {text:?}");
+        }
+        for (pattern, text) in [
+            ("kitty", "kitty-2"),
+            ("", "kitty"),
+            ("org.gnome.*", "gnome"),
+            // Both ends need a letter of their own.
+            ("ab*ba", "aba"),
+            ("a*b*b", "ab"),
+            ("a*b*c", "acb"),
+        ] {
+            assert!(!matches(pattern, text), "{pattern:?} is not for {text:?}");
+        }
+    }
+
+    #[test]
+    fn rules_add_up_and_the_last_one_wins() {
+        #[derive(Deserialize)]
+        struct File {
+            #[serde(deserialize_with = "deserialize")]
+            rule: Vec<Rule>,
+        }
+        let file: File = toml::from_str(
+            r##"
+            [[rule]]
+            app-id = "firefox"
+            workspace = 2
+            [[rule]]
+            app-id = "firefox"
+            title = "picture-in-picture"
+            floating = true
+            size = [480, 270]
+            position = [1, 0.5]
+            [[rule]]
+            title = "*private*"
+            workspace = 9
+            "##,
+        )
+        .unwrap();
+        let combined = |app_id, title| Rule::combined(&file.rule, app_id, title);
+        assert_eq!(combined("kitty", "firefox"), Rule::default());
+        assert_eq!(combined("firefox", "News").workspace, Some(1));
+        assert_eq!(combined("firefox", "News").floating, None);
+        assert_eq!(combined("firefox", "A private page").workspace, Some(8));
+        let small = combined("firefox", "Picture-in-Picture");
+        assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));
+        assert_eq!(small.size.unwrap().map(NonZeroU16::get), [480, 270]);
+        assert_eq!(small.position, Some([1.0, 0.5]));
+    }
+}

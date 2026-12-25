@@ -25,6 +25,7 @@ simulation animates anything.
 | `shell` | Which windows exist, on which workspace and screen, their slots, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
+| `rules` | What the configuration says about the windows of certain programs, and which windows that means |
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
@@ -68,6 +69,12 @@ backend it also draws the screens that are due.
 **A frame.** `Aura::advance` runs the simulation up to the moment the picture will
 be visible and tells clients about new sizes. `Aura::scene` then lists what there
 is to see from front to back, and Smithay redraws the parts that changed.
+
+**A new window.** When a client asks how large its window should be, `handlers`
+works out where it will go, and once it has drawn something, does so again, because
+some clients only say who they are in between. The window opens as the focused one
+of its workspace, but the user stays where they are. Only a token brings them there.
+aura gives one to every command that a key starts, and the program hands it back.
 
 **A drag.** `grabs` passes cursor positions to `shell::drag`. At first the body
 is held by the cursor and by its slot. Past the tear distance the slot lets go,

@@ -199,7 +199,7 @@ impl Aura {
         self.focused_layer = None;
     }
 
-    fn spawn_one_of(&self, configured: &str, candidates: &[&str]) {
+    fn spawn_one_of(&mut self, configured: &str, candidates: &[&str]) {
         let installed = candidates
             .iter()
             .find(|command| command.split(' ').next().is_some_and(is_installed));
@@ -210,9 +210,19 @@ impl Aura {
         }
     }
 
-    pub fn spawn(&self, command: &str) {
+    /// Runs a command that somebody has just asked for, so its window may take
+    /// them to where it opens.
+    fn spawn(&mut self, command: &str) {
+        let token = self.protocols.invitation();
+        let names = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+        self.run(command, &names.map(|name| (name, token.as_str())));
+    }
+
+    pub fn run(&self, command: &str, env: &[(&str, &str)]) {
         info!("running {command:?}");
-        match self.program("/bin/sh").args(["-c", command]).spawn() {
+        let mut program = self.program("/bin/sh");
+        program.args(["-c", command]).envs(env.iter().copied());
+        match program.spawn() {
             // Somebody has to wait for it to end, or it stays as a zombie.
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(err) => warn!("cannot run {command:?}: {err}"),

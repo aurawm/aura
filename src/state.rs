@@ -29,7 +29,7 @@ use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, 
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
-use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{info, warn};
 
@@ -38,11 +38,11 @@ use crate::bars::Bar;
 use crate::capture::Captures;
 use crate::config::{self, Config};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::handlers::{ClientState, Protocols, is_mapped};
+use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
 use crate::lock::Lock;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
-use crate::shell::{Shell, WindowId};
+use crate::shell::{Floating, Shell, WindowId};
 use crate::x11::X11;
 
 /// The client side of a window in the shell.
@@ -57,18 +57,36 @@ impl App {
     /// What the client calls the window, or itself.
     pub fn title(&self) -> String {
         let toplevel = self.window.as_ref().and_then(|window| window.toplevel());
-        let Some(toplevel) = toplevel else {
-            return String::new();
-        };
-        with_states(toplevel.wl_surface(), |states| {
-            let data = states.data_map.get::<XdgToplevelSurfaceData>();
-            let data = data.and_then(|data| data.lock().ok());
-            data.and_then(|data| {
-                let title = data.title.clone().filter(|title| !title.is_empty());
-                title.or_else(|| data.app_id.clone())
-            })
+        let [app_id, title] = toplevel.map(names).unwrap_or_default();
+        if title.is_empty() { app_id } else { title }
+    }
+}
+
+/// What a client calls itself, and its window.
+pub fn names(toplevel: &ToplevelSurface) -> [String; 2] {
+    with_states(toplevel.wl_surface(), |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>();
+        let data = data.and_then(|data| data.lock().ok());
+        data.map(|data| [&data.app_id, &data.title].map(|name| name.clone().unwrap_or_default()))
             .unwrap_or_default()
-        })
+    })
+}
+
+/// A window that has nothing to show yet.
+#[derive(Debug)]
+pub struct Newcomer {
+    pub window: Window,
+    /// Whether the user is waiting for it, so that it may take them along to
+    /// wherever it opens.
+    pub is_awaited: bool,
+}
+
+impl From<Window> for Newcomer {
+    fn from(window: Window) -> Self {
+        Self {
+            window,
+            is_awaited: false,
+        }
     }
 }
 
@@ -86,8 +104,7 @@ pub struct Aura {
 
     pub shell: Shell,
     pub apps: BTreeMap<WindowId, App>,
-    /// Windows that have nothing to show yet.
-    pub unmapped: Vec<Window>,
+    pub unmapped: Vec<Newcomer>,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
     /// Hides everything above and keeps input away from it.
@@ -337,11 +354,29 @@ impl Aura {
     }
 
     /// Shows a window that has just drawn its first picture.
-    pub fn open(&mut self, window: Window, floats: bool, fullscreen: bool) {
-        let size = floats.then(|| self.with_border(window.geometry().size));
-        let id = self.shell.open(size);
-        if fullscreen {
+    pub fn open(&mut self, newcomer: Newcomer, plan: &Plan) {
+        let Newcomer { window, is_awaited } = newcomer;
+        let toplevel = window.toplevel();
+        info!(
+            "opening a window of {:?}",
+            toplevel.map(names).unwrap_or_default()[0]
+        );
+        // It may want another size than the one it was asked for. If it was not
+        // asked yet, that happens once it is open.
+        let told = toplevel.and_then(|toplevel| toplevel.current_state().size);
+        let size = plan.size.filter(|size| told != Some(*size));
+        let size = self.with_border(size.unwrap_or_else(|| window.geometry().size));
+        let position = plan.position;
+        let floating = plan.floats.then_some(Floating { size, position });
+        let id = self.shell.open(plan.workspace, floating);
+        if plan.fullscreen {
             self.shell.set_fullscreen(id, true);
+        }
+        if is_awaited {
+            self.shell.show(id);
+        }
+        if let Some(output) = self.output_of(id) {
+            announce_output(&window, output, &self.outputs);
         }
         self.apps.insert(
             id,
@@ -350,7 +385,9 @@ impl Aura {
                 picture: Picture::default(),
             },
         );
-        self.focused_layer = None;
+        if self.shell.focused() == Some(id) {
+            self.focused_layer = None;
+        }
         self.needs_redraw = true;
     }
 

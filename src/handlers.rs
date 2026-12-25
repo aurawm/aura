@@ -23,7 +23,7 @@ use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
-use smithay::utils::{Logical, Point, Rectangle, Serial};
+use smithay::utils::{Logical, Point, Rectangle, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
@@ -75,10 +75,11 @@ use tracing::warn;
 
 use crate::backend::Backend;
 use crate::bars;
-use crate::geom::Rect;
+use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::Purpose;
+use crate::rules::Rule;
 use crate::shell::WindowId;
-use crate::state::Aura;
+use crate::state::{Aura, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
@@ -218,8 +219,7 @@ impl CompositorHandler for Aura {
         }
         self.popups.commit(surface);
 
-        let is_root = |window: &Window| window.wl_surface().is_some_and(|s| *s == root);
-        if let Some(index) = self.unmapped.iter().position(is_root) {
+        if let Some(index) = self.unmapped_index(&root) {
             self.commit_unmapped(index);
         } else if let Some(id) = self.window_of(&root) {
             self.commit_window(id, &root);
@@ -235,35 +235,89 @@ impl CompositorHandler for Aura {
     }
 }
 
+/// How a new window opens.
+pub struct Plan {
+    pub workspace: usize,
+    pub floats: bool,
+    pub fullscreen: bool,
+    /// The size its contents have to have while it floats, if it is not free to
+    /// choose.
+    pub size: Option<Size<i32, Logical>>,
+    /// See [`crate::shell::Floating`].
+    pub position: Vec2,
+}
+
 impl Aura {
+    fn unmapped_index(&self, root: &WlSurface) -> Option<usize> {
+        let is_root = |window: &Window| window.wl_surface().is_some_and(|s| *s == *root);
+        (self.unmapped.iter()).position(|newcomer| is_root(&newcomer.window))
+    }
+
+    fn plan_for(&self, toplevel: &ToplevelSurface) -> Plan {
+        let parent = toplevel.parent();
+        let rule = match &parent {
+            // It belongs to another window, wherever that is by now.
+            Some(_) => Rule::default(),
+            None => {
+                let [app_id, title] = names(toplevel);
+                Rule::combined(&self.config.rule, &app_id, &title)
+            }
+        };
+        let parent = parent.and_then(|parent| self.shell.window(self.window_of(&parent)?));
+        let workspace = (parent.map(|parent| parent.workspace()))
+            .or(rule.workspace)
+            .unwrap_or_else(|| self.shell.active_workspace());
+        let wants_fullscreen =
+            || toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
+        let room = self.room_on(workspace).map(|room| room.size());
+        Plan {
+            workspace,
+            floats: rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
+            fullscreen: rule.fullscreen.unwrap_or_else(wants_fullscreen),
+            size: rule.size.map(|size| {
+                let [w, h] = size.map(|length| f64::from(length.get()));
+                let room = room.unwrap_or(vec2(w, h));
+                vec2(w.min(room.x), h.min(room.y)).into()
+            }),
+            position: rule.position.map_or(vec2(0.5, 0.5), |[x, y]| vec2(x, y)),
+        }
+    }
+
+    /// The part of a screen that windows of a workspace can use for themselves.
+    fn room_on(&self, workspace: usize) -> Option<Rect> {
+        let screen = self.shell.workspace(workspace).screen;
+        let usable = self.shell.screens().get(screen)?.usable;
+        Some(usable.inset(self.config.theme.border_width.into()))
+    }
+
     /// A window that is not on screen yet asks how large it should be, and
     /// shows up once it has drawn that.
     fn commit_unmapped(&mut self, index: usize) {
-        let window = &self.unmapped[index];
-        let Some(toplevel) = window.toplevel() else {
+        let Some(toplevel) = self.unmapped[index].window.toplevel() else {
             return;
         };
-        let floats = wants_to_float(toplevel);
-        let fullscreen =
-            toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
+        let plan = self.plan_for(toplevel);
+        let floats = plan.floats;
         if !toplevel.is_initial_configure_sent() {
-            let screen = (self.active_output()).map(|output| output.name());
-            let screen = self
-                .shell
-                .screens()
-                .iter()
-                .find(|s| Some(&s.name) == screen.as_ref());
-            let border = self.config.theme.border_width.into();
-            let slot = match (fullscreen, floats) {
-                (true, _) => screen.map(|screen| screen.area),
-                (false, true) => None,
-                (false, false) => {
-                    (self.shell.slot_for_new()).map(|(slot, has_tabs)| self.inside(slot, has_tabs))
-                }
+            let screen = self.shell.workspace(plan.workspace).screen;
+            let screen = self.shell.screens().get(screen);
+            let size = match (plan.fullscreen, floats) {
+                (true, _) => screen.map(|screen| screen.area.size().into()),
+                (false, true) => plan.size,
+                (false, false) => (self.shell.slot_for_new(plan.workspace))
+                    .map(|(slot, has_tabs)| self.inside(slot, has_tabs).size().into()),
             };
+            if let Some(output) = screen.and_then(|screen| self.output_named(&screen.name)) {
+                let surface = toplevel.wl_surface();
+                with_states(surface, |states| announce_scale(surface, states, output));
+            }
             toplevel.with_pending_state(|state| {
-                state.size = slot.map(|slot| slot.size().into());
-                state.bounds = screen.map(|screen| screen.usable.inset(border).size().into());
+                state.size = size;
+                state.bounds = self.room_on(plan.workspace).map(|room| room.size().into());
+                match plan.fullscreen {
+                    true => state.states.set(State::Fullscreen),
+                    false => state.states.unset(State::Fullscreen),
+                };
                 if !floats {
                     state.states.set(State::TiledLeft);
                     state.states.set(State::TiledRight);
@@ -273,9 +327,9 @@ impl Aura {
             });
             toplevel.send_configure();
         } else if is_mapped(toplevel.wl_surface()) {
-            let window = self.unmapped.swap_remove(index);
-            window.on_commit();
-            self.open(window, floats, fullscreen);
+            let newcomer = self.unmapped.swap_remove(index);
+            newcomer.window.on_commit();
+            self.open(newcomer, &plan);
         }
     }
 
@@ -284,7 +338,7 @@ impl Aura {
             // Taking away the buffer is how clients hide a window. It may come
             // back later, starting from the beginning.
             let window = self.close(id);
-            self.unmapped.extend(window);
+            self.unmapped.extend(window.map(Newcomer::from));
             return;
         }
         let Some(app) = self.apps.get_mut(&id) else {
@@ -430,7 +484,7 @@ fn wants_to_float(toplevel: &ToplevelSurface) -> bool {
 }
 
 /// Tells a window which output it is on, and so at which scale to draw.
-fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
+pub fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
     window.with_surfaces(|surface, states| {
         for other in outputs.iter().filter(|other| *other != output) {
             other.leave(surface);
@@ -500,12 +554,13 @@ impl XdgShellHandler for Aura {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        self.unmapped.push(Window::new_wayland_window(surface));
+        let window = Window::new_wayland_window(surface);
+        self.unmapped.push(window.into());
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.unmapped
-            .retain(|window| window.toplevel() != Some(&surface));
+            .retain(|newcomer| newcomer.window.toplevel() != Some(&surface));
         if let Some(id) = self.window_of(surface.wl_surface()) {
             self.close(id);
         }
@@ -656,12 +711,29 @@ impl XdgActivationHandler for Aura {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
-        if data.timestamp.elapsed().as_secs() < ACTIVATION_LIFETIME
-            && let Some(id) = self.window_of(&surface)
-        {
+        if !is_recent(&data) {
+            return;
+        }
+        if let Some(id) = self.window_of(&surface) {
             self.shell.show(id);
             self.needs_redraw = true;
+        } else if let Some(index) = self.unmapped_index(&surface) {
+            self.unmapped[index].is_awaited = true;
         }
+    }
+}
+
+fn is_recent(token: &XdgActivationTokenData) -> bool {
+    token.timestamp.elapsed().as_secs() < ACTIVATION_LIFETIME
+}
+
+impl Protocols {
+    /// What a program needs to show its window to the user, who has just started
+    /// it.
+    pub fn invitation(&mut self) -> String {
+        self.activation.retain_tokens(|_, data| is_recent(data));
+        let (token, _) = self.activation.create_external_token(None);
+        token.to_string()
     }
 }
 

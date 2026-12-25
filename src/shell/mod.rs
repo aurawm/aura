@@ -39,6 +39,16 @@ const KEY_STEP: f64 = 48.0;
 /// Part of a floating window that has to stay on screen, in px.
 const REACHABLE: f64 = 48.0;
 
+/// How a window that is not a tile opens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Floating {
+    /// Border included.
+    pub size: Vec2,
+    /// How much of the space it leaves is to the left of it and above it, from 0
+    /// to 1.
+    pub position: Vec2,
+}
+
 #[derive(Debug)]
 pub struct Window {
     workspace: usize,
@@ -62,6 +72,10 @@ impl Window {
     /// and not by the current position of the body.
     pub fn slot(&self) -> Rect {
         self.slot
+    }
+
+    pub fn workspace(&self) -> usize {
+        self.workspace
     }
 
     pub fn is_floating(&self) -> bool {
@@ -437,7 +451,8 @@ impl Shell {
         }
     }
 
-    fn active_workspace(&self) -> usize {
+    /// The workspace the user is looking at, on the screen they are using.
+    pub fn active_workspace(&self) -> usize {
         self.screens
             .get(self.active_screen)
             .map_or(0, |screen| screen.workspace)
@@ -462,10 +477,10 @@ impl Shell {
 
     // --- opening and closing -----------------------------------------------
 
-    /// The slot a new tiled window will get, and whether it will be a tab there,
-    /// so that the client can draw at the right size before it is shown.
-    pub fn slot_for_new(&self) -> Option<(Rect, bool)> {
-        let workspace = &self.workspaces[self.active_workspace()];
+    /// The slot a new tile will get on a workspace, and whether it will be a tab
+    /// there, so that the client can draw at the right size before it is shown.
+    pub fn slot_for_new(&self, workspace: usize) -> Option<(Rect, bool)> {
+        let workspace = &self.workspaces[workspace];
         self.screens.get(workspace.screen)?;
         let area = self.tiling_area(workspace.screen);
         let mut tree = workspace.tree.clone();
@@ -477,33 +492,35 @@ impl Shell {
             .map(|(ids, slot)| (slot, ids.len() > 1))
     }
 
-    /// Adds a window to the active workspace and focuses it. It is tiled
-    /// unless it comes with a size of its own, border included.
-    pub fn open(&mut self, floating_size: Option<Vec2>) -> WindowId {
+    /// Adds a window to a workspace, as the focused one there. The user stays
+    /// where they are.
+    pub fn open(&mut self, index: usize, floating: Option<Floating>) -> WindowId {
         self.last_id += 1;
         let id = WindowId(self.last_id);
-        let index = self.active_workspace();
         let screen = self.workspaces[index].screen;
-        let area = self.screens.get(screen).map_or(self.dark, |s| s.usable);
-        let floating = floating_size.map(|size| {
-            Rect::from_center_size(area.center(), size)
+        let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
+        let area = usable.inset(self.margin);
+        let floating = floating.map(|Floating { size, position }| {
+            let free = area.size() - size;
+            let corner = area.min() + vec2(free.x * position.x, free.y * position.y);
+            Rect::from_min_size(corner, size)
                 .round()
-                .moved_inside(area)
+                .moved_inside(usable)
         });
         let workspace = &mut self.workspaces[index];
         if floating.is_none() {
-            let area = area.inset(self.margin);
             let beside = workspace.focus.last().copied();
             let place = workspace.tree.place_for_new(beside, area, self.gap);
             workspace.tree.insert(id, &place);
         }
         workspace.fullscreen = None;
+        workspace.promote(id);
         self.windows.insert(
             id,
             Window {
                 workspace: index,
                 floating,
-                slot: floating.unwrap_or(area),
+                slot: floating.unwrap_or(usable),
                 tabs: Vec::new(),
                 covered: false,
                 arriving: false,
@@ -512,7 +529,6 @@ impl Shell {
             },
         );
         self.stack.push(id);
-        self.focus(id);
         self.arrange();
         id
     }
@@ -917,7 +933,12 @@ impl Shell {
             }
         }
         let Some(body) = self.world.body_mut(id) else {
-            self.world.insert(id, Body::new(slot, POP_SCALE));
+            let mut body = Body::new(slot, POP_SCALE);
+            if !visible {
+                body.tangible = false;
+                body.teleport(slot);
+            }
+            self.world.insert(id, body);
             return;
         };
         body.tangible = visible && id != LANDING_SPOT;

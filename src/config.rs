@@ -14,6 +14,7 @@ use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 
 use crate::layout::Side;
 use crate::physics;
+use crate::rules::{self, Rule};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../resources/config.toml");
 
@@ -34,6 +35,8 @@ pub struct Config {
     pub input: Input,
     /// Screens by name.
     pub output: BTreeMap<String, Output>,
+    #[serde(deserialize_with = "rules::deserialize")]
+    pub rule: Vec<Rule>,
     pub physics: physics::Params,
     pub binds: Binds,
 }
@@ -52,6 +55,7 @@ impl Default for Config {
             cursor: Cursor::default(),
             input: Input::default(),
             output: BTreeMap::new(),
+            rule: Vec::new(),
             physics: physics::Params::default(),
             binds: Binds::default(),
         }
@@ -592,6 +596,17 @@ mod tests {
     }
 
     #[test]
+    fn the_examples_in_the_documentation_work() {
+        let example = |start: &str| {
+            let lines = DEFAULT_CONFIG.lines().skip_while(|line| *line != start);
+            let lines = lines.map_while(|line| line.strip_prefix("# "));
+            toml::from_str::<Config>(&lines.collect::<Vec<_>>().join("\n")).unwrap()
+        };
+        assert_eq!(example("# [[rule]]").rule.len(), 1);
+        assert_eq!(example("# [output.eDP-1]").output.len(), 1);
+    }
+
+    #[test]
     fn a_partial_file_only_changes_what_it_mentions() {
         let config: Config = toml::from_str(
             r##"
@@ -671,6 +686,17 @@ mod tests {
             ("[theme]\nbackground = \"blue\"", "not a colour"),
             ("[output.DP-1]\nmode = \"big\"", "not a mode"),
             ("[input.touchpad]\ncarry-fingers = 2", "3 or 4 fingers"),
+            ("[[rule]]\nworkspace = 2", "needs an app-id or a title"),
+            ("[[rule]]\napp-id = \"a\"\nworkspace = 0", "no workspace 0"),
+            ("[[rule]]\napp-id = \"a\"\nworkspce = 2", "workspce"),
+            (
+                "[[rule]]\napp-id = \"a\"\nsize = [800, 600]",
+                "rule 1 needs floating",
+            ),
+            (
+                "[[rule]]\napp-id = \"a\"\nfloating = true\nposition = [2, 0]",
+                "from 0 to 1",
+            ),
             ("[binds]\n\"mod+nokey\" = \"close\"", "nokey"),
             ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
             ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 9"),

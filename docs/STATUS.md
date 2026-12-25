@@ -29,6 +29,14 @@ it, not people, and there is no release.
   size also while hidden, and clicks and keys only reached the one that was shown.
   Menus of Firefox opened in the right place, and tabs went fullscreen, closed
   while one was pulled out, and came back with a monitor that was unplugged.
+- **Rules for windows.** A test program wrote down what it was told, for each thing
+  a rule can say: its first size was the right one already, and a window that opened
+  elsewhere changed neither the focus nor a pixel. Among real programs, kitty,
+  Firefox and a GTK program were taken to their workspace, and took the user along
+  when they had been started with a key, or kitty from wofi, but not from
+  `autostart`. A dialog opened with its window, and the small video window of
+  Firefox in a corner. On two monitors in the virtual machine windows opened on the
+  other one, at its scale. Rules work for X11 programs, too, by their class.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
@@ -80,6 +88,9 @@ it, not people, and there is no release.
 ## Partial or Missing
 
 - X11 programs need xwayland-satellite, which has to be installed separately.
+- X11 programs do not take you along to the workspace a rule sends them to, because
+  xwayland-satellite does not pass on who started them.
+- Rules cannot name a monitor, only a workspace.
 - Only whole monitors can be shared, not single windows, and nothing on the screen
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because

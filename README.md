@@ -99,6 +99,8 @@ The file explains every option. `[physics]` is about how windows feel, and
   in a window. `carry-fingers` in the configuration changes the number of fingers.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
+- Programs can have a workspace of their own, or float in a corner. See `[[rule]]`
+  in the configuration, and the log for how a program calls itself.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

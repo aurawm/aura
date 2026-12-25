@@ -30,6 +30,8 @@ headings that have no entries for a release.
 - Several windows can share a slot, with a tab for each. Drop a tile on the middle
   of another one or use a key binding to put them together, and pull at a tab to
   take a window out.
+- Rules in the configuration for the windows of certain programs: the workspace
+  they open on, and whether they float, where, and how large.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and

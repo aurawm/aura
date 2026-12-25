@@ -90,6 +90,24 @@ carry-fingers = 3
 # scale = 1.5              # how much larger than 1:1 everything is
 # position = [0, 0]        # top left corner next to the others, in scaled px
 
+# Rules for where the windows of certain programs open, as many as you like. If
+# several are for the same window they add up, and the last one wins. The title that
+# counts is the one a window opens with. Dialogs open with the window they belong
+# to, and no rule changes that.
+#
+# [[rule]]
+# app-id = "firefox"       # what the program calls itself, see the log
+# title = "*video*"        # * stands for anything, and case does not matter
+# workspace = 2            # 1 to 9
+# fullscreen = false
+# floating = true          # false makes a tile of it. The rest is for true only:
+# size = [480, 270]        # in px
+# position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
+#
+# A rule does not take you to another workspace. A program that you have started
+# with a key or a launcher does, if it opens there within ten seconds and is not
+# an X11 program.
+
 # ---------------------------------------------------------------- physics ---
 
 # How a window resists being bent out of shape.

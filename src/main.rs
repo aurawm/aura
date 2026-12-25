@@ -26,6 +26,7 @@ mod layout;
 mod lock;
 mod physics;
 mod render;
+mod rules;
 mod shell;
 mod state;
 mod x11;
@@ -109,7 +110,7 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
 
     x11::start(&mut state);
     for command in state.config.autostart.clone() {
-        state.spawn(&command);
+        state.run(&command, &[]);
     }
     // The first frame, which nothing else would ask for.
     state.settle();
