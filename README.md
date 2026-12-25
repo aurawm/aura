@@ -55,6 +55,7 @@ A login screen lists aura once it can find both the program and its session file
 cargo build --release
 sudo install -Dm755 target/release/aura /usr/local/bin/aura
 sudo install -Dm644 resources/aura.desktop /usr/share/wayland-sessions/aura.desktop
+sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/aura-portals.conf
 ```
 
 ### Keys
@@ -92,13 +93,21 @@ The file explains every option. `[physics]` is about how windows feel, and
 - Locking the screen takes a program that does it, such as swaylock:
   `sudo pacman -S swaylock`. If it crashes, the screen turns dark red and stays
   locked, and `mod+shift+escape` starts it again.
-- hyprlock crashes in aura unless its configuration says
-  `animations { enabled = false }`, because its animations need screenshots. With
-  that, set `locker = "hyprlock"` to use it.
+- If several such programs are installed, `locker` in the configuration says which
+  one to use, for example `locker = "hyprlock"`.
 - A lock is only as good as what is behind it. On a text console, start aura with
   `exec aura`, so that no shell is waiting there if aura ever crashes.
-- Services started by D-Bus, such as the file dialogs of sandboxed programs, only
-  find aura after you run
+- Screenshots are taken with programs like grim. This line under `[binds]` lets you
+  select a part of the screen with the mouse and copies it. It needs
+  `sudo pacman -S grim slurp wl-clipboard`:
+  `"print" = 'spawn grim -g "$(slurp)" - | wl-copy'`
+- Sharing the screen in a video call takes
+  `sudo pacman -S xdg-desktop-portal-wlr xdg-desktop-portal-gtk`, the file
+  `resources/aura-portals.conf` installed as above or copied to
+  `~/.config/xdg-desktop-portal/`, and the command in the next point. When the
+  cursor turns into a cross, click on the monitor to share.
+- Services started by D-Bus, such as the ones for sharing the screen and for the
+  file dialogs of sandboxed programs, only find aura after you run
   `dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP`
   inside it. Do not do that while aura is a window on another desktop, whose
   services would then turn to aura.

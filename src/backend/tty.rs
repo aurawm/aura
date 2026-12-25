@@ -39,7 +39,7 @@ use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
 use crate::config;
-use crate::render::SceneElement;
+use crate::render::{Scene, SceneElement};
 use crate::state::Aura;
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
@@ -142,12 +142,12 @@ impl Monitor {
     fn show(
         &mut self,
         renderer: &mut GlesRenderer,
-        scene: &[SceneElement],
+        scene: &Scene,
         background: [f32; 4],
         kind: FrameKind,
     ) -> Result<bool, SwapBuffersError> {
         let frame = (self.surface)
-            .render_frame(renderer, scene, background, PLANES)
+            .render_frame(renderer, scene.elements(), background, PLANES)
             .map_err(|err| match err {
                 RenderFrameError::PrepareFrame(err) => err.into(),
                 RenderFrameError::RenderFrame(DamageError::Rendering(err)) => err.into(),
@@ -693,6 +693,7 @@ fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
     if let Some(rest) = rest {
         finish_after(state, output, rest);
     }
+    state.take_pictures(output, &scene);
     state.send_frames(output);
 }
 

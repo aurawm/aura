@@ -114,16 +114,17 @@ impl Winit {
         };
         self.output.change_current_state(
             Some(mode),
-            // The buffers of a window have their first row at the bottom.
-            Some(Transform::Flipped180),
+            None,
             Some(Scale::Fractional(scale)),
             Some((0, 0).into()),
         );
         self.output.set_preferred(mode);
+        // The buffers of a window have their first row at the bottom.
+        self.tracker = OutputDamageTracker::new(size, scale, Transform::Flipped180);
     }
 
-    /// Lets the host draw the cursor if it can.
-    fn show_cursor(&mut self, cursor: CursorImageStatus) {
+    /// Lets the host draw the cursor if it can. Returns whether it does.
+    fn show_cursor(&mut self, cursor: CursorImageStatus) -> bool {
         let icon = match cursor {
             CursorImageStatus::Named(icon) => Some(icon),
             CursorImageStatus::Hidden | CursorImageStatus::Surface(_) => None,
@@ -136,6 +137,7 @@ impl Winit {
                 window.set_cursor(icon);
             }
         }
+        icon.is_some()
     }
 
     /// Draws everything every time instead of only what changed. It costs a
@@ -156,16 +158,21 @@ fn draw(state: &mut Aura) {
     let Backend::Winit(winit) = &mut state.backend else {
         return;
     };
-    winit.show_cursor(state.cursor.current());
+    let hosted = winit.show_cursor(state.cursor.current());
     let output = winit.output.clone();
     let scene = state.scene(&output);
     let background = state.config.theme.background.0;
     let Backend::Winit(winit) = &mut state.backend else {
         return;
     };
-    match winit.show(&scene, background) {
+    let shown = match hosted {
+        true => scene.without_cursor(),
+        false => scene.elements(),
+    };
+    match winit.show(shown, background) {
         Ok(()) => winit.shows_session = state.lock.is_none(),
         Err(err) => warn!("cannot draw: {err:#}"),
     }
+    state.take_pictures(&output, &scene);
     state.send_frames(&output);
 }

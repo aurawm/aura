@@ -14,6 +14,7 @@ use config::Config;
 use state::Aura;
 
 mod backend;
+mod capture;
 mod config;
 mod convert;
 mod geom;

@@ -1,5 +1,7 @@
 //! What aura runs on: a window of another desktop, or the hardware itself.
 
+use smithay::backend::allocator::{Fourcc, Modifier};
+use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::EGLDevice;
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -20,6 +22,18 @@ use winit::Winit;
 pub enum Backend {
     Winit(Winit),
     Tty(Tty),
+}
+
+/// What Xrgb8888 buffers on the GPU have to be like for aura to draw into them.
+#[derive(Debug)]
+pub struct Canvases {
+    pub device: u64,
+    pub modifiers: Vec<Modifier>,
+}
+
+fn render_node(renderer: &GlesRenderer) -> Option<DrmNode> {
+    let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
+    device.try_get_render_node().ok().flatten()
 }
 
 impl Backend {
@@ -80,13 +94,24 @@ impl Backend {
         }
     }
 
+    /// Buffers on the GPU that clients can have something drawn into.
+    pub fn canvases(&mut self) -> Option<Canvases> {
+        let renderer = self.renderer();
+        let device = render_node(renderer)?.dev_id();
+        // Clients can only hand over what could be shown as well.
+        let known = renderer.dmabuf_formats();
+        let modifiers: Vec<_> = (renderer.egl_context().dmabuf_render_formats().iter())
+            .filter(|format| format.code == Fourcc::Xrgb8888 && known.contains(format))
+            .map(|format| format.modifier)
+            .collect();
+        (!modifiers.is_empty()).then_some(Canvases { device, modifiers })
+    }
+
     /// Lets clients hand over buffers without copying them.
     pub fn announce_dmabuf(&mut self, state: &mut DmabufState, display: &DisplayHandle) {
         let renderer = self.renderer();
         let formats = renderer.dmabuf_formats();
-        let node = EGLDevice::device_for_display(renderer.egl_context().display())
-            .ok()
-            .and_then(|device| device.try_get_render_node().ok().flatten());
+        let node = render_node(renderer);
         let feedback = node.and_then(|node| {
             DmabufFeedbackBuilder::new(node.dev_id(), formats.clone())
                 .build()

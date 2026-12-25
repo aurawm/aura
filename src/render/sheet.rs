@@ -270,6 +270,10 @@ impl RenderElement<GlesRenderer> for Sheet {
                 viewport: [viewport[2], viewport[3]],
             };
 
+            // The mesh knows where it belongs on the output. A picture of only a
+            // part of that starts somewhere else.
+            let shift = dst.loc - self.mesh.bounds.loc;
+            let projection = shifted(projection, shift.x as f32, shift.y as f32);
             let program = &self.program;
             program.bind(gl, &projection, &self.style, self.texture.as_ref());
 
@@ -315,6 +319,14 @@ impl RenderElement<GlesRenderer> for Sheet {
             gl.UseProgram(0);
         })
     }
+}
+
+/// Moves everything by (`x`, `y`) before it is projected.
+fn shifted(mut projection: [f32; 9], x: f32, y: f32) -> [f32; 9] {
+    for i in 0..3 {
+        projection[6 + i] += projection[i] * x + projection[3 + i] * y;
+    }
+    projection
 }
 
 /// Turns a rectangle on the output into one on the framebuffer, which may be

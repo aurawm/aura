@@ -70,14 +70,12 @@ impl Cursor {
         }
     }
 
-    /// Elements that draw the pointer at `position`. Without `named`, cursors
-    /// from the theme are left to somebody else to draw.
+    /// Elements that draw the pointer at `position`.
     pub fn elements(
         &mut self,
         renderer: &mut GlesRenderer,
         position: Point<f64, Physical>,
         scale: f64,
-        named: bool,
     ) -> Vec<SceneElement> {
         match self.current() {
             CursorImageStatus::Surface(surface) => {
@@ -99,7 +97,7 @@ impl Cursor {
                     Kind::Cursor,
                 )
             }
-            CursorImageStatus::Named(icon) if named => {
+            CursorImageStatus::Named(icon) => {
                 let size = (f64::from(self.size) * scale).round() as u32;
                 let theme = &self.theme;
                 let sprite = self
@@ -124,7 +122,7 @@ impl Cursor {
                     }
                 }
             }
-            CursorImageStatus::Named(_) | CursorImageStatus::Hidden => Vec::new(),
+            CursorImageStatus::Hidden => Vec::new(),
         }
     }
 }

@@ -32,9 +32,8 @@ const TERMINALS: &[&str] = &[
     "konsole",
 ];
 const LAUNCHERS: &[&str] = &["fuzzel", "wofi --show drun", "rofi -show drun", "tofi-drun"];
-/// Not hyprlock, which crashes in most configurations because it wants to take a
-/// screenshot first.
-const LOCKERS: &[&str] = &["swaylock", "gtklock", "waylock"];
+/// hyprlock comes last because it does not start without a configuration file.
+const LOCKERS: &[&str] = &["swaylock", "gtklock", "waylock", "hyprlock"];
 
 /// Whether there is a program with this name.
 pub fn is_installed(program: &str) -> bool {
@@ -249,7 +248,8 @@ impl Aura {
             }
         }
         self.point_at(location, &under, time);
-        self.needs_redraw |= self.backend.draws_cursor() || self.drag_icon.is_some();
+        self.needs_redraw |=
+            self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
     }
 
     fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {

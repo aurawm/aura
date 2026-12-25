@@ -103,16 +103,33 @@ impl Stage {
     }
 }
 
+/// Everything there is to see on an output, from front to back.
+#[derive(Default)]
+pub struct Scene {
+    elements: Vec<SceneElement>,
+    /// How many of them, at the front, are the cursor.
+    cursor: usize,
+}
+
+impl Scene {
+    pub fn elements(&self) -> &[SceneElement] {
+        &self.elements
+    }
+
+    pub fn without_cursor(&self) -> &[SceneElement] {
+        &self.elements[self.cursor..]
+    }
+}
+
 impl Aura {
-    /// Everything there is to see on an output, from front to back.
-    pub fn scene(&mut self, output: &Output) -> Vec<SceneElement> {
+    /// What an output should show now.
+    pub fn scene(&mut self, output: &Output) -> Scene {
         let name = output.name();
         let Some(index) = self.shell.screens().iter().position(|s| s.name == name) else {
-            return Vec::new();
+            return Scene::default();
         };
         let screen = &self.shell.screens()[index];
         let scale = output.current_scale().fractional_scale();
-        let draws_cursor = self.backend.draws_cursor();
         let mut director = Director {
             renderer: self.backend.renderer(),
             stage: &mut self.stage,
@@ -126,13 +143,12 @@ impl Aura {
             scene: Vec::new(),
         };
 
+        let mut cursor = 0;
         let pointer = self.pointer.current_location().into();
         if screen.area.contains(pointer) {
             let at = director.place(pointer);
-            let cursor =
-                self.cursor
-                    .elements(director.renderer, (at.x, at.y).into(), scale, draws_cursor);
-            director.scene.extend(cursor);
+            director.scene = (self.cursor).elements(director.renderer, (at.x, at.y).into(), scale);
+            cursor = director.scene.len();
             if let Some(icon) = &self.drag_icon {
                 director.surface(icon, pointer);
             }
@@ -141,7 +157,10 @@ impl Aura {
             Some(lock) => director.lock(lock),
             None => director.desktop(),
         }
-        director.scene
+        Scene {
+            elements: director.scene,
+            cursor,
+        }
     }
 }
 

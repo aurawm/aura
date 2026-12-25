@@ -32,6 +32,7 @@ use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{info, warn};
 
 use crate::backend::{self, Backend};
+use crate::capture::Captures;
 use crate::config::{self, Config};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Protocols, is_mapped};
@@ -69,6 +70,7 @@ pub struct Aura {
     pub outputs: Vec<Output>,
     /// Hides everything above and keeps input away from it.
     pub lock: Option<Lock>,
+    pub captures: Captures,
 
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
@@ -155,6 +157,7 @@ impl Aura {
             .context("cannot load a keyboard layout")?;
         let pointer = seat.add_pointer();
         let protocols = Protocols::new(&handle, &mut backend, seat_state);
+        let captures = Captures::new(&handle, &mut backend);
 
         let stage = Stage::new(backend.renderer())?;
         info!("clients can connect to {}", socket.display());
@@ -174,6 +177,7 @@ impl Aura {
             popups: PopupManager::default(),
             outputs: Vec::new(),
             lock: None,
+            captures,
             keyboard,
             pointer,
             drag_icon: None,
@@ -222,6 +226,7 @@ impl Aura {
         if let Some(lock) = &mut self.lock {
             lock.remove_output(output);
         }
+        self.captures.remove_output(output);
         self.needs_redraw = true;
     }
 
@@ -235,6 +240,7 @@ impl Aura {
         if let Some(lock) = &self.lock {
             lock.arrange(output, area);
         }
+        self.captures.update_sessions(output);
         self.needs_redraw = true;
     }
 

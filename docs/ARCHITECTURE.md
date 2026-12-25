@@ -29,6 +29,7 @@ simulation animates anything.
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
 | `lock` | Whether the session is hidden, and which client may show it again |
+| `capture` | Who wants pictures of the screen, and what they have seen already |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window into one texture, `sheet` draws that on a bent mesh |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
@@ -53,8 +54,8 @@ compositor. `convert` holds the conversions to Smithay's types.
 Clients are not trusted to behave: they may refuse a size, disappear in the hand,
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
-clipboard, typing, and placing itself above everything else. That trust ends when
-the session is locked.
+clipboard, typing, recording the screen, and placing itself above everything else.
+That trust ends when the session is locked.
 
 ## Important Flows
 
@@ -88,6 +89,12 @@ loses it. The client is told that the session is locked once the backend knows t
 no screen shows an older frame any more. Only the same client can end this. If it
 disappears first, the background changes its colour, and all that aura accepts is
 another client that locks the session, which the `lock` action starts.
+
+**A picture for another program.** A program hands over a buffer and is noted down.
+The screen comes first: once the next frame is on its way there, the same scene is
+drawn into that buffer. So a lock hides as much from the program as from anybody
+in front of the screen. A program that only wants changes is served by its own
+damage tracker, and waits for as long as that finds none.
 
 ## Constraints
 
