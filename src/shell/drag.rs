@@ -77,10 +77,12 @@ impl Shell {
         let hold = &self.world.params().hold;
         let uv = body.upright_rect().uv_of(cursor);
         let floating = window.is_floating();
-        let mut zoom = hold.zoom;
+        // Only a tile has to make way for the view of where it will land.
+        let mut zoom = 1.0;
         let mut slot = None;
         if !floating {
             slot = Some(window.slot);
+            zoom = hold.zoom;
             if let Some(screen) = self.screens.get(self.workspaces[window.workspace].screen) {
                 let limit = screen.area.size() * hold.max_screen_fraction;
                 zoom = zoom

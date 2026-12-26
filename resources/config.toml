@@ -170,7 +170,7 @@ upright = 1.5
 upright-damping = 0.3
 # How far you have to pull, in px, before a tile tears free.
 tear-distance = 56.0
-# Size of a carried window relative to its normal size.
+# Size of a carried tile relative to its normal size. Floating windows keep theirs.
 zoom = 0.94
 # A carried tile is shrunk until it covers at most this fraction of the screen.
 max-screen-fraction = 0.62

@@ -23,6 +23,8 @@ headings that have no entries for a release.
   and the other one comes closer. The pull also stretches it along the way it moves and
   bends its edges a little. `max-angle`, `stretch` and `bend` under `[physics.swing]`
   say how much, and `frequency` how quickly it answers to your hand.
+- A floating window keeps its size when you pick it up. A tile gets smaller, so that you
+  can see where it will land.
 - Windows can be soft instead: an example in the configuration makes them stretch,
   swing from the point they are held at, squash when they land, and bounce.
 - A landing sends a shock wave through the other windows, which are jolted and

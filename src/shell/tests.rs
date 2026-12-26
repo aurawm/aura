@@ -348,6 +348,39 @@ fn a_floating_window_glides_when_thrown_and_can_be_caught() {
 }
 
 #[test]
+fn a_floating_window_keeps_its_size_in_the_hand() {
+    let mut desk = Desk::new(1);
+    let id = desk.open(Some(vec2(400.0, 300.0)));
+    desk.wait(2.0);
+    let start = desk.slot(id.0);
+    let way = vec2(-200.0, 100.0);
+    let assert_seen_at = |desk: &Desk, rect: Rect| {
+        let seen = desk.shell.seen(id).unwrap();
+        for (node, home) in seen.iter().zip(&surface::flat(rect)) {
+            assert!(
+                (*node - *home).length() < 0.5,
+                "{node:?} is not at {home:?}"
+            );
+        }
+    };
+
+    desk.grab(id.0, vec2(0.2, 0.1));
+    desk.wait(1.0);
+    assert_seen_at(&desk, start);
+
+    desk.move_to(desk.cursor + way, 0.2);
+    let tilt = desk.shell.body(id).unwrap().swung();
+    assert!(tilt.length() > 0.1, "it still tilts on the way: {tilt:?}");
+
+    desk.wait(1.0);
+    assert_seen_at(&desk, start.translated(way));
+    desk.shell.end_drag(desk.now);
+    desk.wait(1.0);
+    assert_eq!(desk.slot(id.0), start.translated(way));
+    desk.assert_at_rest();
+}
+
+#[test]
 fn a_thrown_window_goes_where_it_is_told_to_in_mid_flight() {
     let thrown = || {
         let mut desk = Desk::new(1);

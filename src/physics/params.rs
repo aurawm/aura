@@ -56,7 +56,8 @@ pub struct Hold {
     pub upright_damping: f64,
     /// How far you have to pull, in px, before a tiled window tears free.
     pub tear_distance: f64,
-    /// Size of a carried window relative to its normal size.
+    /// Size of a carried tile relative to its normal size. Floating windows keep
+    /// theirs.
     pub zoom: f64,
     /// A carried tile is shrunk until it covers at most this fraction of the
     /// screen in either direction, so that you can see where it will land.
