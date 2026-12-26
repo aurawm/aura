@@ -97,6 +97,12 @@ positions that are drawn, in perspective, and keeps the held point under the cur
 Nothing but a hand tilts a window: tiles that make room stay flat, and one that is let
 go is level when it lands.
 
+**What is hidden is not drawn.** An element says which of its pixels are opaque, and
+Smithay leaves out whatever is behind them. A window can say so while it moves as well,
+as long as it is upright and not bent, which is how hard windows move unless they are in
+the hand. The mesh of a shadow has a hole where the window is. That matters most when an
+impact shakes all windows at once.
+
 **Tabs.** Windows that share a slot all belong there, but only the one that had
 focus last is shown. The others wait in the slot, unseen and at rest. When one of
 them is chosen it takes over the body of the last one, so that nothing moves

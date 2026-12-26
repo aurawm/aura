@@ -22,7 +22,7 @@ use tracing::warn;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::lock::Lock;
-use crate::physics::surface::Nodes;
+use crate::physics::surface::{self, NODES, Nodes};
 use crate::shell::{Screen, Shell, Window, WindowId};
 use crate::state::{App, Aura};
 
@@ -47,6 +47,10 @@ render_elements! {
 /// How far a bent sheet reaches beyond the edges of the window, in px, to have
 /// room for smooth edges.
 const EDGE: f64 = 3.0;
+/// A sheet whose nodes are off by less than this, in px, is not bent.
+const STRAIGHT: f64 = 0.01;
+/// Nobody can tell a window that is more opaque than this from one that is opaque.
+const OPAQUE: f64 = 0.997;
 /// How fast a border takes on another colour, in 1/s.
 const FOCUS_SPEED: f64 = 16.0;
 /// A window going fullscreen loses its border over this many px.
@@ -173,6 +177,8 @@ impl Aura {
 struct Pose {
     /// The exact pixels it covers, once it lies still.
     flat: Option<Rectangle<i32, Physical>>,
+    /// Where it is as long as it is neither turned nor bent, even if it moves.
+    upright: Option<Rect>,
     nodes: Nodes,
     size: Vec2,
     lift: f64,
@@ -191,6 +197,42 @@ impl Pose {
             None => Mesh::bent(&self.nodes, self.size, margin.max(EDGE)),
         }
     }
+
+    /// Whether its pixels are as large as those of the screen.
+    fn is_life_size(&self) -> bool {
+        let is_close = |rect: Rect| (rect.size() - self.size).length() < 0.5;
+        self.flat.is_some() || self.upright.is_some_and(is_close)
+    }
+
+    /// The pixels on the output that show nothing but `part` of the window, relative
+    /// to the bounds of its mesh.
+    fn pixels_within(
+        &self,
+        part: Rectangle<i32, Physical>,
+        mesh: &Mesh,
+    ) -> Option<Rectangle<i32, Physical>> {
+        if self.flat.is_some() {
+            return Some(part);
+        }
+        let place = self.upright?;
+        let ratio = vec2(place.w / self.size.x, place.h / self.size.y);
+        let (min, max) = (part.loc.to_f64(), (part.loc + part.size).to_f64());
+        let min = place.min() + vec2(min.x, min.y).scale(ratio);
+        let max = place.min() + vec2(max.x, max.y).scale(ratio);
+        let loc: Point<i32, Physical> = (min.x.ceil() as i32, min.y.ceil() as i32).into();
+        let end: Point<i32, Physical> = (max.x.floor() as i32, max.y.floor() as i32).into();
+        let size = Size::from((end.x - loc.x, end.y - loc.y));
+        (size.w > 0 && size.h > 0).then(|| Rectangle::new(loc - mesh.bounds().loc, size))
+    }
+}
+
+/// The rectangle that a sheet covers exactly, if it is one.
+fn upright(nodes: &Nodes) -> Option<Rect> {
+    let (min, max) = (nodes[0], nodes[NODES - 1]);
+    let rect = Rect::from_min_size(min, max - min);
+    let is_in_place = |(node, home): (&Vec2, &Vec2)| (*node - *home).length() < STRAIGHT;
+    let is_straight = (nodes.iter().zip(&surface::flat(rect))).all(is_in_place);
+    (is_straight && rect.w > 0.0 && rect.h > 0.0).then_some(rect)
 }
 
 /// Arranges the picture for one output, front to back.
@@ -415,6 +457,7 @@ impl Director<'_> {
         let tabs = (self.tab_height(id) * self.scale).round();
         Some(Pose {
             flat,
+            upright: upright(&nodes),
             nodes,
             size: match flat {
                 Some(rect) => vec2(rect.size.w.into(), rect.size.h.into()),
@@ -431,7 +474,8 @@ impl Director<'_> {
 
     fn opacity(&self, id: WindowId, lift: f64) -> f64 {
         let opacity = self.shell.window(id).map_or(1.0, |window| window.opacity());
-        opacity * (1.0 + (f64::from(self.theme.carried_opacity) - 1.0) * lift)
+        let opacity = opacity * (1.0 + (f64::from(self.theme.carried_opacity) - 1.0) * lift);
+        if opacity > OPAQUE { 1.0 } else { opacity }
     }
 
     fn is_in_sight(&self, mesh: &Mesh) -> bool {
@@ -487,7 +531,7 @@ impl Director<'_> {
                 Err(err) => warn!("cannot draw the tabs of a window: {err:#}"),
             }
         }
-        if pose.flat.is_some() && alpha >= 1.0 {
+        if pose.upright.is_some() && alpha >= 1.0 {
             let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
             let inside = Size::from((
                 size.w.min(pose.size.x as i32 - 2 * border),
@@ -501,6 +545,9 @@ impl Director<'_> {
             for rect in &mut opaque {
                 rect.loc += (border, border).into();
             }
+            opaque = (opaque.into_iter())
+                .filter_map(|rect| pose.pixels_within(rect, &mesh))
+                .collect();
         }
         let shown = match pose.flat {
             Some(_) => vec2(size.w.into(), size.h.into()),
@@ -522,7 +569,7 @@ impl Director<'_> {
             alpha,
             contents: shown,
             head: pose.head,
-            supersample: pose.flat.is_none(),
+            supersample: !pose.is_life_size(),
             offset: Vec2::ZERO,
             spread: 0.0,
         };
@@ -545,7 +592,7 @@ impl Director<'_> {
         if spread <= 0.0 || self.theme.shadow.0[3] <= 0.0 {
             return;
         }
-        let mesh = pose.mesh(spread + fall);
+        let mesh = pose.mesh(spread + fall).hollow(pose.size, pose.radius);
         if !self.is_in_sight(&mesh) {
             return;
         }
@@ -640,4 +687,60 @@ fn without_corners(
         }
     }
     parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pose(nodes: Nodes, size: Vec2) -> Pose {
+        Pose {
+            flat: None,
+            upright: upright(&nodes),
+            nodes,
+            size,
+            lift: 0.0,
+            glow: 0.0,
+            radius: 0.0,
+            border: 0.0,
+            tabs: 0.0,
+            head: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_window_that_moves_hides_only_the_pixels_it_covers() {
+        let part = Rectangle::new((2, 2).into(), (396, 296).into());
+        for (x, y, zoom) in [(0.0, 0.0, 1.0), (13.4, -7.7, 1.0), (5.5, 9.2, 0.83)] {
+            let place = Rect::new(x, y, 400.0 * zoom, 300.0 * zoom);
+            let pose = pose(surface::flat(place), vec2(400.0, 300.0));
+            assert_eq!(pose.is_life_size(), zoom == 1.0);
+            let mesh = pose.mesh(0.0);
+            let hidden = pose.pixels_within(part, &mesh).unwrap();
+            let min = hidden.loc + mesh.bounds().loc;
+            let max = min + hidden.size;
+            // Where the part is in truth, which no pixel may reach beyond.
+            let left = x + 2.0 * zoom - f64::from(min.x);
+            let top = y + 2.0 * zoom - f64::from(min.y);
+            let right = f64::from(max.x) - (x + 398.0 * zoom);
+            let bottom = f64::from(max.y) - (y + 298.0 * zoom);
+            for beyond in [left, top, right, bottom] {
+                assert!((-1.0..1e-6).contains(&beyond), "off by {beyond}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_that_is_bent_or_turned_hides_nothing() {
+        let part = Rectangle::new((2, 2).into(), (396, 296).into());
+        let place = Rect::new(20.0, 30.0, 400.0, 300.0);
+        let mut bent = surface::flat(place);
+        bent[1] += vec2(0.0, 1.5);
+        let turned = surface::flat(place).map(|node| node + (node - place.center()).perp() * 0.02);
+        for nodes in [bent, turned] {
+            let pose = pose(nodes, place.size());
+            assert!(!pose.is_life_size());
+            assert_eq!(pose.pixels_within(part, &pose.mesh(0.0)), None);
+        }
+    }
 }

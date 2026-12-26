@@ -20,6 +20,8 @@ use crate::physics::surface::{self, Nodes};
 /// Cells of the mesh along each side of a deformed window, plus one around it
 /// for the margin.
 const CELLS: usize = 20;
+/// How far inside of the rounded edge of a window its shadow ends for certain, in px.
+const UNDERLAP: f64 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
@@ -41,8 +43,8 @@ impl Vertex {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     vertices: Vec<Vertex>,
-    /// Vertices along one side.
-    side: usize,
+    /// Corners of the triangles.
+    indices: Vec<u16>,
     bounds: Rectangle<i32, Physical>,
 }
 
@@ -59,7 +61,7 @@ impl Mesh {
                 .map(|(x, y)| local.at(vec2(x, y)))
                 .map(|local| Vertex::new(origin + local, local))
                 .to_vec(),
-            side: 2,
+            indices: grid(2),
             bounds: Rectangle::new(
                 (rect.loc.x - margin, rect.loc.y - margin).into(),
                 (rect.size.w + 2 * margin, rect.size.h + 2 * margin).into(),
@@ -94,7 +96,7 @@ impl Mesh {
         let end = (limit(max.x.ceil()), limit(max.y.ceil()));
         Self {
             vertices,
-            side: CELLS + 3,
+            indices: grid(CELLS + 3),
             bounds: Rectangle::new(loc.into(), (end.0 - loc.0, end.1 - loc.1).into()),
         }
     }
@@ -103,18 +105,58 @@ impl Mesh {
         self.bounds
     }
 
-    fn indices(&self) -> Vec<u16> {
-        let side = self.side;
-        let mut indices = Vec::with_capacity((side - 1) * (side - 1) * 6);
-        for row in 0..side - 1 {
-            for column in 0..side - 1 {
-                let a = (row * side + column) as u16;
-                let below = a + side as u16;
-                indices.extend([a, a + 1, below, below, a + 1, below + 1]);
-            }
+    /// Leaves out what is under the window anyway, for a shadow. That is most of it,
+    /// and the GPU would have to go through it for nothing.
+    pub fn hollow(mut self, size: Vec2, radius: f64) -> Self {
+        let edge = radius + UNDERLAP;
+        let (near, far) = (vec2(edge, edge), size - vec2(edge, edge));
+        if near.x >= far.x || near.y >= far.y {
+            return self;
         }
-        indices
+        if let [first, .., last] = self.vertices[..]
+            && self.vertices.len() == 4
+        {
+            // A single cell has no middle to leave out yet. Everything about it is
+            // straight, so the ones it is made of need no surface to follow.
+            let shift = first.position[0] - first.local[0];
+            let fall = first.position[1] - first.local[1];
+            let along = [first.local[0], near.x as f32, far.x as f32, last.local[0]];
+            let down = [first.local[1], near.y as f32, far.y as f32, last.local[1]];
+            let row = |y: f32| {
+                along.map(|x| Vertex {
+                    position: [x + shift, y + fall],
+                    local: [x, y],
+                })
+            };
+            self.vertices = down.into_iter().flat_map(row).collect();
+            self.indices = grid(4);
+        }
+        let is_under = |index: &u16| {
+            let [x, y] = self.vertices[usize::from(*index)].local.map(f64::from);
+            // The corners of the hole itself were rounded on their way here.
+            let slack = 1e-2;
+            (near.x - slack..=far.x + slack).contains(&x)
+                && (near.y - slack..=far.y + slack).contains(&y)
+        };
+        let shown = |cell: &&[u16]| !cell.iter().all(is_under);
+        self.indices = (self.indices.chunks(6).filter(shown).flatten())
+            .copied()
+            .collect();
+        self
     }
+}
+
+/// The triangles between `side` × `side` vertices, two for each cell.
+fn grid(side: usize) -> Vec<u16> {
+    let mut indices = Vec::with_capacity((side - 1) * (side - 1) * 6);
+    for row in 0..side - 1 {
+        for column in 0..side - 1 {
+            let a = (row * side + column) as u16;
+            let below = a + side as u16;
+            indices.extend([a, a + 1, below, below, a + 1, below + 1]);
+        }
+    }
+    indices
 }
 
 /// What there is to see on a sheet.
@@ -312,7 +354,7 @@ impl RenderElement<GlesRenderer> for Sheet {
                 }
             }
 
-            let indices = self.mesh.indices();
+            let indices = &self.mesh.indices;
             for rect in damage {
                 let [x, y, w, h] = clip.scissor(Rectangle::new(rect.loc + dst.loc, rect.size));
                 gl.Scissor(x, y, w, h);
@@ -568,13 +610,46 @@ mod tests {
             );
             assert!((offset - rect.min()).length() < 1e-3);
         }
-        let indices = mesh.indices();
-        assert_eq!(indices.len(), (CELLS + 2) * (CELLS + 2) * 6);
-        assert!(
-            indices
-                .iter()
-                .all(|i| usize::from(*i) < mesh.vertices.len())
-        );
+        assert_eq!(mesh.indices.len(), (CELLS + 2) * (CELLS + 2) * 6);
+        let exists = |i: &u16| usize::from(*i) < mesh.vertices.len();
+        assert!(mesh.indices.iter().all(exists));
+    }
+
+    #[test]
+    fn a_shadow_is_only_left_out_under_the_window() {
+        let rect = Rect::new(30.0, 50.0, 640.0, 360.0);
+        let flat = Rectangle::new((30, 50).into(), (640, 360).into());
+        for (whole, most) in [
+            (Mesh::flat(flat, 40), 0.4),
+            (Mesh::bent(&surface::flat(rect), rect.size(), 40.0), 0.5),
+        ] {
+            // Whether something is drawn at a point of the window.
+            let covers = |mesh: &Mesh, x: f64, y: f64| {
+                mesh.indices.chunks(6).any(|cell| {
+                    let corner = |i: usize| mesh.vertices[usize::from(cell[i])].local;
+                    let ([left, top], [right, bottom]) = (corner(0), corner(5));
+                    let (x, y) = (x as f32, y as f32);
+                    (left..=right).contains(&x) && (top..=bottom).contains(&y)
+                })
+            };
+            let hollow = whole.clone().hollow(rect.size(), 12.0);
+            assert_eq!(hollow.bounds(), whole.bounds());
+            let (mut drawn, mut points) = (0, 0);
+            for x in (-39..680).step_by(7).map(f64::from) {
+                for y in (-39..400).step_by(7).map(f64::from) {
+                    let depth = x.min(y).min(640.0 - x).min(360.0 - y);
+                    let shows = covers(&hollow, x, y);
+                    assert!(shows || depth >= 12.0, "a hole at {x}, {y}");
+                    assert!(covers(&whole, x, y));
+                    drawn += usize::from(shows);
+                    points += 1;
+                }
+            }
+            assert!((drawn as f64) < most * points as f64, "{drawn} of {points}");
+        }
+        // Too small to have a middle.
+        let small = Mesh::flat(Rectangle::from_size((30, 200).into()), 9);
+        assert_eq!(small.clone().hollow(vec2(30.0, 200.0), 12.0), small);
     }
 
     #[test]

@@ -38,6 +38,9 @@ than people, and there is no release.
   size also while hidden, and clicks and keys only reached the one that was shown.
   Menus of Firefox opened in the right place, and tabs went fullscreen, closed
   while one was pulled out, and came back with a monitor that was unplugged.
+- **What is left out of a frame.** Some 450 frames of windows that were carried, thrown,
+  shuffled, opened and closed were drawn a second time without leaving out what is
+  hidden. No colour was off by more than 1 of 255, and that in 8 pixels at most.
 - **Rules for windows.** A test program wrote down what it was told, for each thing
   a rule can say: its first size was the right one already, and a window that opened
   elsewhere changed neither the focus nor a pixel. Among real programs, kitty,
