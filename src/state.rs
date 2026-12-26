@@ -26,7 +26,7 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, M
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
-use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
+use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -351,32 +351,6 @@ impl Aura {
         self.lock.is_none() && self.shell.window(id).is_some_and(|w| w.is_visible())
     }
 
-    /// Where the contents of a window belong on screen.
-    pub fn contents(&self, id: WindowId) -> Option<Rect> {
-        let window = self.shell.window(id)?;
-        Some(match self.shell.covers_screen(id) {
-            true => window.slot(),
-            false => self.inside(window.slot(), !window.tabs().is_empty()),
-        })
-    }
-
-    /// The part of a slot that is left for the client.
-    pub fn inside(&self, slot: Rect, has_tabs: bool) -> Rect {
-        let mut inside = slot.inset(self.config.theme.border_width.into());
-        if has_tabs {
-            let tabs = self.shell.tab_height_in(slot);
-            inside.y += tabs;
-            inside.h -= tabs;
-        }
-        inside
-    }
-
-    /// Size of a window including the border around `contents`.
-    pub fn with_border(&self, contents: Size<i32, Logical>) -> Vec2 {
-        let border = 2.0 * f64::from(self.config.theme.border_width);
-        Vec2::from(contents) + vec2(border, border)
-    }
-
     /// Shows a window that has just drawn its first picture.
     pub fn open(&mut self, newcomer: Newcomer, plan: &Plan) {
         let Newcomer { window, is_awaited } = newcomer;
@@ -389,7 +363,8 @@ impl Aura {
         // asked yet, that happens once it is open.
         let told = toplevel.and_then(|toplevel| toplevel.current_state().size);
         let size = plan.size.filter(|size| told != Some(*size));
-        let size = self.with_border(size.unwrap_or_else(|| window.geometry().size));
+        let size = size.unwrap_or_else(|| window.geometry().size);
+        let size = self.shell.with_border(size.into());
         let position = plan.position;
         let floating = plan.floats.then_some(Floating { size, position });
         let id = self.shell.open(plan.workspace, floating);
@@ -427,7 +402,7 @@ impl Aura {
 
     /// Prepares what a client is told about its window.
     pub fn describe(&self, id: WindowId) {
-        let Some(size) = self.contents(id).map(|rect| rect.size().into()) else {
+        let Some(size) = self.shell.contents(id).map(|rect| rect.size().into()) else {
             return;
         };
         let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
@@ -494,7 +469,7 @@ impl Aura {
         };
         let surface_of = |id, kind| {
             let window = self.apps.get(&id)?.window.as_ref()?;
-            let contents = Point::from(self.contents(id)?.min());
+            let contents = Point::from(self.shell.contents(id)?.min());
             let at = contents - window.geometry().loc.to_f64();
             let (surface, offset) = window.surface_under(point - at, kind)?;
             Some((surface, at + offset.to_f64()))
@@ -516,7 +491,7 @@ impl Aura {
         let window = || {
             let id = self.shell.window_at(position)?;
             let kind = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
-            let inside = self.contents(id)?.contains(position);
+            let inside = self.shell.contents(id)?.contains(position);
             Some(Under {
                 surface: inside.then(|| surface_of(id, kind)).flatten(),
                 window: Some(id),

@@ -117,16 +117,50 @@ fn windows_tile_and_come_to_rest() {
 
 #[test]
 fn a_client_is_told_the_size_it_will_actually_get() {
-    let mut desk = Desk::new(3);
-    let promised = desk.shell.slot_for_new(0).unwrap();
-    let id = desk.open(None);
-    assert_eq!((desk.slot(id.0), false), promised);
+    for among_tabs in [false, true] {
+        for floating in [None, Some(vec2(300.0, 200.0))] {
+            for fullscreen in [None, Some(Pseudo), Some(Real)] {
+                let mut desk = Desk::new(4);
+                if among_tabs {
+                    desk.shell.join_side(Side::Left);
+                }
+                let floats = floating.is_some();
+                let promised = desk.shell.contents_for_new(0, floats, fullscreen);
+                let id = desk.open(floating);
+                desk.shell.set_fullscreen(id, fullscreen);
+                let tabs = if among_tabs && !floats { 3 } else { 0 };
+                assert_eq!(desk.tabs(id.0).len(), tabs);
+                match (floats, fullscreen) {
+                    (true, None) => assert_eq!(promised, None, "it can choose"),
+                    _ => assert_eq!(promised, desk.shell.contents(id), "{fullscreen:?}"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn contents_are_inside_the_border_and_below_the_tabs() {
+    let mut desk = Desk::new(2);
+    let contents = |desk: &Desk| desk.shell.contents(WindowId(2)).unwrap();
+    assert_eq!(desk.slot(2), RIGHT);
+    assert_eq!(contents(&desk), Rect::new(807.0, 12.0, 781.0, 876.0));
 
     desk.shell.join_side(Side::Left);
-    let promised = desk.shell.slot_for_new(0).unwrap();
-    let id = desk.open(None);
-    assert_eq!((desk.slot(id.0), true), promised);
-    assert_eq!(desk.tabs(id.0).len(), 3);
+    let all = desk.shell.tiling_area(0);
+    assert_eq!(desk.slot(2), all);
+    assert_eq!(contents(&desk), Rect::new(12.0, 38.0, 1576.0, 850.0));
+
+    desk.shell.set_fullscreen(WindowId(2), Some(Pseudo));
+    assert_eq!(contents(&desk), Rect::new(12.0, 38.0, 1576.0, 850.0));
+    desk.shell.set_fullscreen(WindowId(2), Some(Real));
+    assert_eq!(contents(&desk), SCREEN);
+
+    let size = desk.shell.with_border(vec2(300.0, 200.0));
+    let id = desk.open(Some(size));
+    assert_eq!(desk.shell.contents(id).unwrap().size(), vec2(300.0, 200.0));
+    let room = desk.shell.room_on(0).unwrap();
+    assert_eq!(room, Rect::new(2.0, 2.0, 1596.0, 896.0));
 }
 
 #[test]

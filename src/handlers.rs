@@ -272,7 +272,7 @@ impl Aura {
             .unwrap_or_else(|| self.shell.active_workspace());
         let asks_for_fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
-        let room = self.room_on(workspace).map(|room| room.size());
+        let room = self.shell.room_on(workspace).map(|room| room.size());
         Plan {
             workspace,
             floats: rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
@@ -285,13 +285,6 @@ impl Aura {
             }),
             position: rule.position.map_or(vec2(0.5, 0.5), |[x, y]| vec2(x, y)),
         }
-    }
-
-    /// The part of a screen that windows of a workspace can use for themselves.
-    fn room_on(&self, workspace: usize) -> Option<Rect> {
-        let screen = self.shell.workspace(workspace).screen;
-        let usable = self.shell.screens().get(screen)?.usable;
-        Some(usable.inset(self.config.theme.border_width.into()))
     }
 
     /// A window that is not on screen yet asks how large it should be, and
@@ -308,18 +301,10 @@ impl Aura {
             let kind = plan.fullscreen.then_some(self.config.layout.fullscreen);
             let fills = kind == Some(FullscreenKind::Pseudo);
             let covers = kind == Some(FullscreenKind::Real);
-            let slot = || self.shell.slot_for_new(plan.workspace);
             let size = match (kind, floats) {
-                (Some(FullscreenKind::Real), _) => screen.map(|screen| screen.area.size().into()),
-                (Some(FullscreenKind::Pseudo), _) => screen.map(|_| {
-                    let has_tabs = !floats && slot().is_some_and(|(_, has_tabs)| has_tabs);
-                    let area = self.shell.tiling_area(index);
-                    self.inside(area, has_tabs).size().into()
-                }),
                 (None, true) => plan.size,
-                (None, false) => {
-                    slot().map(|(slot, has_tabs)| self.inside(slot, has_tabs).size().into())
-                }
+                _ => (self.shell.contents_for_new(plan.workspace, floats, kind))
+                    .map(|contents| contents.size().into()),
             };
             if let Some(output) = screen.and_then(|screen| self.output_named(&screen.name)) {
                 let surface = toplevel.wl_surface();
@@ -327,7 +312,10 @@ impl Aura {
             }
             toplevel.with_pending_state(|state| {
                 state.size = size;
-                state.bounds = self.room_on(plan.workspace).map(|room| room.size().into());
+                state.bounds = self
+                    .shell
+                    .room_on(plan.workspace)
+                    .map(|room| room.size().into());
                 match covers || (fills && plan.asks_for_fullscreen) {
                     true => state.states.set(State::Fullscreen),
                     false => state.states.unset(State::Fullscreen),
@@ -372,11 +360,12 @@ impl Aura {
         // once the client knows which size we asked for.
         let floats = self.shell.window(id).is_some_and(|w| w.is_floating());
         if floats && !self.shell.is_resizing(id) && !self.shell.is_fullscreen(id) {
-            let asked = self.contents(id).map(|rect| rect.size().into());
+            let asked = (self.shell.contents(id)).map(|rect| rect.size().into());
             let agreed = window.toplevel().and_then(|t| t.current_state().size);
             let size = window.geometry().size;
             if agreed == asked && Some(size) != asked {
-                self.shell.resize_floating(id, self.with_border(size));
+                let size = self.shell.with_border(size.into());
+                self.shell.resize_floating(id, size);
             }
         }
     }
@@ -447,7 +436,7 @@ impl Aura {
         let (origin, screen) = if let Some(id) = self.window_of(&root) {
             let output = self.output_of(id);
             (
-                self.contents(id).map(Rect::min),
+                self.shell.contents(id).map(Rect::min),
                 output.and_then(|output| screen_named(output.name())),
             )
         } else {

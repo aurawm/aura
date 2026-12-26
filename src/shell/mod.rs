@@ -369,19 +369,13 @@ impl Shell {
         self.drag.as_ref().map(|drag| drag.id)
     }
 
-    /// How much of a slot its tabs take up, below the border.
-    pub fn tab_height_in(&self, slot: Rect) -> f64 {
-        // Something has to be left for the window.
-        self.tab_height.min((slot.h * 0.4).floor())
-    }
-
     /// The window whose tab is at `point`.
     pub fn tab_at(&self, point: Vec2) -> Option<WindowId> {
         let id = self.window_at(point)?;
         let window = &self.windows[&id];
-        let height = self.tab_height_in(window.slot);
+        let height = self.tab_height(id);
         let is_above = point.y < window.slot.y + self.border + height;
-        if window.tabs.is_empty() || height == 0.0 || !is_above || self.covers_screen(id) {
+        if height == 0.0 || !is_above || self.covers_screen(id) {
             return None;
         }
         let index = layout::tab_index(window.slot, window.tabs.len(), point.x);
@@ -545,11 +539,77 @@ impl Shell {
             .collect()
     }
 
+    // --- what is around the contents ---------------------------------------
+
+    /// Where the contents of a window belong on screen.
+    pub fn contents(&self, id: WindowId) -> Option<Rect> {
+        let window = self.windows.get(&id)?;
+        Some(match self.covers_screen(id) {
+            true => window.slot,
+            false => self.inside(window.slot, !window.tabs.is_empty()),
+        })
+    }
+
+    /// Where those of a new window will belong, so that the client can draw at the right
+    /// size before it is shown. Only a floating window that is not fullscreen may choose
+    /// for itself, and gets none.
+    pub fn contents_for_new(
+        &self,
+        workspace: usize,
+        floats: bool,
+        fullscreen: Option<FullscreenKind>,
+    ) -> Option<Rect> {
+        let index = self.workspaces[workspace].screen;
+        let screen = self.screens.get(index)?;
+        let tile = (!floats).then(|| self.slot_for_new(workspace)).flatten();
+        match fullscreen {
+            Some(FullscreenKind::Real) => Some(screen.area),
+            Some(FullscreenKind::Pseudo) => {
+                let has_tabs = tile.is_some_and(|(_, has_tabs)| has_tabs);
+                Some(self.inside(self.tiling_area(index), has_tabs))
+            }
+            None => tile.map(|(slot, has_tabs)| self.inside(slot, has_tabs)),
+        }
+    }
+
+    /// The part of a screen that windows of a workspace can use for their contents.
+    pub fn room_on(&self, workspace: usize) -> Option<Rect> {
+        let screen = self.screens.get(self.workspaces[workspace].screen)?;
+        Some(self.inside(screen.usable, false))
+    }
+
+    /// Size of a window including the border around `contents`.
+    pub fn with_border(&self, contents: Vec2) -> Vec2 {
+        contents + vec2(self.border, self.border) * 2.0
+    }
+
+    /// How much room a window leaves for tabs, below the border.
+    pub fn tab_height(&self, id: WindowId) -> f64 {
+        let window = self.windows.get(&id).filter(|w| !w.tabs.is_empty());
+        window.map_or(0.0, |window| self.tab_height_in(window.slot))
+    }
+
+    fn tab_height_in(&self, slot: Rect) -> f64 {
+        // Something has to be left for the window.
+        self.tab_height.min((slot.h * 0.4).floor())
+    }
+
+    /// The part of a slot that is left for the client.
+    fn inside(&self, slot: Rect, has_tabs: bool) -> Rect {
+        let mut inside = slot.inset(self.border);
+        if has_tabs {
+            let tabs = self.tab_height_in(slot);
+            inside.y += tabs;
+            inside.h -= tabs;
+        }
+        inside
+    }
+
     // --- opening and closing -----------------------------------------------
 
     /// The slot a new tile will get on a workspace, and whether it will be a tab
-    /// there, so that the client can draw at the right size before it is shown.
-    pub fn slot_for_new(&self, workspace: usize) -> Option<(Rect, bool)> {
+    /// there.
+    fn slot_for_new(&self, workspace: usize) -> Option<(Rect, bool)> {
         let workspace = &self.workspaces[workspace];
         self.screens.get(workspace.screen)?;
         let area = self.tiling_area(workspace.screen);

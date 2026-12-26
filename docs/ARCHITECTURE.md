@@ -22,7 +22,7 @@ simulation animates anything.
 |---|---|
 | `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping |
 | `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go |
-| `shell` | Which windows exist, on which workspace and screen, their slots, focus and stacking order, and what a drag or resize does to them |
+| `shell` | Which windows exist, on which workspace and screen, their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
 | `rules` | What the configuration says about the windows of certain programs, and which windows that means |

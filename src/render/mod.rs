@@ -392,12 +392,10 @@ impl Director<'_> {
             .and_then(|window| window.wl_surface())
             .map(|s| s.into_owned());
         if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
-            let mut origin = body.upright_rect().min();
-            if !self.shell.covers_screen(id) {
-                let border = self.theme.border_width.into();
-                origin += vec2(border, border + self.tab_height(id));
-            }
-            self.popups(&root, origin);
+            let slot = self.shell.window(id).map(|window| window.slot());
+            let frame = (self.shell.contents(id).zip(slot))
+                .map_or(Vec2::ZERO, |(contents, slot)| contents.min() - slot.min());
+            self.popups(&root, body.upright_rect().min() + frame);
         }
     }
 
@@ -415,11 +413,9 @@ impl Director<'_> {
         true
     }
 
-    /// How much room a window leaves for tabs, in logical px.
-    fn tab_height(&self, id: WindowId) -> f64 {
-        let window = self.shell.window(id);
-        let window = window.filter(|window| !window.tabs().is_empty());
-        window.map_or(0.0, |window| self.shell.tab_height_in(window.slot()))
+    /// How wide the border of a window is, in physical px.
+    fn border(&self) -> f64 {
+        (f64::from(self.theme.border_width) * self.scale).round()
     }
 
     /// The tabs in the slot of a window. Once its client is gone they stay as
@@ -463,9 +459,9 @@ impl Director<'_> {
                 + (body.upright_rect().max() - area.max()).length();
             framed = (missing / FRAME_FADE).min(1.0);
         }
-        let border = (f64::from(self.theme.border_width) * self.scale).round();
+        let border = self.border();
         let radius = f64::from(self.theme.corner_radius) * self.scale;
-        let tabs = (self.tab_height(id) * self.scale).round();
+        let tabs = (self.shell.tab_height(id) * self.scale).round();
         Some(Pose {
             flat,
             upright: upright(&nodes),
@@ -507,6 +503,7 @@ impl Director<'_> {
         let alpha = self.opacity(id, pose.lift);
         let tabs = self.tabs(id).filter(|tabs| !tabs.is_empty());
         let slot = self.shell.window(id).map_or(Rect::default(), |w| w.slot());
+        let full_border = self.border();
         let Some(App { window, picture }) = self.apps.get_mut(&id) else {
             return;
         };
@@ -531,8 +528,7 @@ impl Director<'_> {
         }
         if let Some(tabs) = tabs {
             // They are as wide as the slot already, and the client catches up.
-            let frame = 2.0 * (f64::from(self.theme.border_width) * self.scale).round();
-            let width = (slot.w * self.scale).round() - frame;
+            let width = (slot.w * self.scale).round() - full_border * 2.0;
             let size = Size::from(((width as i32).max(1), (pose.tabs as i32).max(1)));
             match (picture.strip).update(self.renderer, tabs, size, self.scale, self.theme) {
                 Ok(true) => changed.push(Rectangle::new(
