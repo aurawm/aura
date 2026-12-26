@@ -238,6 +238,14 @@ impl Rect {
     }
 }
 
+/// Forces a number into its limits, even one that is infinite or none at all.
+pub fn limited(value: f64, min: f64, max: f64) -> f64 {
+    match value.is_finite() {
+        true => value.clamp(min, max),
+        false => min,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

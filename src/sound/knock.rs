@@ -8,7 +8,7 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use crate::config;
-use crate::geom::Vec2;
+use crate::geom::{Vec2, limited};
 
 /// In Hz.
 pub const RATE: u32 = 48_000;
@@ -51,12 +51,8 @@ pub struct Knock {
 
 impl Knock {
     pub fn sound(&self, style: &config::Sound) -> Ringing {
-        let limit = |value: f64, min: f64, max: f64| match value.is_finite() {
-            true => value.clamp(min, max),
-            false => min,
-        };
         // Ears hear ratios, so even a gentle landing has to count for something.
-        let force = (limit(self.speed, 0.0, LOUDEST) / LOUDEST).sqrt();
+        let force = (limited(self.speed, 0.0, LOUDEST) / LOUDEST).sqrt();
         let &config::Sound {
             volume,
             pitch,
@@ -65,9 +61,9 @@ impl Knock {
         } = style;
         let brightness = hardness * (0.4 + 0.6 * force);
 
-        let aspect = limit(self.aspect, 0.1, 10.0);
-        let w = limit(self.size.x, 0.05, 1.0) * aspect;
-        let h = limit(self.size.y, 0.05, 1.0);
+        let aspect = limited(self.aspect, 0.1, 10.0);
+        let w = limited(self.size.x, 0.05, 1.0) * aspect;
+        let h = limited(self.size.y, 0.05, 1.0);
         let deepest = (1.0 / aspect).hypot(1.0);
         let mut tones: Vec<_> = (1..=TONES)
             .flat_map(|m| (1..=TONES).map(move |n| (f64::from(m), f64::from(n))))
@@ -87,7 +83,7 @@ impl Knock {
             tone.share /= total;
         }
 
-        let side = 0.5 + (limit(self.place, 0.0, 1.0) - 0.5) * WIDTH;
+        let side = 0.5 + (limited(self.place, 0.0, 1.0) - 0.5) * WIDTH;
         let (right, left) = (side * FRAC_PI_2).sin_cos();
         let muffled = -TAU * (300.0 + 6_000.0 * brightness) / f64::from(RATE);
         Ringing {

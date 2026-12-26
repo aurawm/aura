@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::geom::limited;
+
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Params {
@@ -250,11 +252,7 @@ impl Params {
     /// up, wherever it comes from.
     pub fn sanitized(mut self) -> Self {
         for (_, value, min, max) in self.limits() {
-            *value = if value.is_finite() {
-                value.clamp(min, max)
-            } else {
-                min
-            };
+            *value = limited(*value, min, max);
         }
         self
     }
