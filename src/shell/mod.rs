@@ -33,7 +33,8 @@ pub const LANDING_SPOT: WindowId = WindowId(0);
 const WORKSPACE_GAP: f64 = 80.0;
 /// Size a window opens from and closes to, relative to its slot.
 const POP_SCALE: f64 = 0.82;
-/// How long a closed window takes to disappear, in seconds.
+/// How long a new window takes to appear, and a closed one to disappear, in seconds.
+const OPENING_TIME: f64 = 0.1;
 const CLOSING_TIME: f64 = 0.16;
 /// Step of the move and resize key bindings, in px.
 const KEY_STEP: f64 = 48.0;
@@ -64,6 +65,8 @@ pub struct Window {
     /// Whether it is about to cover the tab that was shown before.
     arriving: bool,
     visible: bool,
+    /// Seconds since the window was opened, for as long as it is still appearing.
+    opening: Option<f64>,
     /// Seconds since the window was closed.
     closing: Option<f64>,
 }
@@ -100,8 +103,9 @@ impl Window {
     }
 
     pub fn opacity(&self) -> f64 {
-        self.closing
-            .map_or(1.0, |age| (1.0 - age / CLOSING_TIME).clamp(0.0, 1.0))
+        let shown = self.opening.map_or(1.0, |age| age / OPENING_TIME);
+        let left = self.closing.map_or(1.0, |age| 1.0 - age / CLOSING_TIME);
+        shown.clamp(0.0, 1.0) * left.clamp(0.0, 1.0)
     }
 }
 
@@ -270,7 +274,9 @@ impl Shell {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.world.is_awake() || self.drag.is_some()
+        self.world.is_awake()
+            || self.drag.is_some()
+            || self.windows.values().any(|window| window.opening.is_some())
     }
 
     fn fullscreen(&self, id: WindowId) -> Option<Fullscreen> {
@@ -588,6 +594,7 @@ impl Shell {
                 covered: false,
                 arriving: false,
                 visible: true,
+                opening: Some(0.0),
                 closing: None,
             },
         );
@@ -1046,6 +1053,9 @@ impl Shell {
             if !visible {
                 body.tangible = false;
                 body.teleport(slot);
+                if let Some(window) = self.windows.get_mut(&id) {
+                    window.opening = None;
+                }
             }
             self.world.insert(id, body);
             return;
@@ -1085,9 +1095,10 @@ impl Shell {
                 window.slot = body.upright_rect();
                 window.floating = Some(window.slot);
             }
-            if let Some(age) = &mut window.closing {
-                *age += dt;
+            for age in [&mut window.opening, &mut window.closing] {
+                *age = age.map(|age| age + dt);
             }
+            window.opening.take_if(|age| *age >= OPENING_TIME);
             let landed = || self.world.body(*id).is_none_or(Body::covers_slot);
             window.arriving = window.arriving && !landed();
         }

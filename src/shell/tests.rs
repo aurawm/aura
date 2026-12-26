@@ -100,6 +100,7 @@ impl Desk {
             let nodes = self.shell.body(*id).unwrap().nodes();
             assert_eq!(*nodes, surface::flat(window.slot), "{id:?}");
             assert_eq!(self.shell.seen(*id).unwrap(), *nodes, "{id:?}");
+            assert_eq!(window.opacity(), 1.0, "{id:?}");
         }
     }
 }
@@ -1136,6 +1137,35 @@ fn a_window_can_open_out_of_sight() {
     let corner = Rect::new(1600.0 - 10.0 - 400.0, 10.0, 400.0, 300.0);
     assert_eq!(desk.slot(4), corner);
     assert_eq!(desk.seen(4).round(), corner);
+}
+
+#[test]
+fn a_window_appears_and_disappears_gradually() {
+    let mut desk = Desk::new(1);
+    let opacity = |desk: &Desk, id| desk.shell.window(id).map(Window::opacity);
+    let id = desk.open(None);
+    let mut last = opacity(&desk, id).unwrap();
+    assert!(last < 0.2);
+    while last < 1.0 {
+        desk.wait(FRAME);
+        let now = opacity(&desk, id).unwrap();
+        assert!(now > last);
+        last = now;
+    }
+    assert!(desk.now < 102.2, "took until {}", desk.now);
+    // Nobody waits for one that opens out of sight, and it is all there when
+    // somebody goes to look.
+    let hidden = desk.shell.open(4, None);
+    assert_eq!(opacity(&desk, hidden), Some(1.0));
+    // One that is closed at once does not become more visible before it goes.
+    let id = desk.open(None);
+    desk.wait(FRAME);
+    desk.shell.close(id);
+    let before = opacity(&desk, id).unwrap();
+    assert!(before < 0.3);
+    desk.wait(1.0);
+    assert_eq!(opacity(&desk, id), None);
+    desk.assert_at_rest();
 }
 
 #[test]
