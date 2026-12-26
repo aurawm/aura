@@ -736,7 +736,7 @@ impl Aura {
                 warn!("cannot use the configured keyboard layout: {err}");
             }
         }
-        self.cursor = Cursor::new(&config.cursor);
+        self.cursor.reconfigure(&config.cursor);
         self.backend.configure_devices(&config.input);
         self.shell.reconfigure(&config);
         let outputs_changed = config.output != self.config.output;

@@ -60,6 +60,16 @@ impl Cursor {
         }
     }
 
+    /// Changes the theme and the size. What is shown stays, because nobody would say it
+    /// again before the pointer goes somewhere else.
+    pub fn reconfigure(&mut self, config: &config::Cursor) {
+        *self = Self {
+            image: std::mem::replace(&mut self.image, CursorImageStatus::Hidden),
+            busy: self.busy,
+            ..Self::new(config)
+        };
+    }
+
     /// The image to show right now.
     pub fn current(&self) -> CursorImageStatus {
         match (&self.busy, &self.image) {
@@ -184,5 +194,26 @@ impl Sprite {
             }
         }
         Self::new(&pixels, (size, size), (0, 0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_theme_does_not_change_what_is_shown() {
+        let mut cursor = Cursor::new(&config::Cursor::default());
+        cursor.image = CursorImageStatus::Named(CursorIcon::Text);
+        cursor.busy = Some(CursorIcon::Grabbing);
+        cursor.reconfigure(&config::Cursor {
+            size: 48,
+            ..Default::default()
+        });
+        assert_eq!(cursor.size, 48);
+        let named = CursorImageStatus::Named;
+        assert_eq!(cursor.current(), named(CursorIcon::Grabbing));
+        cursor.busy = None;
+        assert_eq!(cursor.current(), named(CursorIcon::Text));
     }
 }
