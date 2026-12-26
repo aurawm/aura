@@ -56,6 +56,8 @@ pub struct Window {
     workspace: usize,
     /// Outer rectangle, border included. `None` while tiled.
     floating: Option<Rect>,
+    /// Where it was floating before it had to fit on a screen of another size.
+    before: Option<Before>,
     slot: Rect,
     /// Everything in its slot in the order of the tabs, including the window
     /// itself and [`LANDING_SPOT`]. Empty if it has the slot to itself.
@@ -107,6 +109,45 @@ impl Window {
         let left = self.closing.map_or(1.0, |age| 1.0 - age / CLOSING_TIME);
         shown.clamp(0.0, 1.0) * left.clamp(0.0, 1.0)
     }
+
+    /// Takes a floating window from a screen that covered `from` to the same spot on
+    /// `screen`, and all of it into view if the sizes differ. On a screen of the size it
+    /// came from it is back where it was, unless somebody has moved it since.
+    fn take_over(&mut self, screen: &Screen, from: Rect) {
+        let Some(rect) = &mut self.floating else {
+            return;
+        };
+        let (corner, size) = (screen.area.min(), screen.area.size());
+        let position = rect.min() - from.min();
+        if from.size() == size {
+            *rect = Rect::from_min_size(corner + position, rect.size());
+            return;
+        }
+        let is_there = |before: &Before| (before.moved_to - position).length() < 1.0;
+        let before = self.before.take().filter(is_there).unwrap_or(Before {
+            position,
+            screen: from.size(),
+            moved_to: position,
+        });
+        *rect = Rect::from_min_size(corner + before.position, rect.size());
+        if before.screen != size {
+            *rect = rect.moved_inside(screen.usable);
+            self.before = Some(Before {
+                moved_to: rect.min() - corner,
+                ..before
+            });
+        }
+    }
+}
+
+/// Positions are relative to the top left corner of the screen.
+#[derive(Debug)]
+struct Before {
+    position: Vec2,
+    /// The size of the screen it was on.
+    screen: Vec2,
+    /// Where it was put instead. If it is not there any more, somebody has moved it.
+    moved_to: Vec2,
 }
 
 #[derive(Debug, Default)]
@@ -183,18 +224,6 @@ pub struct Screen {
     pub usable: Rect,
     /// The workspace it shows.
     pub workspace: usize,
-}
-
-impl Screen {
-    /// Where a floating window goes that comes from a screen covering `from`:
-    /// to the same spot, and all of it into view if the sizes differ.
-    fn take_over(&self, rect: Rect, from: Rect) -> Rect {
-        let rect = rect.translated(self.area.min() - from.min());
-        match from.size() == self.area.size() {
-            true => rect,
-            false => rect.moved_inside(self.usable),
-        }
-    }
 }
 
 /// What has happened in a step of time.
@@ -497,9 +526,7 @@ impl Shell {
             return;
         };
         for window in self.windows.values_mut().filter(|w| w.workspace == index) {
-            if let Some(rect) = &mut window.floating {
-                *rect = screen.take_over(*rect, from);
-            }
+            window.take_over(screen, from);
         }
     }
 
@@ -654,6 +681,7 @@ impl Shell {
             Window {
                 workspace: index,
                 floating,
+                before: None,
                 slot: floating.unwrap_or(usable),
                 tabs: Vec::new(),
                 covered: false,
@@ -1003,13 +1031,12 @@ impl Shell {
         let window = self.windows.get_mut(&id).expect("caller checked");
         window.workspace = index;
         let workspace = &mut self.workspaces[index];
-        match &mut window.floating {
-            Some(rect) => *rect = screen.take_over(*rect, from),
-            None => {
-                let beside = workspace.focus.last().copied();
-                let place = workspace.tree.place_for_new(beside, area, self.gap);
-                workspace.tree.insert(id, &place);
-            }
+        if window.is_floating() {
+            window.take_over(screen, from);
+        } else {
+            let beside = workspace.focus.last().copied();
+            let place = workspace.tree.place_for_new(beside, area, self.gap);
+            workspace.tree.insert(id, &place);
         }
         let joined = workspace.tree.tabs(id);
         if (workspace.fullscreen).is_some_and(|fullscreen| joined.contains(&fullscreen.id)) {

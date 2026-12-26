@@ -764,6 +764,113 @@ fn floating_windows_are_where_they_were_when_a_screen_comes_back() {
     }
 }
 
+/// Two screens, the second one smaller and with a bar, and a floating window on the
+/// first at `place`.
+fn desk_with_a_small_screen(place: Rect) -> Desk {
+    let mut desk = Desk::new(0);
+    let small = Rect::new(1600.0, 0.0, 800.0, 600.0);
+    desk.shell.add_screen("B".into(), small);
+    (desk.shell).update_screen("B", small, Rect::new(1600.0, 30.0, 800.0, 570.0));
+    desk.shell.pointer_moved(SCREEN.center());
+    let id = desk.open(Some(place.size()));
+    desk.wait(1.0);
+    desk.cursor = desk.slot(id.0).center();
+    desk.shell.begin_drag(id, desk.cursor, desk.now);
+    desk.move_to(place.center(), 0.5);
+    desk.wait(0.5);
+    desk.shell.end_drag(desk.now);
+    desk.wait(1.0);
+    assert_eq!(desk.slot(id.0), place);
+    desk
+}
+
+#[test]
+fn a_floating_window_gets_its_place_back_after_a_smaller_screen() {
+    for place in [
+        Rect::new(200.0, 100.0, 300.0, 200.0),
+        Rect::new(1250.0, 650.0, 300.0, 200.0),
+        // Partly out of sight.
+        Rect::new(1450.0, 800.0, 300.0, 200.0),
+        Rect::new(-120.0, 400.0, 300.0, 200.0),
+        // Too large for the other screen.
+        Rect::new(100.0, 50.0, 1400.0, 800.0),
+    ] {
+        let mut desk = desk_with_a_small_screen(place);
+        for is_looked_at in [false, true] {
+            desk.shell.remove_screen("A");
+            if is_looked_at {
+                desk.shell.switch_to(0);
+                desk.wait(1.0);
+                let there = desk.slot(1);
+                let Screen { area, usable, .. } = desk.shell.screens()[0].clone();
+                assert_eq!(there, there.moved_inside(usable));
+                // Bars come and go, which is no reason to move it.
+                desk.shell.update_screen("B", area, area);
+                assert_eq!(desk.slot(1), there);
+                desk.shell.update_screen("B", area, usable);
+                assert_eq!(desk.slot(1), there);
+                desk.shell.switch_to(1);
+            }
+            desk.shell.add_screen("A".into(), SCREEN);
+            desk.wait(1.0);
+            assert_eq!(desk.slot(1), place);
+            desk.assert_at_rest();
+        }
+
+        // It stays where somebody looks at it, until that screen shows it again.
+        desk.shell.remove_screen("A");
+        desk.shell.switch_to(0);
+        desk.shell.add_screen("A".into(), SCREEN);
+        assert!(desk.slot(1).x >= 1600.0);
+        desk.shell.pointer_moved(vec2(2000.0, 300.0));
+        desk.shell.switch_to(5);
+        desk.shell.pointer_moved(SCREEN.center());
+        desk.shell.switch_to(0);
+        assert_eq!(desk.slot(1), place);
+
+        // The same if the screen itself is smaller for a while, step by step.
+        for (w, h) in [(1280.0, 720.0), (800.0, 600.0), (1024.0, 768.0)] {
+            let area = Rect::new(0.0, 0.0, w, h);
+            desk.shell.update_screen("A", area, area);
+            assert_eq!(desk.slot(1), desk.slot(1).moved_inside(area));
+        }
+        desk.shell.update_screen("A", SCREEN, SCREEN);
+        assert_eq!(desk.slot(1), place);
+    }
+}
+
+#[test]
+fn a_floating_window_that_was_moved_meanwhile_stays_there() {
+    let place = Rect::new(1250.0, 650.0, 300.0, 200.0);
+    let mut desk = desk_with_a_small_screen(place);
+    let away = |desk: &mut Desk| {
+        desk.shell.remove_screen("A");
+        desk.shell.switch_to(0);
+        desk.wait(1.0);
+    };
+    let back = |desk: &mut Desk| {
+        desk.shell.switch_to(1);
+        desk.shell.add_screen("A".into(), SCREEN);
+        desk.wait(1.0);
+    };
+    // Another size is no other place, whoever has chosen it.
+    for size in [vec2(310.0, 190.0), vec2(340.0, 240.0)] {
+        away(&mut desk);
+        desk.shell.resize_floating(WindowId(1), size);
+        back(&mut desk);
+        assert_eq!(desk.slot(1), Rect::from_min_size(place.min(), size));
+    }
+
+    away(&mut desk);
+    let there = desk.slot(1);
+    desk.shell.focus(WindowId(1));
+    desk.shell.move_side(Side::Left);
+    let moved = desk.slot(1);
+    assert!(moved.x < there.x);
+    back(&mut desk);
+    assert_eq!(desk.slot(1), moved.translated(vec2(-1600.0, 0.0)));
+}
+
 #[test]
 fn a_second_screen_is_reached_by_dragging_and_by_keyboard() {
     let mut desk = Desk::new(2);
