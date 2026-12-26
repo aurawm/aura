@@ -99,6 +99,13 @@ becomes a ring that spreads from the outline of the slot and jolts each point of
 other windows it passes. The shell reports the impact, and `Aura::advance` hands its
 speed, size and place to `sound`, unless the screen is locked.
 
+**Fullscreen.** There are two kinds. In pseudo fullscreen a window has the slot it
+would have as the only tile, with everything that comes with a slot. In real
+fullscreen it covers the screen and is drawn without a frame. The shell also keeps
+who wanted it, the user or the program. A program is told that it is fullscreen if it
+asked or has the whole screen. If only the user has made its window larger, it keeps
+its controls, and does not notice more than a new size.
+
 **A sound.** While a window is in the hand or in the air, a thread keeps a
 connection to the sound server open and plays silence, so that the sound card is
 awake when something hits. A second after the last of it the thread hangs up. The

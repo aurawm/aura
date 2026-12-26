@@ -85,7 +85,9 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | … with `ctrl+shift` | make it a tab of the window on that side |
 | `mod+tab` | show the next tab, with `shift` the previous one |
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge |
-| `mod+space`, `mod+f`, `mod+q` | float, fullscreen, close |
+| `mod+space`, `mod+q` | float, close |
+| `mod+f` | fill the screen, but keep bars, margin and border |
+| `mod+shift+f` | give the window the whole screen |
 | `mod+1` to `9` | show a workspace, with `shift` send the window there |
 | `mod+shift+escape` | lock the screen |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
@@ -110,6 +112,9 @@ The file explains every option. `[physics]` is about how windows feel, and
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
   `[sound]` in the configuration makes them louder, softer or deeper, and
   `volume = 0` turns them off.
+- Programs that go fullscreen, such as a browser with a video, leave bars and the
+  margin visible as well. `mod+shift+f` gives them the whole screen, and
+  `fullscreen = "real"` under `[layout]` in the configuration always does.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
 - Programs can have a workspace of their own, or float in a corner. See `[[rule]]`

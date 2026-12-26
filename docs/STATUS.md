@@ -23,6 +23,9 @@ than people, and there is no release.
   windows. The hard one stayed flat and upright in every picture and stopped where it
   landed. Most other checks on this page were made while windows were still soft by
   default.
+- **Fullscreen**, both kinds, next to waybar. A test program wrote down its sizes and
+  what it was told. Firefox kept its toolbar when a key made it larger, hid it when it
+  went fullscreen by itself, and went back to the size it had before.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No
@@ -135,6 +138,7 @@ than people, and there is no release.
   AMD and NVIDIA.
 - Services that systemd starts. What aura tells it was only checked with a stand-in.
 - How hard windows feel in the hand of a person.
+- Games and video players in pseudo fullscreen.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - What impacts sound like to somebody who listens, and on real speakers. Only

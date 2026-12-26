@@ -178,10 +178,11 @@ impl Aura {
                     self.shell.toggle_floating(id);
                 }
             }
-            Action::ToggleFullscreen => {
+            Action::ToggleFullscreen(kind) => {
                 if let Some(id) = focused {
-                    let fullscreen = self.shell.is_fullscreen(id);
-                    self.shell.set_fullscreen(id, !fullscreen);
+                    let kind = kind.unwrap_or(self.config.layout.fullscreen);
+                    let is_on = self.shell.fullscreen_kind(id) == Some(kind);
+                    self.shell.set_fullscreen(id, (!is_on).then_some(kind));
                 }
             }
             Action::NextTab => self.shell.focus_tab(true),

@@ -75,6 +75,7 @@ use tracing::warn;
 
 use crate::backend::Backend;
 use crate::bars;
+use crate::config::FullscreenKind;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::Purpose;
 use crate::rules::Rule;
@@ -240,6 +241,8 @@ pub struct Plan {
     pub workspace: usize,
     pub floats: bool,
     pub fullscreen: bool,
+    /// Whether the program itself wants it to be, whatever the rules say.
+    pub asks_for_fullscreen: bool,
     /// The size its contents have to have while it floats, if it is not free to
     /// choose.
     pub size: Option<Size<i32, Logical>>,
@@ -267,13 +270,14 @@ impl Aura {
         let workspace = (parent.map(|parent| parent.workspace()))
             .or(rule.workspace)
             .unwrap_or_else(|| self.shell.active_workspace());
-        let wants_fullscreen =
-            || toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
+        let asks_for_fullscreen =
+            toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
         let room = self.room_on(workspace).map(|room| room.size());
         Plan {
             workspace,
             floats: rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
-            fullscreen: rule.fullscreen.unwrap_or_else(wants_fullscreen),
+            fullscreen: rule.fullscreen.unwrap_or(asks_for_fullscreen),
+            asks_for_fullscreen,
             size: rule.size.map(|size| {
                 let [w, h] = size.map(|length| f64::from(length.get()));
                 let room = room.unwrap_or(vec2(w, h));
@@ -299,13 +303,23 @@ impl Aura {
         let plan = self.plan_for(toplevel);
         let floats = plan.floats;
         if !toplevel.is_initial_configure_sent() {
-            let screen = self.shell.workspace(plan.workspace).screen;
-            let screen = self.shell.screens().get(screen);
-            let size = match (plan.fullscreen, floats) {
-                (true, _) => screen.map(|screen| screen.area.size().into()),
-                (false, true) => plan.size,
-                (false, false) => (self.shell.slot_for_new(plan.workspace))
-                    .map(|(slot, has_tabs)| self.inside(slot, has_tabs).size().into()),
+            let index = self.shell.workspace(plan.workspace).screen;
+            let screen = self.shell.screens().get(index);
+            let kind = plan.fullscreen.then_some(self.config.layout.fullscreen);
+            let fills = kind == Some(FullscreenKind::Pseudo);
+            let covers = kind == Some(FullscreenKind::Real);
+            let slot = || self.shell.slot_for_new(plan.workspace);
+            let size = match (kind, floats) {
+                (Some(FullscreenKind::Real), _) => screen.map(|screen| screen.area.size().into()),
+                (Some(FullscreenKind::Pseudo), _) => screen.map(|_| {
+                    let has_tabs = !floats && slot().is_some_and(|(_, has_tabs)| has_tabs);
+                    let area = self.shell.tiling_area(index);
+                    self.inside(area, has_tabs).size().into()
+                }),
+                (None, true) => plan.size,
+                (None, false) => {
+                    slot().map(|(slot, has_tabs)| self.inside(slot, has_tabs).size().into())
+                }
             };
             if let Some(output) = screen.and_then(|screen| self.output_named(&screen.name)) {
                 let surface = toplevel.wl_surface();
@@ -314,11 +328,11 @@ impl Aura {
             toplevel.with_pending_state(|state| {
                 state.size = size;
                 state.bounds = self.room_on(plan.workspace).map(|room| room.size().into());
-                match plan.fullscreen {
+                match covers || (fills && plan.asks_for_fullscreen) {
                     true => state.states.set(State::Fullscreen),
                     false => state.states.unset(State::Fullscreen),
                 };
-                if !floats {
+                if !floats || fills {
                     state.states.set(State::TiledLeft);
                     state.states.set(State::TiledRight);
                     state.states.set(State::TiledTop);
@@ -660,7 +674,8 @@ impl XdgShellHandler for Aura {
 impl Aura {
     fn request_fullscreen(&mut self, surface: &ToplevelSurface, fullscreen: bool) {
         if let Some(id) = self.window_of(surface.wl_surface()) {
-            self.shell.set_fullscreen(id, fullscreen);
+            let kind = fullscreen.then_some(self.config.layout.fullscreen);
+            self.shell.request_fullscreen(id, kind);
             self.describe(id);
             self.needs_redraw = true;
         } else {

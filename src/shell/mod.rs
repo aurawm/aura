@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::config::{Config, WORKSPACES};
+use crate::config::{Config, FullscreenKind, WORKSPACES};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::{self, Side, Tabs, Tree};
 use crate::physics::{Body, Event, Impact, World};
@@ -109,11 +109,23 @@ struct Workspace {
     tree: Tree<WindowId>,
     /// Least to most recently focused.
     focus: Vec<WindowId>,
-    fullscreen: Option<WindowId>,
+    fullscreen: Option<Fullscreen>,
     /// The screen it is on, or was on last.
     screen: usize,
     /// The screen it had to leave, for when that one comes back.
     home: Option<Home>,
+}
+
+/// The window that covers the others of its workspace.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Fullscreen {
+    id: WindowId,
+    kind: FullscreenKind,
+    /// Whether the user wants it to be that large.
+    by_user: bool,
+    /// Whether the program has asked for it, and shows something else than usual
+    /// for as long as it lasts.
+    by_program: bool,
 }
 
 impl Workspace {
@@ -128,9 +140,15 @@ impl Workspace {
         self.focus.retain(|other| *other != id);
         self.focus.push(id);
         if let Some(fullscreen) = &mut self.fullscreen
-            && self.tree.tabs(id).contains(fullscreen)
+            && fullscreen.id != id
+            && self.tree.tabs(id).contains(&fullscreen.id)
         {
-            *fullscreen = id;
+            *fullscreen = Fullscreen {
+                id,
+                kind: fullscreen.kind,
+                by_user: true,
+                by_program: false,
+            };
         }
     }
 }
@@ -246,15 +264,36 @@ impl Shell {
         self.world.is_awake() || self.drag.is_some()
     }
 
-    pub fn is_fullscreen(&self, id: WindowId) -> bool {
-        self.windows
-            .get(&id)
-            .is_some_and(|w| self.workspaces[w.workspace].fullscreen == Some(id))
+    fn fullscreen(&self, id: WindowId) -> Option<Fullscreen> {
+        let window = self.windows.get(&id)?;
+        let fullscreen = self.workspaces[window.workspace].fullscreen;
+        fullscreen.filter(|fullscreen| fullscreen.id == id)
     }
 
-    /// The fullscreen window a screen shows, if any.
-    pub fn fullscreen_on(&self, screen: usize) -> Option<WindowId> {
-        self.workspaces[self.screens.get(screen)?.workspace].fullscreen
+    pub fn fullscreen_kind(&self, id: WindowId) -> Option<FullscreenKind> {
+        self.fullscreen(id).map(|fullscreen| fullscreen.kind)
+    }
+
+    /// Whether it is fullscreen in one way or another.
+    pub fn is_fullscreen(&self, id: WindowId) -> bool {
+        self.fullscreen(id).is_some()
+    }
+
+    /// Whether a window has a whole screen to itself, without a border or tabs.
+    pub fn covers_screen(&self, id: WindowId) -> bool {
+        self.fullscreen_kind(id) == Some(FullscreenKind::Real)
+    }
+
+    /// Whether the program should know that its window is fullscreen. If only the
+    /// user has made it larger it goes on as usual, with all of its controls.
+    pub fn is_fullscreen_to_program(&self, id: WindowId) -> bool {
+        self.covers_screen(id) || self.fullscreen(id).is_some_and(|f| f.by_program)
+    }
+
+    /// The window that covers a whole screen, if any.
+    pub fn covering(&self, screen: usize) -> Option<WindowId> {
+        let fullscreen = self.workspaces[self.screens.get(screen)?.workspace].fullscreen?;
+        (fullscreen.kind == FullscreenKind::Real).then_some(fullscreen.id)
     }
 
     /// The screen whose workspace a window is on.
@@ -327,7 +366,7 @@ impl Shell {
         let window = &self.windows[&id];
         let height = self.tab_height_in(window.slot);
         let is_above = point.y < window.slot.y + self.border + height;
-        if window.tabs.is_empty() || height == 0.0 || !is_above || self.is_fullscreen(id) {
+        if window.tabs.is_empty() || height == 0.0 || !is_above || self.covers_screen(id) {
             return None;
         }
         let index = layout::tab_index(window.slot, window.tabs.len(), point.x);
@@ -472,7 +511,8 @@ impl Shell {
             .map_or(0, |screen| screen.workspace)
     }
 
-    fn tiling_area(&self, screen: usize) -> Rect {
+    /// The part of a screen that tiles share.
+    pub fn tiling_area(&self, screen: usize) -> Rect {
         self.screens[screen].usable.inset(self.margin)
     }
 
@@ -578,9 +618,7 @@ impl Shell {
         for workspace in &mut self.workspaces {
             workspace.tree.remove(id);
             workspace.focus.retain(|other| *other != id);
-            if workspace.fullscreen == Some(id) {
-                workspace.fullscreen = None;
-            }
+            workspace.fullscreen.take_if(|f| f.id == id);
         }
     }
 
@@ -596,6 +634,10 @@ impl Shell {
     /// Focuses a window and brings it to the front.
     pub fn focus(&mut self, id: WindowId) {
         self.hover(id);
+        self.raise(id);
+    }
+
+    fn raise(&mut self, id: WindowId) {
         if let Some(index) = self.stack.iter().position(|other| *other == id) {
             self.stack.remove(index);
             self.stack.push(id);
@@ -761,20 +803,57 @@ impl Shell {
         }
     }
 
-    pub fn set_fullscreen(&mut self, id: WindowId, fullscreen: bool) {
+    /// What the user wants, which is also what happens.
+    pub fn set_fullscreen(&mut self, id: WindowId, kind: Option<FullscreenKind>) {
+        let by_program = self.fullscreen(id).is_some_and(|now| now.by_program);
+        let next = kind.map(|kind| Fullscreen {
+            id,
+            kind,
+            by_user: true,
+            by_program,
+        });
+        self.change_fullscreen(id, next);
+    }
+
+    /// What the program asks for. It cannot take away the room that the user has
+    /// given it.
+    pub fn request_fullscreen(&mut self, id: WindowId, kind: Option<FullscreenKind>) {
+        let now = self.fullscreen(id);
+        let next = match kind {
+            Some(kind) => Some(Fullscreen {
+                id,
+                kind: match now {
+                    Some(now) if now.kind == FullscreenKind::Real => now.kind,
+                    _ => kind,
+                },
+                by_user: now.is_some_and(|now| now.by_user),
+                by_program: true,
+            }),
+            None => now
+                .filter(|now| now.by_user && now.kind == FullscreenKind::Pseudo)
+                .map(|now| Fullscreen {
+                    by_program: false,
+                    ..now
+                }),
+        };
+        self.change_fullscreen(id, next);
+    }
+
+    fn change_fullscreen(&mut self, id: WindowId, next: Option<Fullscreen>) {
         let Some(window) = self.windows.get(&id) else {
             return;
         };
+        if self.fullscreen(id) == next {
+            return;
+        }
         let workspace = &mut self.workspaces[window.workspace];
-        match (workspace.fullscreen == Some(id), fullscreen) {
-            (false, true) => {
-                workspace.fullscreen = Some(id);
-                if window.covered {
-                    workspace.promote(id);
-                }
+        workspace.fullscreen = next;
+        if next.is_some() {
+            if window.covered {
+                workspace.promote(id);
             }
-            (true, false) => workspace.fullscreen = None,
-            _ => return,
+            // Floating windows go below it, until somebody wants to see them.
+            self.raise(id);
         }
         self.arrange();
     }
@@ -852,7 +931,7 @@ impl Shell {
             }
         }
         let joined = workspace.tree.tabs(id);
-        if (workspace.fullscreen).is_some_and(|fullscreen| joined.contains(&fullscreen)) {
+        if (workspace.fullscreen).is_some_and(|fullscreen| joined.contains(&fullscreen.id)) {
             workspace.fullscreen = None;
         }
         workspace.promote(id);
@@ -887,9 +966,15 @@ impl Shell {
                 .map(|(ids, _)| workspace.shown(ids))
                 .collect();
             let fullscreen = workspace.fullscreen;
-            let area = screen.area;
+            let (whole, area) = (screen.area, self.tiling_area(workspace.screen));
             let settle = |id: WindowId, slot: Rect| {
-                let slot = if fullscreen == Some(id) { area } else { slot };
+                let slot = match fullscreen.filter(|fullscreen| fullscreen.id == id) {
+                    Some(fullscreen) => match fullscreen.kind {
+                        FullscreenKind::Pseudo => area,
+                        FullscreenKind::Real => whole,
+                    },
+                    None => slot,
+                };
                 slot.translated(shift)
             };
             for ((ids, slot), shown) in slots.into_iter().zip(shown) {

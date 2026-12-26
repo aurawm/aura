@@ -69,6 +69,18 @@ impl Default for Config {
 pub struct Layout {
     pub gap: u16,
     pub margin: u16,
+    pub fullscreen: FullscreenKind,
+}
+
+/// What fullscreen means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FullscreenKind {
+    /// A window is as large as if it was the only tile. Its border, the margin and
+    /// bars stay.
+    Pseudo,
+    /// A window has the whole screen to itself.
+    Real,
 }
 
 impl Default for Layout {
@@ -76,6 +88,7 @@ impl Default for Layout {
         Self {
             gap: 10,
             margin: 10,
+            fullscreen: FullscreenKind::Pseudo,
         }
     }
 }
@@ -393,7 +406,8 @@ pub enum Action {
     Spawn(String),
     Close,
     ToggleFloating,
-    ToggleFullscreen,
+    /// As configured, unless it says which kind.
+    ToggleFullscreen(Option<FullscreenKind>),
     NextTab,
     PreviousTab,
     Focus(Side),
@@ -429,6 +443,14 @@ impl FromStr for Action {
             Some(number @ 1..=WORKSPACES) => Ok(number - 1),
             _ => bail!("\"{name}\" needs a workspace number from 1 to {WORKSPACES}"),
         };
+        let fullscreen = || {
+            Ok(match argument {
+                None => None,
+                Some("pseudo") => Some(FullscreenKind::Pseudo),
+                Some("real") => Some(FullscreenKind::Real),
+                Some(other) => bail!("\"{name}\" is either pseudo or real, not \"{other}\""),
+            })
+        };
         let action = match name {
             "spawn" => match argument {
                 Some(command) => return Ok(Self::Spawn(command.to_owned())),
@@ -440,12 +462,12 @@ impl FromStr for Action {
             "resize" => return Ok(Self::Resize(side()?)),
             "workspace" => return Ok(Self::Workspace(workspace()?)),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
+            "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
             "terminal" => Self::Terminal,
             "launcher" => Self::Launcher,
             "lock" => Self::Lock,
             "close" => Self::Close,
             "toggle-floating" => Self::ToggleFloating,
-            "toggle-fullscreen" => Self::ToggleFullscreen,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,
             "reload" => Self::Reload,
@@ -661,7 +683,14 @@ mod tests {
         let logo_shift = pressed(false, false, true, true);
         let action = |key, mods| config.binds.action(key, mods, Modifier::Super);
         assert_eq!(action(Keysym::q, &logo), None);
-        assert_eq!(action(Keysym::f, &logo), Some(&Action::ToggleFullscreen));
+        assert_eq!(
+            action(Keysym::f, &logo),
+            Some(&Action::ToggleFullscreen(None))
+        );
+        assert_eq!(
+            action(Keysym::f, &logo_shift),
+            Some(&Action::ToggleFullscreen(Some(FullscreenKind::Real)))
+        );
         assert_eq!(
             action(Keysym::Return, &logo_shift),
             Some(&Action::Spawn("kitty --title 'a b'".into()))
@@ -718,6 +747,7 @@ mod tests {
             ("[theme]\nbackground = \"blue\"", "not a colour"),
             ("[output.DP-1]\nmode = \"big\"", "not a mode"),
             ("[input.touchpad]\ncarry-fingers = 2", "3 or 4 fingers"),
+            ("[layout]\nfullscreen = \"fake\"", "pseudo"),
             ("[[rule]]\nworkspace = 2", "needs an app-id or a title"),
             ("[[rule]]\napp-id = \"a\"\nworkspace = 0", "no workspace 0"),
             ("[[rule]]\napp-id = \"a\"\nworkspce = 2", "workspce"),
@@ -734,6 +764,10 @@ mod tests {
             ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 9"),
             ("[binds]\n\"mod+x\" = \"focus sideways\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"close all\"", "takes no argument"),
+            (
+                "[binds]\n\"mod+x\" = \"toggle-fullscreen half\"",
+                "either pseudo or real",
+            ),
         ] {
             let error = toml::from_str::<Config>(text).unwrap_err().to_string();
             assert!(error.contains(expected), "{text:?} gave: {error}");

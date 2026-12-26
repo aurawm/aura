@@ -36,7 +36,7 @@ use tracing::{debug, info, warn};
 use crate::backend::{self, Backend};
 use crate::bars::Bar;
 use crate::capture::Captures;
-use crate::config::{self, Config};
+use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
 use crate::lock::Lock;
@@ -334,7 +334,7 @@ impl Aura {
     /// Where the contents of a window belong on screen.
     pub fn contents(&self, id: WindowId) -> Option<Rect> {
         let window = self.shell.window(id)?;
-        Some(match self.shell.is_fullscreen(id) {
+        Some(match self.shell.covers_screen(id) {
             true => window.slot(),
             false => self.inside(window.slot(), !window.tabs().is_empty()),
         })
@@ -373,8 +373,11 @@ impl Aura {
         let position = plan.position;
         let floating = plan.floats.then_some(Floating { size, position });
         let id = self.shell.open(plan.workspace, floating);
-        if plan.fullscreen {
-            self.shell.set_fullscreen(id, true);
+        let kind = Some(self.config.layout.fullscreen);
+        match (plan.fullscreen, plan.asks_for_fullscreen) {
+            (true, true) => self.shell.request_fullscreen(id, kind),
+            (true, false) => self.shell.set_fullscreen(id, kind),
+            (false, _) => {}
         }
         if is_awaited {
             self.shell.show(id);
@@ -411,17 +414,18 @@ impl Aura {
         let Some(toplevel) = window.and_then(|window| window.toplevel()) else {
             return;
         };
-        let floats = self.shell.window(id).is_some_and(|w| w.is_floating());
+        let fills = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
+        let is_tile = fills || self.shell.window(id).is_some_and(|w| !w.is_floating());
         toplevel.with_pending_state(|state| {
             state.size = Some(size);
             for (flag, on) in [
                 (State::Activated, self.shell.focused() == Some(id)),
-                (State::Fullscreen, self.shell.is_fullscreen(id)),
+                (State::Fullscreen, self.shell.is_fullscreen_to_program(id)),
                 (State::Resizing, self.shell.is_resizing(id)),
-                (State::TiledLeft, !floats),
-                (State::TiledRight, !floats),
-                (State::TiledTop, !floats),
-                (State::TiledBottom, !floats),
+                (State::TiledLeft, is_tile),
+                (State::TiledRight, is_tile),
+                (State::TiledTop, is_tile),
+                (State::TiledBottom, is_tile),
             ] {
                 match on {
                     true => state.states.set(flag),
@@ -501,7 +505,7 @@ impl Aura {
             })
         };
 
-        let covered = self.shell.fullscreen_on(index).is_some();
+        let covered = self.shell.covering(index).is_some();
         panel(Layer::Overlay)
             .or_else(menu)
             .or_else(|| (!covered).then(|| panel(Layer::Top)).flatten())

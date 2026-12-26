@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::FullscreenKind::{Pseudo, Real};
 use crate::physics::surface;
 
 const SCREEN: Rect = Rect::new(0.0, 0.0, 1600.0, 900.0);
@@ -270,7 +271,7 @@ fn a_thrown_window_goes_where_it_is_told_to_in_mid_flight() {
     desk.assert_at_rest();
 
     let mut desk = thrown();
-    desk.shell.set_fullscreen(id, true);
+    desk.shell.set_fullscreen(id, Some(Real));
     desk.wait(3.0);
     assert_eq!(desk.slot(2), SCREEN);
     desk.assert_at_rest();
@@ -391,14 +392,92 @@ fn a_carried_window_may_close_and_a_screen_may_go_away() {
 #[test]
 fn fullscreen_covers_the_screen_and_gives_the_tile_back() {
     let mut desk = Desk::new(2);
-    desk.shell.set_fullscreen(WindowId(1), true);
+    desk.shell.set_fullscreen(WindowId(1), Some(Real));
     assert_eq!(desk.slots(), [SCREEN, RIGHT]);
     assert_eq!(desk.shell.window_at(RIGHT.center()), Some(WindowId(1)));
     desk.shell.focus(WindowId(1));
     desk.shell.focus_side(Side::Right);
     assert_eq!(desk.shell.focused(), Some(WindowId(1)), "2 is covered");
-    desk.shell.set_fullscreen(WindowId(1), false);
+    desk.shell.set_fullscreen(WindowId(1), None);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
+}
+
+#[test]
+fn pseudo_fullscreen_leaves_room_for_bars_and_the_margin() {
+    let mut desk = Desk::new(2);
+    let usable = Rect::new(0.0, 30.0, 1600.0, 870.0);
+    desk.shell.update_screen("A", SCREEN, usable);
+    let tiles = desk.slots();
+    let floating = desk.open(Some(vec2(400.0, 300.0)));
+    desk.wait(2.0);
+
+    desk.shell.hover(WindowId(1));
+    desk.shell.set_fullscreen(WindowId(1), Some(Pseudo));
+    assert_eq!(desk.slot(1), usable.inset(10.0));
+    assert_eq!(desk.shell.covering(0), None, "bars are not covered");
+    assert!(!desk.shell.covers_screen(WindowId(1)), "it has a border");
+    let center = desk.slot(floating.0).center();
+    assert_eq!(desk.shell.window_at(center), Some(WindowId(1)));
+    desk.wait(2.0);
+    desk.assert_at_rest();
+
+    desk.shell.set_fullscreen(WindowId(1), Some(Real));
+    assert_eq!(desk.slot(1), SCREEN);
+    assert_eq!(desk.shell.covering(0), Some(WindowId(1)));
+    desk.shell.set_fullscreen(WindowId(1), Some(Pseudo));
+    assert_eq!(desk.slot(1), usable.inset(10.0));
+    desk.shell.set_fullscreen(WindowId(1), None);
+    assert_eq!(desk.slots()[..2], tiles);
+    assert_eq!(desk.shell.window_at(center), Some(floating));
+}
+
+#[test]
+fn a_program_knows_about_fullscreen_if_it_asked_or_has_the_whole_screen() {
+    let id = WindowId(1);
+    let mut desk = Desk::new(2);
+    let knows = |desk: &Desk| desk.shell.is_fullscreen_to_program(id);
+    let area = SCREEN.inset(10.0);
+
+    desk.shell.set_fullscreen(id, Some(Pseudo));
+    assert_eq!((desk.slot(1), knows(&desk)), (area, false));
+    // A video in a window that the user has made larger already.
+    desk.shell.request_fullscreen(id, Some(Pseudo));
+    assert_eq!((desk.slot(1), knows(&desk)), (area, true));
+    desk.shell.request_fullscreen(id, None);
+    assert_eq!((desk.slot(1), knows(&desk)), (area, false));
+    desk.shell.request_fullscreen(id, None);
+    assert_eq!(desk.slot(1), area, "it was the user who wanted that");
+    desk.shell.set_fullscreen(id, None);
+    assert_eq!(desk.slot(1), LEFT);
+
+    // A video in an ordinary window.
+    desk.shell.request_fullscreen(id, Some(Pseudo));
+    assert_eq!((desk.slot(1), knows(&desk)), (area, true));
+    desk.shell.set_fullscreen(id, Some(Real));
+    assert_eq!((desk.slot(1), knows(&desk)), (SCREEN, true));
+    desk.shell.request_fullscreen(id, Some(Pseudo));
+    assert_eq!(desk.slot(1), SCREEN, "asking again takes nothing away");
+    desk.shell.request_fullscreen(id, None);
+    assert_eq!((desk.slot(1), knows(&desk)), (LEFT, false));
+
+    desk.shell.set_fullscreen(id, Some(Real));
+    assert!(knows(&desk));
+    desk.shell.request_fullscreen(id, None);
+    assert_eq!(desk.slot(1), LEFT, "a program can always leave the screen");
+}
+
+#[test]
+fn a_window_pulled_out_of_fullscreen_is_not_in_the_way() {
+    for kind in [Pseudo, Real] {
+        let mut desk = Desk::new(2);
+        desk.shell.set_fullscreen(WindowId(1), Some(kind));
+        desk.wait(2.0);
+        desk.grab(1, vec2(0.5, 0.05));
+        desk.move_to(desk.cursor + vec2(300.0, 200.0), 1.0);
+        assert!(!desk.shell.is_fullscreen(WindowId(1)));
+        let size = desk.shell.body(WindowId(1)).unwrap().extent();
+        assert!((size - LEFT.size()).length() < 5.0, "it is {size:?}");
+    }
 }
 
 #[test]
@@ -698,16 +777,26 @@ fn a_slot_shows_the_tab_used_last_when_one_goes_away() {
 #[test]
 fn fullscreen_goes_from_tab_to_tab() {
     let mut desk = desk_with_tabs();
-    desk.shell.set_fullscreen(WindowId(2), true);
+    desk.shell.set_fullscreen(WindowId(2), Some(Real));
     desk.shell.focus_tab(true);
     assert!(desk.shell.is_fullscreen(WindowId(1)));
     assert_eq!(desk.slot(1), SCREEN);
     assert_eq!(desk.shown(), [1]);
     assert_eq!(desk.shell.tab_at(vec2(800.0, 12.0)), None, "no tabs there");
 
+    // With a border there is room for tabs, too.
+    desk.shell.set_fullscreen(WindowId(1), Some(Pseudo));
+    assert_eq!(desk.slot(1), SCREEN.inset(10.0));
+    assert!(desk.shell.tab_at(vec2(800.0, 22.0)).is_some());
+    desk.shell.request_fullscreen(WindowId(1), Some(Pseudo));
+    desk.shell.focus_tab(true);
+    assert_eq!((desk.slot(2), desk.shown()), (SCREEN.inset(10.0), vec![2]));
+    assert!(!desk.shell.is_fullscreen_to_program(WindowId(2)));
+    desk.shell.focus_tab(true);
+
     // A client may ask for it while nobody sees it.
-    desk.shell.set_fullscreen(WindowId(1), false);
-    desk.shell.set_fullscreen(WindowId(2), true);
+    desk.shell.set_fullscreen(WindowId(1), None);
+    desk.shell.set_fullscreen(WindowId(2), Some(Real));
     assert_eq!(desk.shown(), [2]);
 
     // A window that is sent here is seen.
@@ -716,7 +805,7 @@ fn fullscreen_goes_from_tab_to_tab() {
     desk.shell.send_to(0);
     desk.shell.switch_to(0);
     assert_eq!(desk.shown(), [sent.0]);
-    assert_eq!(desk.shell.fullscreen_on(0), None);
+    assert_eq!(desk.shell.covering(0), None);
 }
 
 /// It is only stuck to its slot at first, and still one of the tabs there.
@@ -725,7 +814,7 @@ fn a_tab_in_the_hand_can_be_shown_again_after_another_one_was() {
     let mut desk = desk_with_tabs();
     desk.shell.focus(WindowId(2));
     desk.grab(2, vec2(0.5, 0.5));
-    desk.shell.set_fullscreen(WindowId(1), true);
+    desk.shell.set_fullscreen(WindowId(1), Some(Pseudo));
     assert!(!desk.shell.window(WindowId(1)).unwrap().is_covered());
     desk.shell.hover(WindowId(2));
     assert!(desk.shell.window(WindowId(1)).unwrap().is_covered());
@@ -738,11 +827,11 @@ fn a_window_dropped_on_another_screen_leaves_no_fullscreen_behind() {
     desk.shell.add_screen("B".into(), right);
     let id = desk.open(Some(vec2(400.0, 300.0)));
     desk.grab(id.0, vec2(0.5, 0.5));
-    desk.shell.set_fullscreen(id, true);
+    desk.shell.request_fullscreen(id, Some(Real));
     desk.move_to(right.center(), 0.3);
     desk.shell.end_drag(desk.now);
     assert_eq!(desk.shell.screen_of(id), Some(1));
-    assert_eq!([0, 1].map(|i| desk.shell.fullscreen_on(i)), [None; 2]);
+    assert_eq!([0, 1].map(|screen| desk.shell.covering(screen)), [None; 2]);
 }
 
 /// Whatever happens in whatever order, no window may get lost or overlap.
@@ -781,7 +870,13 @@ fn random_use_keeps_the_shell_consistent() {
             }
             (2, Some(id)) if ids.len() > 4 => desk.shell.close(id),
             (3, Some(id)) => desk.shell.toggle_floating(id),
-            (4, Some(id)) => desk.shell.set_fullscreen(id, random(2) == 0),
+            (4, Some(id)) => {
+                let kind = [None, Some(Pseudo), Some(Real)][random(3)];
+                match random(2) {
+                    0 => desk.shell.set_fullscreen(id, kind),
+                    _ => desk.shell.request_fullscreen(id, kind),
+                }
+            }
             (5, _) if random(3) == 0 => desk.shell.show_workspace(random(4)),
             (5, _) => desk.shell.switch_to(random(4)),
             (6, _) => desk.shell.send_to(random(4)),
@@ -852,7 +947,7 @@ fn random_use_keeps_the_shell_consistent() {
                     assert_eq!(tabs, expected, "step {step}: {id:?}");
                 }
             }
-            if let Some(id) = workspace.fullscreen {
+            if let Some(Fullscreen { id, .. }) = workspace.fullscreen {
                 let covered = shell.windows[&id].covered;
                 assert!(!covered, "step {step}: {id:?} is fullscreen");
             }

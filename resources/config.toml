@@ -23,6 +23,10 @@ autostart = []
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
 margin = 10
+# What fullscreen means, for the key, for programs that ask for it and for rules.
+# "pseudo" makes a window as large as if it was the only tile: its border, the margin
+# and bars stay. "real" gives it the whole screen.
+fullscreen = "pseudo"
 
 [theme]
 background = "#14151f"
@@ -211,6 +215,9 @@ bounce = 0.0
 # next-tab, previous-tab, workspace <1-9>, send-to <1-9>, reload, quit, none. A
 # side is left, right, up or down.
 #
+# "toggle-fullscreen" does what [layout] says. "toggle-fullscreen real" and
+# "toggle-fullscreen pseudo" do the same whatever it says.
+#
 # "join" puts a window into the slot on that side, where both become tabs. "move"
 # takes a tab out again and puts it on that side of the slot.
 #
@@ -222,6 +229,7 @@ bounce = 0.0
 "mod+q" = "close"
 "mod+space" = "toggle-floating"
 "mod+f" = "toggle-fullscreen"
+"mod+shift+f" = "toggle-fullscreen real"
 
 "mod+h" = "focus left"
 "mod+j" = "focus down"

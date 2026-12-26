@@ -39,6 +39,9 @@ headings that have no entries for a release.
   they open on, and whether they float, where, and how large.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
+- Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
+  ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
+  "real"` under `[layout]` makes that the default.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and
   position can be configured.
 - Notifications, screen sharing and other services that D-Bus or systemd start find

@@ -55,7 +55,7 @@ impl Shell {
     }
 
     pub fn begin_drag(&mut self, id: WindowId, cursor: Vec2, now: f64) {
-        self.set_fullscreen(id, false);
+        self.set_fullscreen(id, None);
         if self.drag.is_none() {
             // A tab has to be shown before it can be held.
             self.focus(id);
@@ -162,7 +162,7 @@ impl Shell {
     pub(super) fn move_to_workspace(&mut self, id: WindowId, index: usize) {
         for workspace in &mut self.workspaces {
             workspace.focus.retain(|other| *other != id);
-            workspace.fullscreen.take_if(|fullscreen| *fullscreen == id);
+            workspace.fullscreen.take_if(|f| f.id == id);
         }
         self.workspaces[index].fullscreen = None;
         self.windows.get_mut(&id).expect("caller checked").workspace = index;

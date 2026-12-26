@@ -259,7 +259,7 @@ impl Director<'_> {
             self.menus(*id);
         }
 
-        let fullscreen = shell.fullscreen_on(self.index);
+        let fullscreen = shell.covering(self.index);
         if let Some(id) = fullscreen
             && shell.body(id).is_some_and(|body| !body.is_awake())
             && self.fullscreen(id)
@@ -339,7 +339,7 @@ impl Director<'_> {
             .map(|s| s.into_owned());
         if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
             let mut origin = body.upright_rect().min();
-            if !self.shell.is_fullscreen(id) {
+            if !self.shell.covers_screen(id) {
                 let border = self.theme.border_width.into();
                 origin += vec2(border, border + self.tab_height(id));
             }
@@ -403,7 +403,7 @@ impl Director<'_> {
         });
 
         let mut framed = 1.0;
-        if self.shell.is_fullscreen(id) {
+        if self.shell.covers_screen(id) {
             let area = self.screen.area;
             let missing = (body.upright_rect().min() - area.min()).length()
                 + (body.upright_rect().max() - area.max()).length();
