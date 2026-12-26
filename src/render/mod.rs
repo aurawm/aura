@@ -181,6 +181,8 @@ struct Pose {
     upright: Option<Rect>,
     nodes: Nodes,
     size: Vec2,
+    /// How far it is tilted in depth, in radians.
+    tilt: Vec2,
     lift: f64,
     glow: f64,
     radius: f64,
@@ -459,6 +461,7 @@ impl Director<'_> {
             flat,
             upright: upright(&nodes),
             nodes,
+            tilt: body.swung(),
             size: match flat {
                 Some(rect) => vec2(rect.size.w.into(), rect.size.h.into()),
                 None => body.extent() * self.scale,
@@ -570,6 +573,8 @@ impl Director<'_> {
             contents: shown,
             head: pose.head,
             supersample: !pose.is_life_size(),
+            tilt: pose.tilt,
+            glare: f64::from(theme.glare).clamp(0.0, 1.0),
             offset: Vec2::ZERO,
             spread: 0.0,
         };
@@ -606,6 +611,8 @@ impl Director<'_> {
             contents: Vec2::ZERO,
             head: 0.0,
             supersample: false,
+            tilt: Vec2::ZERO,
+            glare: 0.0,
             offset: vec2(0.0, fall),
             spread,
         };
@@ -637,6 +644,8 @@ impl Director<'_> {
             contents: Vec2::ZERO,
             head: 0.0,
             supersample: false,
+            tilt: Vec2::ZERO,
+            glare: 0.0,
             offset: Vec2::ZERO,
             spread: 0.0,
         };
@@ -699,6 +708,7 @@ mod tests {
             upright: upright(&nodes),
             nodes,
             size,
+            tilt: Vec2::ZERO,
             lift: 0.0,
             glow: 0.0,
             radius: 0.0,

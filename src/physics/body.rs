@@ -258,7 +258,6 @@ impl Body {
     }
 
     /// How far it is tilted in depth, in radians, towards the side further away.
-    #[cfg(test)]
     pub fn swung(&self) -> Vec2 {
         self.swing.value
     }

@@ -63,6 +63,34 @@ vec4 contents(vec2 p) {
 #ifdef SHADOW
 uniform vec2 u_offset;
 uniform float u_spread;
+#else
+// How far the window is tilted, in radians, towards the side further away.
+uniform vec2 u_tilt;
+uniform float u_glare;
+
+// A window is a pane of glass, and glass is a mirror. While it lies flat it has
+// nothing to show there, but when it tilts a lamp comes into view on the side that
+// is further away, and wanders across the pane the more it tilts. The side that
+// turns away from the light gets darker, the other one brighter.
+vec4 lit(vec4 color, vec2 p) {
+    float tilt = length(u_tilt);
+    if (u_glare * tilt < 0.001) {
+        return color;
+    }
+    // From -1 on the near edge to 1 on the far one. The lamp hangs a little askew.
+    vec2 away = u_tilt / tilt;
+    vec2 place = 2.0 * p / u_size - 1.0;
+    float along = dot(place, away) / (abs(away.x) + abs(away.y));
+    float across = dot(place, vec2(-away.y, away.x));
+    float lamp = 1.35 - 2.4 * tilt + 0.22 * across;
+    float strength = u_glare * smoothstep(0.02, 0.35, tilt);
+    // Sharp in the middle, with a soft glow around it.
+    float off = (along - lamp) * (along - lamp);
+    float shine = strength * (0.55 * exp(-off / 0.017) + 0.45 * exp(-off / 0.25));
+    color.rgb *= 1.0 - 0.6 * strength * max(along, 0.0);
+    color.rgb += (color.a - color.rgb) * clamp(shine, 0.0, 1.0);
+    return color;
+}
 #endif
 
 void main() {
@@ -96,6 +124,6 @@ void main() {
 
     float along = clamp(dot(v_local / u_size, vec2(0.5)), 0.0, 1.0);
     vec4 border = mix(u_color, u_color_end, along);
-    gl_FragColor = mix(border, inside, inner) * (outer * u_alpha);
+    gl_FragColor = lit(mix(border, inside, inner), v_local) * (outer * u_alpha);
 #endif
 }

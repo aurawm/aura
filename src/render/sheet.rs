@@ -194,6 +194,10 @@ pub struct Style {
     /// How much of the tabs shows.
     pub head: f64,
     pub supersample: bool,
+    /// How far it is tilted, in radians, towards the side further away.
+    pub tilt: Vec2,
+    /// How strongly it reflects the light then.
+    pub glare: f64,
     /// Offset and softness of the shadow.
     pub offset: Vec2,
     pub spread: f64,
@@ -456,6 +460,8 @@ struct Program {
     u_strip_size: i32,
     u_head: i32,
     u_supersample: i32,
+    u_tilt: i32,
+    u_glare: i32,
     u_offset: i32,
     u_spread: i32,
 }
@@ -504,6 +510,8 @@ impl Program {
                 u_strip_size: uniform(c"u_strip_size"),
                 u_head: uniform(c"u_head"),
                 u_supersample: uniform(c"u_supersample"),
+                u_tilt: uniform(c"u_tilt"),
+                u_glare: uniform(c"u_glare"),
                 u_offset: uniform(c"u_offset"),
                 u_spread: uniform(c"u_spread"),
             })
@@ -535,6 +543,8 @@ impl Program {
             number(self.u_alpha, style.alpha);
             number(self.u_supersample, f64::from(u8::from(style.supersample)));
             point(self.u_contents, style.contents);
+            point(self.u_tilt, style.tilt);
+            number(self.u_glare, style.glare);
             point(self.u_offset, style.offset);
             number(self.u_spread, style.spread);
             // Without a picture of the tabs there is nothing to show of them.

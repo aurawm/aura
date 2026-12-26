@@ -108,6 +108,8 @@ pub struct Theme {
     pub shadow: Color,
     pub shadow_size: u16,
     pub carried_opacity: f32,
+    /// How strongly a tilted window reflects the light, from 0 to 1.
+    pub glare: f32,
     pub tab_height: u16,
     pub tab: Color,
     pub text: Color,
@@ -126,6 +128,7 @@ impl Default for Theme {
             shadow: Color::rgba(0, 0, 0, 0x99),
             shadow_size: 28,
             carried_opacity: 0.93,
+            glare: 0.3,
             tab_height: 26,
             tab: Color::rgb(0x2f, 0x33, 0x48),
             text: Color::rgb(0xc0, 0xca, 0xf5),

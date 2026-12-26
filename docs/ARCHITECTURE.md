@@ -97,6 +97,9 @@ positions that are drawn, in perspective, and keeps the held point under the cur
 Nothing but a hand tilts a window: tiles that make room stay flat, and one that is let
 go is level when it lands.
 
+The tilt is also what the light goes by: `sheet.frag` shows a reflection that wanders
+across a tilted window, so there is none on one that lies flat.
+
 **What is hidden is not drawn.** An element says which of its pixels are opaque, and
 Smithay leaves out whatever is behind them. A window can say so while it moves as well,
 as long as it is upright and not bent, which is how hard windows move unless they are in

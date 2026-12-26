@@ -25,6 +25,8 @@ headings that have no entries for a release.
   say how much, and `frequency` how quickly it answers to your hand.
 - A floating window keeps its size when you pick it up. A tile gets smaller, so that you
   can see where it will land.
+- A window that tilts reflects the light, like the glass it is made of. `glare` under
+  `[theme]` says how strongly, and 0 turns it off.
 - Windows can be soft instead: an example in the configuration makes them stretch,
   swing from the point they are held at, squash when they land, and bounce.
 - A landing sends a shock wave through the other windows, which are jolted and

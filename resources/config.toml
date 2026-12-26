@@ -46,6 +46,9 @@ shadow = "#00000099"
 shadow-size = 28
 # Opacity of a window while you carry it.
 carried-opacity = 0.93
+# How strongly a window reflects the light, like the glass it is made of, when it tilts
+# in your hand. From 0 to 1.
+glare = 0.3
 # Windows that share a slot have tabs with their titles above them, this many px
 # high. The tab that is shown has its own colour, the others have the background's.
 tab-height = 26
