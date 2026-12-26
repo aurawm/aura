@@ -611,7 +611,8 @@ impl Shell {
         let workspace = &mut self.workspaces[window.workspace];
         workspace.promote(id);
         self.active_screen = workspace.screen;
-        if window.covered {
+        // One in the hand does not know that another tab is shown in its place.
+        if window.covered || self.is_dragging(id) {
             self.arrange();
         }
     }

@@ -719,6 +719,32 @@ fn fullscreen_goes_from_tab_to_tab() {
     assert_eq!(desk.shell.fullscreen_on(0), None);
 }
 
+/// It is only stuck to its slot at first, and still one of the tabs there.
+#[test]
+fn a_tab_in_the_hand_can_be_shown_again_after_another_one_was() {
+    let mut desk = desk_with_tabs();
+    desk.shell.focus(WindowId(2));
+    desk.grab(2, vec2(0.5, 0.5));
+    desk.shell.set_fullscreen(WindowId(1), true);
+    assert!(!desk.shell.window(WindowId(1)).unwrap().is_covered());
+    desk.shell.hover(WindowId(2));
+    assert!(desk.shell.window(WindowId(1)).unwrap().is_covered());
+}
+
+#[test]
+fn a_window_dropped_on_another_screen_leaves_no_fullscreen_behind() {
+    let mut desk = Desk::new(1);
+    let right = SCREEN.translated(vec2(1600.0, 0.0));
+    desk.shell.add_screen("B".into(), right);
+    let id = desk.open(Some(vec2(400.0, 300.0)));
+    desk.grab(id.0, vec2(0.5, 0.5));
+    desk.shell.set_fullscreen(id, true);
+    desk.move_to(right.center(), 0.3);
+    desk.shell.end_drag(desk.now);
+    assert_eq!(desk.shell.screen_of(id), Some(1));
+    assert_eq!([0, 1].map(|i| desk.shell.fullscreen_on(i)), [None; 2]);
+}
+
 /// Whatever happens in whatever order, no window may get lost or overlap.
 #[test]
 fn random_use_keeps_the_shell_consistent() {
