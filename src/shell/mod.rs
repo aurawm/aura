@@ -424,8 +424,9 @@ impl Shell {
                 arriving.push(index);
             }
         }
-        arriving.push(workspace);
-        arriving.dedup();
+        if !arriving.contains(&workspace) {
+            arriving.push(workspace);
+        }
         let origins: Vec<_> = (arriving.iter())
             .map(|index| self.area_around(*index))
             .collect();

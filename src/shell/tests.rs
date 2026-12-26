@@ -695,6 +695,41 @@ fn a_screen_that_comes_back_gets_its_workspaces_back() {
     }
 }
 
+/// The hardware backend adds every screen at the origin and moves it afterwards.
+#[test]
+fn floating_windows_are_where_they_were_when_a_screen_comes_back() {
+    let small = Rect::new(0.0, 900.0, 1280.0, 720.0);
+    let areas = [
+        SCREEN.translated(vec2(1600.0, 0.0)),
+        SCREEN.translated(vec2(0.0, 900.0)),
+        small,
+    ];
+    for area in areas {
+        // The workspace on the screen is the first, the middle and the last of three.
+        for shown in 2..5 {
+            let mut desk = Desk::new(0);
+            desk.shell.update_screen("A", area, area);
+            desk.shell.add_screen("B".into(), SCREEN);
+            desk.shell.pointer_moved(SCREEN.center());
+            for index in 2..5 {
+                desk.shell.switch_to(index);
+                desk.open(Some(vec2(300.0, 200.0)));
+            }
+            desk.shell.switch_to(shown);
+            desk.wait(1.0);
+            let slots = desk.slots();
+
+            desk.shell.remove_screen("B");
+            desk.wait(1.0);
+            desk.shell.add_screen("B".into(), SCREEN);
+            desk.shell.update_screen("B", SCREEN, SCREEN);
+            desk.wait(1.0);
+            assert_eq!(desk.shell.screens()[1].workspace, shown);
+            assert_eq!(desk.slots(), slots, "beside {area:?}, showing {shown}");
+        }
+    }
+}
+
 #[test]
 fn a_second_screen_is_reached_by_dragging_and_by_keyboard() {
     let mut desk = Desk::new(2);
