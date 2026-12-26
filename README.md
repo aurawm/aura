@@ -5,12 +5,12 @@ the tiling window manager
 ## Overview
 
 aura is a tiling Wayland compositor in which windows are physical objects. Grab
-one and it clings to its tile, tears free and slams into its new place like a pane
-of hard glass, and the windows around it feel the impact. Let go while the mouse is
-still moving and you throw it.
+one and it clings to its tile, tears free, tilts in depth as you carry it, and slams
+into its new place like a pane of hard glass, and the windows around it feel the
+impact. Let go while the mouse is still moving and you throw it.
 
 None of these are canned animations. Every window is a small physical simulation,
-so what happens follows from how you move it. If you prefer jelly to glass, five
+so what happens follows from how you move it. If you prefer jelly to glass, six
 lines in the [configuration](#configuration) make windows stretch, swing from the
 cursor, squash and bounce.
 

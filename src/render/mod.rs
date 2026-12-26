@@ -394,7 +394,7 @@ impl Director<'_> {
 
     fn pose(&self, id: WindowId) -> Option<Pose> {
         let body = self.shell.body(id)?;
-        let nodes = body.nodes().map(|node| self.place(node));
+        let nodes = self.shell.seen(id)?.map(|node| self.place(node));
         let flat = (!body.is_awake()).then(|| {
             let rect = body.upright_rect();
             let (min, max) = (self.pixel(rect.min()), self.pixel(rect.max()));

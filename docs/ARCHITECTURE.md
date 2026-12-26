@@ -86,6 +86,15 @@ and the layout is worked out as if the window was already where it would land. T
 place it came from stays reserved for as long as the cursor is over it, so nothing
 changes for somebody who changes their mind.
 
+**The swing of a carried window.** A body moves in the plane of the screen, and has a
+tilt out of it. A carried window hangs below the hand like the weight of a pendulum:
+the acceleration of the hand and the air push it to the side, and its weight pulls it
+level again. The load bends it as well. None of this feeds back into the plane, so
+slots, clicks and collisions do not know about it. `Body::seen` puts it into the
+positions that are drawn, in perspective, and keeps the held point under the cursor.
+Nothing but a hand tilts a window: tiles that make room stay flat, and one that is let
+go is level when it lands.
+
 **Tabs.** Windows that share a slot all belong there, but only the one that had
 focus last is shown. The others wait in the slot, unseen and at rest. When one of
 them is chosen it takes over the body of the last one, so that nothing moves

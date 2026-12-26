@@ -24,6 +24,9 @@ use crate::geom::{Rect, Vec2, vec2};
 const TILT_STIFFENING: f64 = 0.4;
 /// How much harder a tile clings to its slot than it is pulled into it.
 const CLING: f64 = 1.7;
+/// Seconds it takes the pane to notice what the hand does. The position of a mouse
+/// comes in uneven portions, and a hand is no vice either.
+const SOFT_HAND: f64 = 0.025;
 /// Nothing on screen moves faster than this, in px/s.
 const MAX_SPEED: f64 = 9_000.0;
 /// Landings slower than this, in px/s, do not register as an impact.
@@ -123,6 +126,9 @@ struct Grab {
     /// Cursor position at the start and at the end of the current frame.
     from: Vec2,
     to: Vec2,
+    /// Where the hand was at the end of the last step, and how fast it moves.
+    hand: Vec2,
+    speed: Vec2,
     /// Slot the window has not been torn out of yet.
     slot: Option<Rect>,
     /// Size of the undeformed window in the hand, before `zoom`.
@@ -208,6 +214,12 @@ pub struct Body {
     zoom: Follower<f64>,
     /// 0 lying in its slot, 1 up in the air.
     lift: Follower<f64>,
+    /// How far it is tilted out of the plane of the screen, in radians. It points to
+    /// the side that is further away.
+    swing: Follower<Vec2>,
+    /// Weights that locate the point it was held at last. That one stays where it is
+    /// while the rest swings.
+    hinge: [f64; NODES],
     /// How hard the body was hit a moment ago, 0 to 1.
     glow: f64,
     /// For how long, in seconds, touching an edge again is still the same hit, to
@@ -229,6 +241,8 @@ impl Body {
             extent: Follower::at(slot.size()),
             zoom: Follower::at(scale),
             lift: Follower::at(0.0),
+            swing: Follower::at(Vec2::ZERO),
+            hinge: surface::weights(vec2(0.5, 0.5)),
             glow: 0.0,
             touching: Vec2::ZERO,
             mode: Mode::Slot(slot),
@@ -237,8 +251,44 @@ impl Body {
         }
     }
 
+    /// Where the window is, as if it was not tilted in depth.
+    #[cfg(test)]
     pub fn nodes(&self) -> &Nodes {
         &self.pos
+    }
+
+    /// Where the window can be seen: the side that is tilted away from the eye is
+    /// smaller, and the near one is larger. The load that tilts it also bends it a
+    /// little, into a wide and shallow bowl, which shows as curved edges.
+    pub(super) fn seen(&self, params: &Params) -> Nodes {
+        let angle = self.swing.value.length();
+        if angle == 0.0 {
+            return self.pos;
+        }
+        let away = self.swing.value / angle;
+        let (sin, cos) = angle.sin_cos();
+        let size = self.extent.value * self.zoom.value;
+        let length = size.x.max(size.y).max(1.0);
+        let load = sin / params.swing.max_angle.to_radians().sin();
+        let bend = params.swing.bend * load * length;
+        let eye = length * params.swing.distance;
+        let center = self.center();
+        let mut seen = self.pos;
+        for (i, pos) in seen.iter_mut().enumerate() {
+            let offset = *pos - center;
+            let along = offset.dot(away);
+            // From 0 in the middle to 1 at the corners.
+            let outside = (surface::rest_uv(i) - vec2(0.5, 0.5)).length_sq() * 2.0;
+            let depth = along * sin + bend * outside;
+            // The limit only matters to a window that is bent out of all proportion.
+            let shrink = (1.0 + depth / eye).max(0.2);
+            *pos = center + (offset + away * (along * (cos - 1.0))) / shrink;
+        }
+        let moved = surface::blend(&self.pos, &self.hinge) - surface::blend(&seen, &self.hinge);
+        for node in &mut seen {
+            *node += moved;
+        }
+        seen
     }
 
     /// Size of the undeformed window at normal zoom. This is the space window
@@ -310,6 +360,7 @@ impl Body {
         self.extent = Follower::at(slot.size());
         self.zoom = Follower::at(1.0);
         self.lift = Follower::at(0.0);
+        self.swing = Follower::at(Vec2::ZERO);
         self.glow = 0.0;
         self.mode = Mode::Slot(slot);
         self.awake = false;
@@ -326,11 +377,15 @@ impl Body {
             Mode::Held(grab) => grab.size,
             Mode::Glide(_) => self.extent.value,
         };
+        let from = surface::blend(&self.pos, &at);
+        self.hinge = at;
         self.mode = Mode::Held(Grab {
             at,
             pull: at.map(|w| (1.0 - grip) * w / norm + grip),
-            from: surface::blend(&self.pos, &at),
+            from,
             to: cursor,
+            hand: from,
+            speed: Vec2::ZERO,
             slot,
             size,
             zoom,
@@ -447,6 +502,7 @@ impl Body {
         }
 
         self.resize(tile, h);
+        self.swing(progress, params, h);
         self.glow *= (-h / AFTERGLOW).exp();
         let size = self.extent.value * self.zoom.value;
 
@@ -517,6 +573,41 @@ impl Body {
         self.extent.follow(extent, tile, h);
         self.zoom.follow(zoom, tile, h);
         self.lift.follow(lift, Spring::new(3.2, 1.0), h);
+    }
+
+    /// Tilts the window in depth. It is the hand that does this: the window hangs a
+    /// little below it and is slow to follow, and the air holds it back. In free
+    /// flight nothing pulls at one side of it, so it levels out.
+    fn swing(&mut self, progress: f64, params: &Params, h: f64) {
+        let mut level = Spring::new(params.swing.frequency, params.swing.damping);
+        // The speed that the hand has forced on it in this step.
+        let mut forced = Vec2::ZERO;
+        match &mut self.mode {
+            Mode::Held(grab) => {
+                let hand = grab.from.lerp(grab.to, progress);
+                let speed = ((hand - grab.hand) / h).clamp_length(MAX_SPEED);
+                let faster = (speed - grab.speed) * (1.0 - (-h / SOFT_HAND).exp());
+                grab.hand = hand;
+                grab.speed += faster;
+                forced = faster + grab.speed * (params.hold.air_drag * h);
+            }
+            // It lands flat.
+            Mode::Falling(_, Some(fall)) => level = fall.upright,
+            Mode::Falling(_, None) | Mode::Slot(_) | Mode::Glide(_) => {}
+        }
+        let Follower { value, velocity } = &mut self.swing;
+        let (sin, cos) = value.length().sin_cos();
+        let pull = value.normalized() * (sin * level.stiffness * h);
+        *velocity += forced * (cos / params.swing.length) - pull;
+        *velocity = *velocity * level.decay(h);
+        *value += *velocity * h;
+
+        let most = params.swing.max_angle.to_radians();
+        if value.length() > most {
+            let away = value.normalized();
+            *value = away * most;
+            *velocity -= away * velocity.dot(away).max(0.0);
+        }
     }
 
     /// If the body does not rotate its pose is always upright. Whatever would turn
@@ -706,6 +797,10 @@ impl Body {
             && still(
                 (self.zoom.value - 1.0).abs() * slot.w.max(slot.h),
                 self.zoom.velocity.abs() * slot.w.max(slot.h),
+            )
+            && still(
+                self.swing.value.length() * slot.w.max(slot.h),
+                self.swing.velocity.length() * slot.w.max(slot.h),
             )
             && self.lift.value.abs() < 0.004
             && self.glow < 0.01

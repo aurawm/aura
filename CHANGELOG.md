@@ -19,6 +19,10 @@ headings that have no entries for a release.
   over the screen when started from a text console.
 - Windows have weight and momentum. They tear out of their tile when pulled, slam
   into the place where they are dropped, and stop dead like panes of hard glass.
+- A carried window tilts in depth: when you speed up, its leading edge goes away from
+  you and the other one comes closer, and when you brake it swings the other way. Its
+  edges bend a little under the load. `max-angle` and `bend` under `[physics.swing]`
+  say how much.
 - Windows can be soft instead: an example in the configuration makes them stretch,
   swing from the point they are held at, squash when they land, and bounce.
 - A landing sends a shock wave through the other windows, which are jolted and

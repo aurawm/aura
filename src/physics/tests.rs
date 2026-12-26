@@ -252,6 +252,152 @@ fn a_soft_tile_clings_to_its_slot_until_it_is_torn_out() {
     );
 }
 
+/// Lengths of the edges of a window as it is seen: left, right, top, bottom.
+fn edges(world: &World<u32>) -> [f64; 4] {
+    let nodes = world.seen(0).unwrap();
+    [(0, 12), (3, 15), (0, 3), (12, 15)].map(|(a, b)| (nodes[b] - nodes[a]).length())
+}
+
+/// Carries a window that is held by its title to the right at `speed` px/s for a
+/// while, stops, and reports each frame with the time and where the cursor is.
+fn carry(params: Params, speed: f64, hz: f64, mut each: impl FnMut(f64, Vec2, &World<u32>)) {
+    let mut world = world_of(params, &[SLOT]);
+    let uv = vec2(0.3, 0.03);
+    let start = SLOT.at(uv);
+    world.grab(0, uv, start, None, 1.0);
+    for frame in 1..=(hz * 1.5) as u32 {
+        let t = f64::from(frame) / hz;
+        let cursor = start + vec2(t.min(0.5) * speed, 0.0);
+        world.body_mut(0).unwrap().drag_to(cursor);
+        world.advance(1.0 / hz);
+        each(t, cursor, &world);
+    }
+}
+
+#[test]
+fn a_carried_window_tilts_in_depth_as_the_hand_speeds_up_and_brakes() {
+    let mut lean = Vec::new();
+    carry(Params::default(), 1500.0, 60.0, |t, cursor, world| {
+        let [left, right, top, bottom] = edges(world);
+        lean.push((t, left / right - 1.0));
+        assert!((top - bottom).abs() < 1e-6, "it moves neither up nor down");
+        assert_flat_and_upright(world.body(0).unwrap());
+        let held = surface::eval(&world.seen(0).unwrap(), vec2(0.3, 0.03));
+        assert!((held - cursor).length() < 1e-6, "it slips to {held:?}");
+    });
+    let between = |from: f64, to: f64| {
+        let part = lean.iter().filter(|(t, _)| (from..to).contains(t));
+        part.fold((f64::MAX, f64::MIN), |(min, max), (_, lean)| {
+            (min.min(*lean), max.max(*lean))
+        })
+    };
+    let (start, steady, brake) = (between(0.0, 0.3), between(0.45, 0.5), between(0.5, 0.8));
+    assert!(start.0 >= 0.0 && start.1 > 0.08, "the right edge goes away");
+    assert!(
+        steady.0 > 0.02 && steady.1 < start.1,
+        "the air holds it back"
+    );
+    assert!(brake.0 < -0.05, "it swings the other way");
+    let rest = between(1.4, 1.6);
+    assert!(rest.0.abs().max(rest.1.abs()) < 1e-3, "it hangs flat again");
+}
+
+/// How far the middle of an edge is from the straight line between its corners.
+/// Positive is outwards.
+fn bows(world: &World<u32>) -> [f64; 4] {
+    let nodes = world.seen(0).unwrap();
+    let middle = surface::eval(&nodes, vec2(0.5, 0.5));
+    let edges = [
+        (0, 12, vec2(0.0, 0.5)),
+        (3, 15, vec2(1.0, 0.5)),
+        (0, 3, vec2(0.5, 0.0)),
+        (12, 15, vec2(0.5, 1.0)),
+    ];
+    edges.map(|(a, b, uv)| {
+        let across = (nodes[b] - nodes[a]).normalized().perp();
+        let out = |point: Vec2| (point - nodes[a]).dot(across);
+        out(surface::eval(&nodes, uv)) * -out(middle).signum()
+    })
+}
+
+#[test]
+fn a_window_bends_a_little_while_it_is_tilted() {
+    for bend in [Params::default().swing.bend, 0.0] {
+        let mut params = Params::default();
+        params.swing.bend = bend;
+        let mut most = [0.0_f64; 4];
+        carry(params, 1500.0, 60.0, |t, _, world| {
+            for (most, bow) in most.iter_mut().zip(bows(world)) {
+                assert!(bow > -1e-6, "it curves inwards at {t}: {bow}");
+                *most = most.max(bow);
+            }
+            if t > 1.4 {
+                assert!(bows(world).iter().all(|bow| *bow < 0.1), "it is flat again");
+            }
+        });
+        let expected = if bend > 0.0 { 3.0..30.0 } else { -1e-6..1e-6 };
+        assert!(most.iter().all(|bow| expected.contains(bow)), "{most:?}");
+    }
+}
+
+#[test]
+fn a_window_that_must_not_tilt_stays_flat() {
+    let mut params = Params::default();
+    params.swing.max_angle = 0.0;
+    carry(params, 4000.0, 60.0, |_, _, world| {
+        assert_eq!(world.seen(0).unwrap(), *world.body(0).unwrap().nodes());
+    });
+}
+
+#[test]
+fn the_swing_does_not_depend_on_the_refresh_rate() {
+    let swing = |hz: f64| {
+        let mut samples = Vec::new();
+        carry(Params::default(), 1500.0, hz, |t, _, world| {
+            if (t * 10.0).fract() < 1e-6 || (t * 10.0).fract() > 1.0 - 1e-6 {
+                samples.push(world.seen(0).unwrap());
+            }
+        });
+        samples
+    };
+    let reference = swing(60.0);
+    assert_eq!(reference.len(), 15);
+    for hz in [120.0, 240.0] {
+        for (a, b) in reference.iter().zip(swing(hz)) {
+            for (a, b) in a.iter().zip(&b) {
+                let error = (*a - *b).length();
+                assert!(error < 3.0, "{error}px apart at {hz} Hz");
+            }
+        }
+    }
+}
+
+#[test]
+fn however_it_is_let_go_a_window_lands_flat() {
+    let mut world = world_with(&[SLOT]);
+    let uv = vec2(0.9, 0.05);
+    let start = SLOT.at(uv);
+    world.grab(0, uv, start, None, 0.7);
+    for frame in 1..=20 {
+        let cursor = start + vec2(f64::from(frame) * 40.0, f64::from(frame) * 15.0);
+        world.body_mut(0).unwrap().drag_to(cursor);
+        world.advance(FRAME);
+    }
+    let [left, right, ..] = edges(&world);
+    assert!(left / right > 1.05, "it is still tilted in the hand");
+    world.body_mut(0).unwrap().send_to(SLOT);
+    let mut landed = false;
+    for _ in 0..120 {
+        landed |= !world.advance(FRAME).is_empty();
+        if landed {
+            let [left, right, ..] = edges(&world);
+            assert!((left / right - 1.0).abs() < 0.01, "{left} {right}");
+        }
+    }
+    assert!(landed && !world.is_awake());
+    assert_eq!(world.seen(0).unwrap(), surface::flat(SLOT));
+}
+
 const NEIGHBOUR: Rect = Rect::new(810.0, 80.0, 500.0, 420.0);
 
 /// Lets a window that hangs still 200px off its slot fall into it, next to a
@@ -567,6 +713,7 @@ fn abuse_does_not_break_the_simulation() {
         Params::default(),
         soft(),
         extreme("[hold]\nrotate = true\n[throw]\nbounce = 1"),
+        extreme("[swing]\nlength = 0\nfrequency = 1e9\ndamping = 0\nmax-angle = 1e9\ndistance = 0"),
         extreme("[jelly]\nfrequency = 1e9\ndamping = 0\nmax-stretch = 9\n[tile]\nfrequency = 1e9"),
         extreme(
             "[jelly]\nfrequency = -4\ndamping = 1e9\nmax-stretch = 0.3\n[hold]\nrotate = true\ngravity = 1e12\ngrip = 0\nupright = 1e9",
@@ -599,7 +746,7 @@ fn abuse_does_not_break_the_simulation() {
             world.advance(random() * 0.08);
             for id in 0..4 {
                 let body = world.body(id).unwrap();
-                for node in body.nodes() {
+                for node in body.nodes().iter().chain(&world.seen(id).unwrap()) {
                     assert!(node.is_finite(), "frame {frame}: {node:?}");
                     assert!(node.length() < 1e5, "frame {frame}: {node:?}");
                 }

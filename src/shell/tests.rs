@@ -88,6 +88,7 @@ impl Desk {
         for (id, window) in &self.shell.windows {
             let nodes = self.shell.body(*id).unwrap().nodes();
             assert_eq!(*nodes, surface::flat(window.slot), "{id:?}");
+            assert_eq!(self.shell.seen(*id).unwrap(), *nodes, "{id:?}");
         }
     }
 }

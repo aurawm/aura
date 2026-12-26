@@ -74,6 +74,11 @@ impl<Id: Copy + Ord> World<Id> {
         self.bodies.get(&id)
     }
 
+    /// Where a body can be seen, tilted in depth as it is.
+    pub fn seen(&self, id: Id) -> Option<surface::Nodes> {
+        Some(self.bodies.get(&id)?.seen(&self.params))
+    }
+
     pub fn body_mut(&mut self, id: Id) -> Option<&mut Body> {
         self.bodies.get_mut(&id)
     }

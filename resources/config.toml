@@ -126,9 +126,9 @@ carry-fingers = 3
 
 # ---------------------------------------------------------------- physics ---
 
-# Windows are like panes of hard glass: they stay flat and upright, and stop dead
-# where they land. These values make them soft instead. They swing from the cursor,
-# squash when they land, and bounce:
+# Windows are like panes of hard glass: they do not bend or turn, tilt in depth when
+# they are carried, and stop dead where they land. These values make them soft
+# instead. They swing from the cursor, squash when they land, and bounce:
 #
 # [physics]
 # jelly.max-stretch = 0.3
@@ -136,6 +136,7 @@ carry-fingers = 3
 # tile.damping = 0.7
 # impact.transfer = 0.55
 # throw.bounce = 0.6
+# swing.max-angle = 0
 
 # How a window resists being bent out of shape.
 [physics.jelly]
@@ -151,13 +152,13 @@ damping = 0.2
 [physics.hold]
 # Whether windows can turn. If not, they stay upright whatever happens to them. A
 # hard window that stays upright does not hang from the cursor but sticks to it, and
-# the next five make no difference.
+# grip, gravity and both values for upright make no difference.
 rotate = false
 # 0 pinches the window at one point, 1 glues it rigidly to the cursor.
 grip = 0.12
 # px/s². Makes a window sag from the corner you hold.
 gravity = 2600.0
-# 1/s. Makes a window trail behind the cursor.
+# 1/s. Makes a window trail behind the cursor, and tilt while it moves.
 air-drag = 2.4
 # Hz. How fast a tilted window swings back upright.
 upright = 1.5
@@ -169,6 +170,26 @@ tear-distance = 56.0
 zoom = 0.94
 # A carried tile is shrunk until it covers at most this fraction of the screen.
 max-screen-fraction = 0.62
+
+# How a window swings in depth while you carry it. It hangs below your hand like the
+# weight of a pendulum: when you speed up its leading edge goes away from you and the
+# other one comes closer, and when you brake it swings the other way. air-drag above
+# keeps it tilted while it moves.
+[physics.swing]
+# px. How far below the hand it hangs. The shorter, the more it tilts.
+length = 170.0
+# Hz. Higher levels out faster.
+frequency = 2.0
+# 0 swings forever, 1 levels out without swinging.
+damping = 1.0
+# Degrees. It never tilts further than this, and 0 keeps it flat.
+max-angle = 25.0
+# How far its edges bend back when it is tilted that much, as a fraction of its
+# length. They show as wide curves, and 0 keeps them straight.
+bend = 0.15
+# How far away your eye is, in lengths of the window, from 1 on. The closer, the more
+# the near edge grows and the far one shrinks.
+distance = 1.8
 
 # The spring that pulls a window into its slot.
 [physics.tile]

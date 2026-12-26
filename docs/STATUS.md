@@ -20,8 +20,9 @@ than people, and there is no release.
   fullscreen, workspaces, and a program that dies while its window is carried.
 - **Hard and soft windows.** A window was carried by its corner, dropped and thrown at
   the edge of the screen, as hard as it is by default and with the example for soft
-  windows. The hard one stayed flat and upright in every picture and stopped where it
-  landed. Most other checks on this page were made while windows were still soft by
+  windows. The hard one stayed upright in every picture, tilted in depth and bent its
+  edges as it should for the way it was moved, was flat when it landed, and stopped
+  there. Most other checks on this page were made while windows were still soft by
   default.
 - **Fullscreen**, both kinds, next to waybar. A test program wrote down its sizes and
   what it was told. Firefox kept its toolbar when a key made it larger, hid it when it
@@ -137,7 +138,7 @@ than people, and there is no release.
   how it looks, feels and sounds there, starting from a text console, and GPUs from
   AMD and NVIDIA.
 - Services that systemd starts. What aura tells it was only checked with a stand-in.
-- How hard windows feel in the hand of a person.
+- How hard windows and their swing feel in the hand of a person.
 - Games and video players in pseudo fullscreen.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.

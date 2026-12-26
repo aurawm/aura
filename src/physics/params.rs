@@ -8,6 +8,7 @@ use serde::Deserialize;
 pub struct Params {
     pub jelly: Jelly,
     pub hold: Hold,
+    pub swing: Swing,
     pub tile: Tile,
     pub impact: Impact,
     pub throw: Throw,
@@ -74,6 +75,40 @@ impl Default for Hold {
             tear_distance: 56.0,
             zoom: 0.94,
             max_screen_fraction: 0.62,
+        }
+    }
+}
+
+/// How a window swings in depth while it is being carried. It hangs below the
+/// hand like the weight of a pendulum, so whatever the hand does tilts it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Swing {
+    /// How far below the hand it hangs, in px. The shorter, the more it tilts.
+    pub length: f64,
+    /// How often it would swing to and fro, in Hz. Higher levels out faster.
+    pub frequency: f64,
+    /// 0 swings forever, 1 levels out without swinging.
+    pub damping: f64,
+    /// It never tilts further than this, in degrees. 0 keeps it flat.
+    pub max_angle: f64,
+    /// How far its edges bend back at most, as a fraction of its length. The more
+    /// it is tilted, the more it bends.
+    pub bend: f64,
+    /// How far away the eye is, in lengths of the window. Closer makes the near
+    /// edge larger and the far one smaller.
+    pub distance: f64,
+}
+
+impl Default for Swing {
+    fn default() -> Self {
+        Self {
+            length: 170.0,
+            frequency: 2.0,
+            damping: 1.0,
+            max_angle: 25.0,
+            bend: 0.15,
+            distance: 1.8,
         }
     }
 }
@@ -173,6 +208,12 @@ impl Params {
         fix(&mut self.hold.tear_distance, 0.0, 2_000.0);
         fix(&mut self.hold.zoom, 0.2, 1.5);
         fix(&mut self.hold.max_screen_fraction, 0.1, 2.0);
+        fix(&mut self.swing.length, 10.0, 100_000.0);
+        fix(&mut self.swing.frequency, 0.1, 15.0);
+        fix(&mut self.swing.damping, 0.0, 2.0);
+        fix(&mut self.swing.max_angle, 0.0, 60.0);
+        fix(&mut self.swing.bend, 0.0, 0.5);
+        fix(&mut self.swing.distance, 1.0, 1_000.0);
         fix(&mut self.tile.frequency, 0.5, 20.0);
         fix(&mut self.tile.damping, 0.05, 2.0);
         fix(&mut self.impact.pull, 100.0, 1_000_000.0);

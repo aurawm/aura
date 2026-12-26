@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::config::{Config, FullscreenKind, WORKSPACES};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::{self, Side, Tabs, Tree};
+use crate::physics::surface::Nodes;
 use crate::physics::{Body, Event, Impact, World};
 
 mod drag;
@@ -258,6 +259,11 @@ impl Shell {
 
     pub fn body(&self, id: WindowId) -> Option<&Body> {
         self.world.body(id)
+    }
+
+    /// The shape in which a window can be seen right now.
+    pub fn seen(&self, id: WindowId) -> Option<Nodes> {
+        self.world.seen(id)
     }
 
     pub fn is_animating(&self) -> bool {
