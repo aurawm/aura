@@ -4,6 +4,7 @@ use std::env;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
+use anyhow::Result;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
     GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
@@ -11,6 +12,9 @@ use smithay::backend::input::{
 };
 use smithay::input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+use smithay::reexports::rustix::process::{Pid, PidfdFlags, pidfd_open};
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
@@ -39,6 +43,26 @@ const TERMINALS: &[&str] = &[
 const LAUNCHERS: &[&str] = &["fuzzel", "wofi --show drun", "rofi -show drun", "tofi-drun"];
 /// hyprlock comes last because it does not start without a configuration file.
 const LOCKERS: &[&str] = &["swaylock", "gtklock", "waylock", "hyprlock"];
+
+/// Calls back when a program ends that aura has started. Whoever is called has to wait
+/// for it, which then takes no time.
+pub fn when_ended(
+    event_loop: &LoopHandle<'static, Aura>,
+    id: Pid,
+    mut ended: impl FnMut(&mut Aura) + 'static,
+) -> Result<()> {
+    let process = pidfd_open(id, PidfdFlags::empty())?;
+    event_loop
+        .insert_source(
+            Generic::new(process, Interest::READ, Mode::Level),
+            move |_, _, state| {
+                ended(state);
+                Ok(PostAction::Remove)
+            },
+        )
+        .map_err(|err| err.error)?;
+    Ok(())
+}
 
 /// Whether there is a program with this name.
 pub fn is_installed(program: &str) -> bool {
@@ -220,10 +244,16 @@ impl Aura {
         info!("running {command:?}");
         let mut program = self.program("/bin/sh");
         program.args(["-c", command]).envs(env.iter().copied());
-        match program.spawn() {
-            // Somebody has to wait for it to end, or it stays as a zombie.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(err) => warn!("cannot run {command:?}: {err}"),
+        let mut child = match program.spawn() {
+            Ok(child) => child,
+            Err(err) => return warn!("cannot run {command:?}: {err}"),
+        };
+        // Somebody has to wait for it to end, or it stays as a zombie.
+        let watched = when_ended(&self.event_loop, Pid::from_child(&child), move |_| {
+            let _ = child.wait();
+        });
+        if let Err(err) = watched {
+            warn!("cannot tell when {command:?} ends: {err}");
         }
     }
 

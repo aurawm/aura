@@ -21,10 +21,10 @@ use smithay::reexports::rustix::io::{Errno, dup};
 use smithay::reexports::rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with,
 };
-use smithay::reexports::rustix::process::{Pid, PidfdFlags, pidfd_open, test_kill_process};
+use smithay::reexports::rustix::process::{Pid, test_kill_process};
 use tracing::{info, warn};
 
-use crate::input::is_installed;
+use crate::input::{is_installed, when_ended};
 use crate::state::Aura;
 
 const SATELLITE: &str = "xwayland-satellite";
@@ -112,17 +112,8 @@ fn start_satellite(state: &mut Aura) -> Result<()> {
         command.env("RUST_LOG", "error");
     }
     let satellite = Satellite(command.spawn()?);
-    let process = pidfd_open(Pid::from_child(&satellite.0), PidfdFlags::empty())?;
-    state
-        .event_loop
-        .insert_source(
-            Generic::new(process, Interest::READ, Mode::Level),
-            |_, _, state| {
-                satellite_ended(state);
-                Ok(PostAction::Remove)
-            },
-        )
-        .map_err(|err| err.error)?;
+    let id = Pid::from_child(&satellite.0);
+    when_ended(&state.event_loop, id, satellite_ended)?;
     x11.satellite = Some(satellite);
     Ok(())
 }
