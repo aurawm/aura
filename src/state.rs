@@ -31,7 +31,7 @@ use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 use smithay::wayland::socket::ListeningSocketSource;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::backend::{self, Backend};
 use crate::bars::Bar;
@@ -40,9 +40,11 @@ use crate::config::{self, Config};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
 use crate::lock::Lock;
+use crate::physics::Impact;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
-use crate::shell::{Floating, Shell, WindowId};
+use crate::shell::{Floating, Outcome, Shell, WindowId};
+use crate::sound::{Knock, Sound};
 use crate::x11::X11;
 
 /// The client side of a window in the shell.
@@ -115,6 +117,7 @@ pub struct Aura {
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
     pub cursor: Cursor,
+    sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
     /// A panel that was clicked and wants to be typed into.
@@ -216,6 +219,7 @@ impl Aura {
             clock: Clock::new(),
             shell: Shell::new(&config),
             cursor: Cursor::new(&config.cursor),
+            sound: Sound::default(),
             config,
             config_path,
             apps: BTreeMap::new(),
@@ -603,8 +607,15 @@ impl Aura {
             None => FRAME,
         };
         let step = step.as_secs_f64();
-        for id in self.shell.tick(step, to.as_secs_f64()) {
+        let Outcome { closed, impacts } = self.shell.tick(step, to.as_secs_f64());
+        for id in closed {
             self.apps.remove(&id);
+        }
+        if self.shell.is_any_airborne() {
+            self.sound.stand_by(&self.config.sound);
+        }
+        for impact in impacts {
+            self.sound_out(&impact);
         }
         let mut moving = self.shell.is_animating();
         let focused = self.shell.focused();
@@ -625,6 +636,23 @@ impl Aura {
                 toplevel.send_pending_configure();
             }
         }
+    }
+
+    /// Lets an impact be heard, unless it happens behind a lock.
+    fn sound_out(&mut self, impact: &Impact) {
+        let center = impact.slot.center();
+        let Some(screen) = self.shell.screen_at(center).filter(|_| self.lock.is_none()) else {
+            return;
+        };
+        let screen = self.shell.screens()[screen].area;
+        let knock = Knock {
+            speed: impact.speed,
+            size: vec2(impact.slot.w / screen.w, impact.slot.h / screen.h),
+            aspect: screen.w / screen.h,
+            place: screen.uv_of(center).x,
+        };
+        debug!("an impact at {:.0} px/s", knock.speed);
+        self.sound.play(knock, &self.config.sound);
     }
 
     /// Tells everything visible on `output` that it is time to draw again.

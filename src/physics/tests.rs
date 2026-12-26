@@ -314,10 +314,13 @@ fn a_thrown_floating_window_bounces_and_stays_on_screen() {
     let mut turned_back = false;
     let mut squashed = 0.0_f64;
     let mut rest = None;
-    for _ in 0..600 {
+    let mut bounces = Vec::new();
+    for frame in 0..600 {
         for (_, event) in world.advance(FRAME) {
-            if let Event::CameToRest(slot) = event {
-                rest = Some(slot);
+            match event {
+                Event::CameToRest(slot) => rest = Some(slot),
+                Event::Bounce(impact) => bounces.push((frame, impact)),
+                Event::Impact(_) => panic!("it is nowhere near a slot"),
             }
         }
         let body = world.body(0).unwrap();
@@ -329,6 +332,11 @@ fn a_thrown_floating_window_bounces_and_stays_on_screen() {
     }
     assert!(turned_back, "it should bounce off the right edge");
     assert!(squashed > 10.0, "and flatten against it, but {squashed}px");
+    assert!((2..8).contains(&bounces.len()), "{bounces:?}");
+    let again = |pair: &[(i32, Impact)]| pair[0].1.direction == pair[1].1.direction;
+    assert!(!bounces.windows(2).any(again), "one hit is one bounce");
+    let (first, last) = (bounces[0].1, bounces[bounces.len() - 1].1);
+    assert!(first.speed > last.speed, "it gets slower");
     let rest = rest.expect("it should come to rest");
     assert!(!world.is_awake());
     assert_eq!(*world.body(0).unwrap().nodes(), surface::flat(rest));

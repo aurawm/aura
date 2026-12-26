@@ -51,6 +51,18 @@ font = "sans 10"
 theme = ""
 size = 0
 
+# Windows can be heard when they land, and when they bounce off the edge of the
+# screen: the harder the louder, and the larger the deeper.
+[sound]
+# 0 turns it off, and 1 is as loud as it gets.
+volume = 0.5
+# Hz. The deepest tone of a window that fills the screen.
+pitch = 90.0
+# s. How long it rings.
+length = 0.3
+# 0 is as soft as felt, 1 as hard as wood.
+hardness = 0.4
+
 [input]
 focus-follows-mouse = true
 

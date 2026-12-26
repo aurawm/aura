@@ -37,6 +37,12 @@ it, not people, and there is no release.
   `autostart`. A dialog opened with its window, and the small video window of
   Firefox in a corner. On two monitors in the virtual machine windows opened on the
   other one, at its scale. Rules work for X11 programs, too, by their class.
+- **Sounds**, by recording a virtual sound card of PipeWire 1.6.12. Landings and
+  bounces were heard within about 30 ms of the moment aura works them out for, from
+  the right side, and no louder than the usual sounds of a desktop. Nothing was
+  heard with the volume at 0 or from behind a lock. A sound server that was
+  missing, frozen or killed held nothing up, and was used again once it was back.
+  When nothing is carried aura is not connected to it.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
   input with fcitx5 and mozc.
@@ -101,6 +107,8 @@ it, not people, and there is no release.
 - Games cannot lock the pointer.
 - Carrying windows is the only touchpad gesture. Programs do not hear of any, so
   they cannot zoom by pinching. Touchscreens and drawing tablets do nothing.
+- Only windows that were in the hand make a sound, because the others are moved
+  without an impact.
 - A slot with tabs cannot be carried as a whole, only one window at a time. Floating
   windows cannot have tabs. Something dragged from one program to another does not
   bring a tab to the front.
@@ -115,6 +123,8 @@ it, not people, and there is no release.
   `resources/aura.desktop`, and GPUs from AMD and NVIDIA.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
+- What impacts sound like to somebody who listens, and on real speakers. Only
+  measurements of them were looked at. PulseAudio itself, instead of PipeWire.
 - Carrying a window between monitors of different scale.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.

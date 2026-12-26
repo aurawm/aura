@@ -34,6 +34,7 @@ simulation animates anything.
 | `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, and `sheet` puts both on a bent mesh |
+| `sound` | What an impact sounds like, and the connection to the sound server ([ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md)) |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
 
 ## Boundaries
@@ -92,6 +93,13 @@ elsewhere falls onto the one that was shown, which stays in sight until then.
 ends exactly in its slot. There it loses part of its momentum, more of it at the
 leading edge, so it squashes and bulges. The lost part becomes a ring that spreads
 from the outline of the slot and jolts each point of the other windows it passes.
+The shell reports the impact, and `Aura::advance` hands its speed, size and place to
+`sound`, unless the screen is locked.
+
+**A sound.** While a window is in the hand or in the air, a thread keeps a
+connection to the sound server open and plays silence, so that the sound card is
+awake when something hits. A second after the last of it the thread hangs up. The
+rest of aura only leaves orders for it and never waits.
 
 **A new size.** The body of a window changes its size at once and the client
 catches up. Until it has, the picture is made of what it drew last.

@@ -32,6 +32,7 @@ pub struct Config {
     pub layout: Layout,
     pub theme: Theme,
     pub cursor: Cursor,
+    pub sound: Sound,
     pub input: Input,
     /// Screens by name.
     pub output: BTreeMap<String, Output>,
@@ -53,6 +54,7 @@ impl Default for Config {
             layout: Layout::default(),
             theme: Theme::default(),
             cursor: Cursor::default(),
+            sound: Sound::default(),
             input: Input::default(),
             output: BTreeMap::new(),
             rule: Vec::new(),
@@ -121,6 +123,31 @@ impl Default for Theme {
 pub struct Cursor {
     pub theme: String,
     pub size: u8,
+}
+
+/// What it sounds like when a window hits something.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Sound {
+    /// From 0 to 1.
+    pub volume: f64,
+    /// The deepest tone of a window that fills the screen, in Hz.
+    pub pitch: f64,
+    /// How long it rings, in seconds.
+    pub length: f64,
+    /// From 0 to 1.
+    pub hardness: f64,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self {
+            volume: 0.5,
+            pitch: 90.0,
+            length: 0.3,
+            hardness: 0.4,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

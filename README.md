@@ -97,6 +97,9 @@ The file explains every option. `[physics]` is about how windows feel, and
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
 - Carrying windows with a touchpad works when aura has the screen to itself, not
   in a window. `carry-fingers` in the configuration changes the number of fingers.
+- Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
+  `[sound]` in the configuration makes them louder, softer or deeper, and
+  `volume = 0` turns them off.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
 - Programs can have a workspace of their own, or float in a corner. See `[[rule]]`

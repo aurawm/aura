@@ -28,6 +28,7 @@ mod physics;
 mod render;
 mod rules;
 mod shell;
+mod sound;
 mod state;
 mod x11;
 

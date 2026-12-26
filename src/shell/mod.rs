@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::config::{Config, WORKSPACES};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::{self, Side, Tabs, Tree};
-use crate::physics::{Body, Event, World};
+use crate::physics::{Body, Event, Impact, World};
 
 mod drag;
 mod resize;
@@ -174,6 +174,15 @@ impl Screen {
     }
 }
 
+/// What has happened in a step of time.
+#[derive(Debug)]
+pub struct Outcome {
+    /// Windows whose closing animation is over. They no longer exist.
+    pub closed: Vec<WindowId>,
+    /// What has hit its slot or the edge of the screen where it can be seen.
+    pub impacts: Vec<Impact>,
+}
+
 #[derive(Debug)]
 pub struct Shell {
     windows: BTreeMap<WindowId, Window>,
@@ -257,6 +266,11 @@ impl Shell {
     /// Whether a window is in the hand, or still on its way down from there.
     pub fn is_airborne(&self, id: WindowId) -> bool {
         self.world.body(id).is_some_and(|body| body.lift() > 0.02)
+    }
+
+    /// Whether any window is, so that it may hit something soon.
+    pub fn is_any_airborne(&self) -> bool {
+        self.windows.keys().any(|id| self.is_airborne(*id))
     }
 
     /// Whether a window belongs in front of the tiles.
@@ -950,15 +964,24 @@ impl Shell {
         }
     }
 
-    /// Advances everything by `dt` seconds. Returns the windows whose closing
-    /// animation is over; they no longer exist after this.
-    pub fn tick(&mut self, dt: f64, now: f64) -> Vec<WindowId> {
+    /// Advances everything by `dt` seconds.
+    pub fn tick(&mut self, dt: f64, now: f64) -> Outcome {
         self.retarget(now);
 
+        let mut impacts = Vec::new();
         for (id, event) in self.world.advance(dt) {
-            if let (Event::CameToRest(rect), Some(window)) = (event, self.windows.get_mut(&id)) {
-                window.floating = Some(rect);
-                window.slot = rect;
+            let Some(window) = self.windows.get_mut(&id) else {
+                continue;
+            };
+            match event {
+                Event::Impact(impact) | Event::Bounce(impact) if window.visible => {
+                    impacts.push(impact);
+                }
+                Event::Impact(_) | Event::Bounce(_) => {}
+                Event::CameToRest(rect) => {
+                    window.floating = Some(rect);
+                    window.slot = rect;
+                }
             }
         }
         for (id, window) in &mut self.windows {
@@ -985,7 +1008,7 @@ impl Shell {
             self.stack.retain(|other| other != id);
             self.world.remove(*id);
         }
-        closed
+        Outcome { closed, impacts }
     }
 }
 

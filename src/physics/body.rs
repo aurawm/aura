@@ -36,6 +36,9 @@ const SQUASH: f64 = 0.8;
 const BULGE: f64 = 0.45;
 /// How long it shows that a body was hit, in seconds.
 const AFTERGLOW: f64 = 0.13;
+/// Nodes that reach the edge of the screen within this many seconds of each other
+/// belong to the same hit.
+const SAME_HIT: f64 = 0.1;
 /// A gliding window slower than this, in px/s, comes to rest.
 const MIN_GLIDE_SPEED: f64 = 45.0;
 /// Error in px, and speed in px/s, below which motion is invisible.
@@ -170,9 +173,10 @@ enum Mode {
     Glide(Rect),
 }
 
-/// A window hitting its slot.
+/// A window hitting its slot, or the edge of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Impact {
+    /// The outline of the window at that moment.
     pub slot: Rect,
     /// Where the window was going.
     pub direction: Vec2,
@@ -182,7 +186,10 @@ pub struct Impact {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
+    /// A window has arrived in its slot, which shakes the others.
     Impact(Impact),
+    /// A gliding window has hit the edge of the screen.
+    Bounce(Impact),
     /// A gliding window stopped and now belongs at this rectangle.
     CameToRest(Rect),
 }
@@ -198,6 +205,9 @@ pub struct Body {
     lift: Follower<f64>,
     /// How hard the body was hit a moment ago, 0 to 1.
     glow: f64,
+    /// For how long, in seconds, touching an edge again is still the same hit, to
+    /// the sides and up and down.
+    touching: Vec2,
     mode: Mode,
     awake: bool,
     /// Whether shock waves affect this body. Off for windows nobody can see.
@@ -215,6 +225,7 @@ impl Body {
             zoom: Follower::at(scale),
             lift: Follower::at(0.0),
             glow: 0.0,
+            touching: Vec2::ZERO,
             mode: Mode::Slot(slot),
             awake: true,
             tangible: true,
@@ -459,8 +470,9 @@ impl Body {
             }
             Mode::Glide(bounds) => {
                 let bounds = *bounds;
-                self.bounce(bounds, params.throw.bounce);
+                let bounce = self.bounce(bounds, params.throw.bounce, h);
                 self.come_to_rest(bounds, pose.spin)
+                    .or(bounce.map(Event::Bounce))
             }
             Mode::Slot(_) | Mode::Falling(_, None) | Mode::Held(_) => None,
         }
@@ -555,19 +567,41 @@ impl Body {
     }
 
     /// Bounces individual nodes off the bounds, so that a window flattens
-    /// against a screen edge before it comes back.
-    fn bounce(&mut self, bounds: Rect, restitution: f64) {
+    /// against a screen edge before it comes back. The first of them counts as
+    /// the hit.
+    fn bounce(&mut self, bounds: Rect, restitution: f64, h: f64) -> Option<Impact> {
         let size = self.extent.value;
         let (min, max) = (bounds.min(), bounds.max());
         let fits = (size.x < bounds.w, size.y < bounds.h);
+        let mut hit = Vec2::ZERO;
+        let harder = |a: f64, b: f64| if a.abs() > b.abs() { a } else { b };
         for (pos, vel) in self.pos.iter_mut().zip(&mut self.vel) {
             if fits.0 {
-                bounce_axis(&mut pos.x, &mut vel.x, min.x, max.x, restitution);
+                let speed = bounce_axis(&mut pos.x, &mut vel.x, min.x, max.x, restitution);
+                hit.x = harder(speed, hit.x);
             }
             if fits.1 {
-                bounce_axis(&mut pos.y, &mut vel.y, min.y, max.y, restitution);
+                let speed = bounce_axis(&mut pos.y, &mut vel.y, min.y, max.y, restitution);
+                hit.y = harder(speed, hit.y);
             }
         }
+        for (hit, touching) in [
+            (&mut hit.x, &mut self.touching.x),
+            (&mut hit.y, &mut self.touching.y),
+        ] {
+            *touching -= h;
+            if *hit != 0.0 {
+                let is_new = *touching <= 0.0;
+                *touching = SAME_HIT;
+                *hit = if is_new { *hit } else { 0.0 };
+            }
+        }
+        let speed = hit.length();
+        (speed >= MIN_IMPACT_SPEED).then(|| Impact {
+            slot: self.upright_rect(),
+            direction: hit / speed,
+            speed: speed * (1.0 - restitution),
+        })
     }
 
     fn come_to_rest(&mut self, bounds: Rect, spin: f64) -> Option<Event> {
@@ -605,13 +639,19 @@ fn glow_after(change: f64) -> f64 {
     (change / HARDEST_JOLT).tanh()
 }
 
-fn bounce_axis(pos: &mut f64, vel: &mut f64, min: f64, max: f64, restitution: f64) {
+/// Returns the speed at which it went over the edge.
+fn bounce_axis(pos: &mut f64, vel: &mut f64, min: f64, max: f64, restitution: f64) -> f64 {
+    let speed = *vel;
     if *pos < min {
         *pos = min;
-        *vel = vel.abs() * restitution;
+        *vel = speed.abs() * restitution;
+        speed.min(0.0)
     } else if *pos > max {
         *pos = max;
-        *vel = -vel.abs() * restitution;
+        *vel = -speed.abs() * restitution;
+        speed.max(0.0)
+    } else {
+        0.0
     }
 }
 

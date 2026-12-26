@@ -16,3 +16,5 @@
   xwayland-satellite.
 - [ADR-0003](adr/0003-tabs-are-a-part-of-the-window.md) — tabs are a part of the
   window.
+- [ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md) — sounds are worked
+  out from the impact.

@@ -23,6 +23,9 @@ headings that have no entries for a release.
   light up at the border.
 - A window that is let go in motion is thrown: a tile lands where it was headed,
   a floating window glides and bounces off the screen edges.
+- Landings and bounces can be heard: the harder the louder, the larger the window
+  the deeper, and from the side where it happens. `volume = 0` under `[sound]` in
+  the configuration turns that off.
 - Three fingers on a touchpad carry and throw the window under the cursor. The
   number of fingers can be configured.
 - While a tile is carried the others make room, and an outline shows where it
