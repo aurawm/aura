@@ -29,6 +29,14 @@ libinput, libxkbcommon, libgbm, libudev and Pango. On Arch Linux these come with
 sudo pacman -S --needed base-devel seatd libinput libxkbcommon mesa pango
 ```
 
+If you have a touchpad, avoid libinput 1.33.0. On Arch Linux, `pacman -Q libinput`
+tells you which version you have. A
+[bug](https://gitlab.freedesktop.org/libinput/libinput/-/issues/1389) in it can end
+the session when a palm or a light finger touches the touchpad, in aura as in other
+desktops. Version 1.33.1 fixes it. Until you can update, `tap = false` under
+`[input.touchpad]` in the [configuration](#configuration) avoids it, at the cost of
+tapping to click.
+
 Try it in a window on your current desktop first:
 
 ```sh
