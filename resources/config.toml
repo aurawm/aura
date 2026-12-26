@@ -23,6 +23,10 @@ autostart = []
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
 margin = 10
+# Whether the other tiles make room under the cursor while you carry one, with an
+# outline where it would land. If not, they close the gap it leaves and wait until you
+# let go.
+drop-preview = false
 # What fullscreen means, for the key, for programs that ask for it and for rules.
 # "pseudo" makes a window as large as if it was the only tile: its border, the margin
 # and bars stay. "real" gives it the whole screen.

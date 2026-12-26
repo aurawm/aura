@@ -219,6 +219,7 @@ pub struct Shell {
     margin: f64,
     border: f64,
     tab_height: f64,
+    drop_preview: bool,
     last_id: u32,
 }
 
@@ -238,6 +239,7 @@ impl Shell {
             margin: config.layout.margin.into(),
             border: config.theme.border_width.into(),
             tab_height: config.theme.tab_height.into(),
+            drop_preview: config.layout.drop_preview,
             last_id: LANDING_SPOT.0,
         }
     }
@@ -247,6 +249,7 @@ impl Shell {
         self.margin = config.layout.margin.into();
         self.border = config.theme.border_width.into();
         self.tab_height = config.theme.tab_height.into();
+        self.drop_preview = config.layout.drop_preview;
         self.world.set_params(config.physics.clone());
         self.arrange();
     }
@@ -350,7 +353,7 @@ impl Shell {
             .copied()
     }
 
-    /// Whether the window in the hand would become a tab.
+    /// Whether the layout shows that the window in the hand would become a tab.
     pub fn is_landing_among_tabs(&self) -> bool {
         self.offered().is_some()
     }
@@ -958,7 +961,7 @@ impl Shell {
             let shift = vec2(f64::from(beside) * (screen.area.w + WORKSPACE_GAP), 0.0);
 
             let mut tree = workspace.tree.clone();
-            if let Some(target) = self.drag.as_ref().and_then(|drag| drag.target.as_ref())
+            if let Some(target) = self.previewed()
                 && target.workspace == index
             {
                 tree.insert(LANDING_SPOT, &target.place);
@@ -997,7 +1000,7 @@ impl Shell {
                 self.place(id, settle(id, slot), &[], false, visible);
             }
         }
-        if self.drag.as_ref().is_none_or(|drag| drag.target.is_none()) {
+        if self.previewed().is_none() {
             self.world.remove(LANDING_SPOT);
         }
     }

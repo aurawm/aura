@@ -69,6 +69,8 @@ impl Default for Config {
 pub struct Layout {
     pub gap: u16,
     pub margin: u16,
+    /// Whether the other tiles show where a carried one would land.
+    pub drop_preview: bool,
     pub fullscreen: FullscreenKind,
 }
 
@@ -88,6 +90,7 @@ impl Default for Layout {
         Self {
             gap: 10,
             margin: 10,
+            drop_preview: false,
             fullscreen: FullscreenKind::Pseudo,
         }
     }

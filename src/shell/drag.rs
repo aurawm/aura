@@ -1,10 +1,10 @@
 //! Picking up a window, carrying it around, and dropping or throwing it.
 //!
 //! A tile first clings to its slot, and stretches if it is soft. Pulled far enough
-//! it tears free, and from then on the layout shows live where it would land: the
-//! other windows make room under the cursor, or offer to share their slot. The spot
-//! it was torn out of stays reserved, so that changing your mind never scrambles the
-//! layout.
+//! it tears free. If the user wants a preview, the layout shows live from then on
+//! where it would land: the other windows make room under the cursor, or offer to
+//! share their slot. Otherwise they close the gap and wait. The spot it was torn out
+//! of stays reserved, so that changing your mind never scrambles the layout.
 
 use super::{REACHABLE, Shell, Tabs, Trail, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
@@ -47,6 +47,14 @@ pub(super) struct Drag {
     pub target: Option<Target>,
     /// Where it would land if the cursor stays, and since when it has.
     candidate: Option<(Target, f64)>,
+}
+
+#[cfg(test)]
+impl Drag {
+    /// Whether it is a tile that was torn out of the layout.
+    pub fn is_out(&self) -> bool {
+        self.hole.is_some()
+    }
 }
 
 impl Shell {
@@ -126,10 +134,12 @@ impl Shell {
                 true => drag.cursor + velocity * throw.lead,
                 false => drag.cursor,
             };
-            // Nobody sees beforehand where a throw ends, or wants to share a slot
-            // without having seen it. So it takes an offer to become a tab.
+            // Nobody sees beforehand where a throw ends, or wants to share a slot in
+            // passing. So it takes an offer to become a tab, for which the window has
+            // to stay there for a moment.
             let offered = drag.target.and_then(|target| target.place.companion());
-            let tabs = offered.filter(|_| !thrown).map(|_| self.tabs(offered));
+            let shown = offered.filter(|_| self.drop_preview);
+            let tabs = offered.filter(|_| !thrown).map(|_| self.tabs(shown));
             let target = (self.target_at(landing, Some(&hole), tabs)).unwrap_or(hole.target);
             self.move_to_workspace(id, target.workspace);
             let tree = &mut self.workspaces[target.workspace].tree;
@@ -207,10 +217,16 @@ impl Shell {
         }
     }
 
+    /// Where a carried tile would land, if the layout is to show it.
+    pub(super) fn previewed(&self) -> Option<&Target> {
+        let drag = self.drag.as_ref().filter(|_| self.drop_preview)?;
+        drag.target.as_ref()
+    }
+
     /// The window that shows tabs only because the one in the hand could become
     /// one of them.
     pub(super) fn offered(&self) -> Option<WindowId> {
-        self.drag.as_ref()?.target.as_ref()?.place.companion()
+        self.previewed()?.place.companion()
     }
 
     /// Where a tile dropped at `point` would go. It splits another one, unless
@@ -253,7 +269,7 @@ impl Shell {
         }
     }
 
-    /// Updates where the other windows make room for a carried tile.
+    /// Updates where a carried tile would land.
     pub(super) fn retarget(&mut self, now: f64) {
         let Some(drag) = &self.drag else { return };
         if !drag.carried || self.windows[&drag.id].is_floating() {
