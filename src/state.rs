@@ -26,7 +26,7 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, M
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
-use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER};
+use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -402,7 +402,7 @@ impl Aura {
 
     /// Prepares what a client is told about its window.
     pub fn describe(&self, id: WindowId) {
-        let Some(size) = self.shell.contents(id).map(|rect| rect.size().into()) else {
+        let Some(contents) = self.shell.contents(id) else {
             return;
         };
         let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
@@ -410,24 +410,14 @@ impl Aura {
             return;
         };
         let fills = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
-        let is_tile = fills || self.shell.window(id).is_some_and(|w| !w.is_floating());
-        toplevel.with_pending_state(|state| {
-            state.size = Some(size);
-            for (flag, on) in [
-                (State::Activated, self.shell.focused() == Some(id)),
-                (State::Fullscreen, self.shell.is_fullscreen_to_program(id)),
-                (State::Resizing, self.shell.is_resizing(id)),
-                (State::TiledLeft, is_tile),
-                (State::TiledRight, is_tile),
-                (State::TiledTop, is_tile),
-                (State::TiledBottom, is_tile),
-            ] {
-                match on {
-                    true => state.states.set(flag),
-                    false => state.states.unset(flag),
-                };
-            }
-        });
+        let description = Description {
+            size: Some(contents.size().into()),
+            is_focused: self.shell.focused() == Some(id),
+            is_fullscreen: self.shell.is_fullscreen_to_program(id),
+            is_resizing: self.shell.is_resizing(id),
+            is_tile: fills || self.shell.window(id).is_some_and(|w| !w.is_floating()),
+        };
+        description.prepare(toplevel);
     }
 
     // --- focus -------------------------------------------------------------
@@ -723,6 +713,41 @@ impl Aura {
             self.choose_wallpaper(&output);
         }
         self.needs_redraw = true;
+    }
+}
+
+/// What a program has to know about its window to draw it.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Description {
+    /// Without one the program chooses.
+    pub size: Option<Size<i32, Logical>>,
+    pub is_focused: bool,
+    pub is_fullscreen: bool,
+    pub is_resizing: bool,
+    /// Whether it should fill the size exactly, with nothing of its own around it.
+    pub is_tile: bool,
+}
+
+impl Description {
+    /// Replaces whatever was said before, for the next time that something is sent.
+    pub fn prepare(self, toplevel: &ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.size = self.size;
+            for (flag, on) in [
+                (State::Activated, self.is_focused),
+                (State::Fullscreen, self.is_fullscreen),
+                (State::Resizing, self.is_resizing),
+                (State::TiledLeft, self.is_tile),
+                (State::TiledRight, self.is_tile),
+                (State::TiledTop, self.is_tile),
+                (State::TiledBottom, self.is_tile),
+            ] {
+                match on {
+                    true => state.states.set(flag),
+                    false => state.states.unset(flag),
+                };
+            }
+        });
     }
 }
 

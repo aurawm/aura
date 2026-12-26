@@ -80,7 +80,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::Purpose;
 use crate::rules::Rule;
 use crate::shell::WindowId;
-use crate::state::{Aura, Newcomer, names};
+use crate::state::{Aura, Description, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
@@ -310,22 +310,16 @@ impl Aura {
                 let surface = toplevel.wl_surface();
                 with_states(surface, |states| announce_scale(surface, states, output));
             }
+            let description = Description {
+                size,
+                is_fullscreen: covers || (fills && plan.asks_for_fullscreen),
+                is_tile: !floats || fills,
+                ..Description::default()
+            };
+            description.prepare(toplevel);
+            let room = self.shell.room_on(plan.workspace);
             toplevel.with_pending_state(|state| {
-                state.size = size;
-                state.bounds = self
-                    .shell
-                    .room_on(plan.workspace)
-                    .map(|room| room.size().into());
-                match covers || (fills && plan.asks_for_fullscreen) {
-                    true => state.states.set(State::Fullscreen),
-                    false => state.states.unset(State::Fullscreen),
-                };
-                if !floats || fills {
-                    state.states.set(State::TiledLeft);
-                    state.states.set(State::TiledRight);
-                    state.states.set(State::TiledTop);
-                    state.states.set(State::TiledBottom);
-                }
+                state.bounds = room.map(|room| room.size().into());
             });
             toplevel.send_configure();
         } else if is_mapped(toplevel.wl_surface()) {
