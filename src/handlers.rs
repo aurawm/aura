@@ -382,7 +382,7 @@ impl Aura {
 
     fn commit_panel(&mut self, output: &Output, root: &WlSurface) {
         // This also works out the size, which the client is waiting for.
-        self.arrange_output(output);
+        self.arrange_panels(output);
         let configured = with_states(root, |states| {
             states
                 .data_map
@@ -781,7 +781,7 @@ impl WlrLayerShellHandler for Aura {
             if let Some(panel) = panel {
                 panels.unmap_layer(&panel);
                 drop(panels);
-                self.arrange_output(&output);
+                self.arrange_panels(&output);
             }
         }
     }

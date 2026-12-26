@@ -301,18 +301,24 @@ impl Aura {
         self.needs_redraw = true;
     }
 
-    /// Has to be called when an output or a panel on it changes.
+    /// Has to be called when the mode, the scale or the position of an output changes.
     pub fn arrange_output(&mut self, output: &Output) {
+        self.arrange_panels(output);
+        if let Some(lock) = &self.lock {
+            lock.arrange(output, area(output));
+        }
+        self.captures.update_sessions(output);
+        self.choose_wallpaper(output);
+    }
+
+    /// Has to be called when a panel on an output changes. The clock in a bar does that
+    /// all the time, so this only concerns what panels take away from the windows.
+    pub fn arrange_panels(&mut self, output: &Output) {
         let area = area(output);
         let mut panels = layer_map_for_output(output);
         panels.arrange();
         let usable = Rect::from(panels.non_exclusive_zone()).translated(area.min());
         self.shell.update_screen(&output.name(), area, usable);
-        if let Some(lock) = &self.lock {
-            lock.arrange(output, area);
-        }
-        self.captures.update_sessions(output);
-        self.choose_wallpaper(output);
         self.needs_redraw = true;
     }
 
