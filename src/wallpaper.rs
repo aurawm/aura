@@ -23,7 +23,7 @@ use tracing::{debug, warn};
 
 use crate::config::{Color, WallpaperMode};
 use crate::render::Backdrop;
-use crate::state::Aura;
+use crate::state::{Aura, pixels};
 
 /// In bytes. Most pictures that cover a screen are larger, and nothing that is needed
 /// all the time is.
@@ -182,15 +182,15 @@ impl Aura {
         let own = self.config.output.get(&name);
         let path = own.and_then(|own| own.wallpaper.as_ref());
         let path = path.unwrap_or(&theme.wallpaper);
-        let size = output.current_mode().map(|mode| mode.size);
-        let design = size.filter(|_| !path.is_empty()).map(|size| {
+        let size = pixels(output).filter(|_| !path.is_empty());
+        let design = size.map(|size| {
             let path = locate(path, std::env::home_dir(), self.config_directory());
             Design {
                 modified: path.metadata().and_then(|file| file.modified()).ok(),
                 path,
                 mode: theme.wallpaper_mode,
                 background: theme.background,
-                size: output.current_transform().transform_size(size),
+                size,
             }
         });
         let wallpaper = self.wallpapers.entry(name).or_default();

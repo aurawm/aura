@@ -161,15 +161,14 @@ impl Aura {
         if self.bars.is_empty() {
             return;
         }
-        let outputs: Vec<_> = (self.shell.screens().iter())
-            .filter_map(|screen| self.output_named(&screen.name).cloned())
+        let outputs: Vec<_> = (0..self.shell.screens().len())
+            .filter_map(|screen| self.output_on(screen).cloned())
             .collect();
         let workspaces: Vec<_> = (0..WORKSPACES)
             .map(|index| {
                 let workspace = self.shell.workspace(index);
-                let screen = self.shell.screens().get(workspace.screen);
                 Facts {
-                    output: screen.and_then(|screen| self.output_named(&screen.name).cloned()),
+                    output: self.output_on(workspace.screen).cloned(),
                     state: Some(match (workspace.is_shown, workspace.is_empty) {
                         (true, _) => State::Active,
                         (false, true) => State::Hidden,

@@ -296,8 +296,7 @@ impl Aura {
         let plan = self.plan_for(toplevel);
         let floats = plan.floats;
         if !toplevel.is_initial_configure_sent() {
-            let index = self.shell.workspace(plan.workspace).screen;
-            let screen = self.shell.screens().get(index);
+            let screen = self.shell.workspace(plan.workspace).screen;
             let kind = plan.fullscreen.then_some(self.config.layout.fullscreen);
             let fills = kind == Some(FullscreenKind::Pseudo);
             let covers = kind == Some(FullscreenKind::Real);
@@ -306,7 +305,7 @@ impl Aura {
                 _ => (self.shell.contents_for_new(plan.workspace, floats, kind))
                     .map(|contents| contents.size().into()),
             };
-            if let Some(output) = screen.and_then(|screen| self.output_named(&screen.name)) {
+            if let Some(output) = self.output_on(screen) {
                 let surface = toplevel.wl_surface();
                 with_states(surface, |states| announce_scale(surface, states, output));
             }
@@ -433,25 +432,18 @@ impl Aura {
     /// The screen a popup can use, relative to the geometry of its parent.
     fn room_for(&self, popup: &PopupKind) -> Option<Rect> {
         let root = find_popup_root_surface(popup).ok()?;
-        let screen_named = |name: String| self.shell.screens().iter().find(|s| s.name == name);
-        let (origin, screen) = if let Some(id) = self.window_of(&root) {
-            let output = self.output_of(id);
-            (
-                self.shell.contents(id).map(Rect::min),
-                output.and_then(|output| screen_named(output.name())),
-            )
+        let (origin, area) = if let Some(id) = self.window_of(&root) {
+            let screen = self.shell.screens().get(self.shell.screen_of(id)?)?;
+            (self.shell.contents(id)?.min(), screen.area)
         } else {
             let output = self.output_with_panel(&root)?;
+            let area = self.shell.screens()[self.screen_on(&output)?].area;
             let panels = layer_map_for_output(&output);
-            let screen = screen_named(output.name());
-            let at = panels
-                .layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)
-                .and_then(|panel| panels.layer_geometry(panel));
-            let origin = at.zip(screen).map(|(at, s)| s.area.min() + at.loc.into());
-            (origin, screen)
+            let panel = panels.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
+            (area.min() + panels.layer_geometry(panel)?.loc.into(), area)
         };
-        let parent = origin? + get_popup_toplevel_coords(popup).into();
-        Some(screen?.area.translated(-parent))
+        let parent = origin + get_popup_toplevel_coords(popup).into();
+        Some(area.translated(-parent))
     }
 
     /// Keeps a menu on the screen its parent is on.

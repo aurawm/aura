@@ -26,7 +26,7 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, M
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
-use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
+use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -111,7 +111,7 @@ pub struct Aura {
     pub unmapped: Vec<Newcomer>,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
-    /// By the name of the output.
+    /// By the name of the output, which may be gone before the thread that works for it.
     pub wallpapers: BTreeMap<String, Wallpaper>,
     /// Takes wallpapers from the threads that make them.
     pub painter: Sender<Painted>,
@@ -322,22 +322,26 @@ impl Aura {
         self.needs_redraw = true;
     }
 
-    pub fn output_named(&self, name: &str) -> Option<&Output> {
-        self.outputs.iter().find(|output| output.name() == name)
+    /// The output that shows a screen of the shell.
+    pub fn output_on(&self, screen: usize) -> Option<&Output> {
+        let screen = self.shell.screens().get(screen)?;
+        (self.outputs.iter()).find(|output| output.name() == screen.name)
+    }
+
+    /// The other way round.
+    pub fn screen_on(&self, output: &Output) -> Option<usize> {
+        self.shell.screen_named(&output.name())
     }
 
     /// The output new things should appear on.
     pub fn active_output(&self) -> Option<&Output> {
-        let screen = self
-            .shell
-            .screen_at(self.pointer.current_location().into())?;
-        self.output_named(&self.shell.screens()[screen].name)
+        let location = self.pointer.current_location();
+        self.output_on(self.shell.screen_at(location.into())?)
     }
 
     /// The output a window is on, or would be if its workspace were visible.
     pub fn output_of(&self, id: WindowId) -> Option<&Output> {
-        let screen = self.shell.screens().get(self.shell.screen_of(id)?)?;
-        self.output_named(&screen.name)
+        self.output_on(self.shell.screen_of(id)?)
     }
 
     // --- windows -----------------------------------------------------------
@@ -434,7 +438,7 @@ impl Aura {
             return Under::default();
         };
         let screen = &self.shell.screens()[index];
-        let Some(output) = self.output_named(&screen.name) else {
+        let Some(output) = self.output_on(index) else {
             return Under::default();
         };
         if let Some(lock) = &self.lock {
@@ -772,14 +776,16 @@ fn xkb(config: &config::Keyboard) -> XkbConfig<'_> {
     }
 }
 
+/// How many px an output shows, the way round one looks at it.
+pub fn pixels(output: &Output) -> Option<Size<i32, Physical>> {
+    let mode = output.current_mode()?;
+    Some(output.current_transform().transform_size(mode.size))
+}
+
 /// The part of the global space an output shows.
 pub fn area(output: &Output) -> Rect {
-    let size = output
-        .current_mode()
-        .map_or((1, 1).into(), |mode| mode.size);
-    let size = output
-        .current_transform()
-        .transform_size(size)
+    let size = pixels(output)
+        .unwrap_or_else(|| (1, 1).into())
         .to_f64()
         .to_logical(output.current_scale().fractional_scale());
     Rect::from_min_size(output.current_location().into(), vec2(size.w, size.h)).round()

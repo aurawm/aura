@@ -40,7 +40,7 @@ use tracing::{debug, info, warn};
 
 use crate::config;
 use crate::render::{Scene, SceneElement};
-use crate::state::Aura;
+use crate::state::{Aura, area};
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
 type Exporter = GbmFramebufferExporter<DrmDeviceFd>;
@@ -579,8 +579,7 @@ fn place(state: &mut Aura) {
         let position = position.map_or((end, 0), |[x, y]| (x, y));
         output.change_current_state(None, None, None, Some(position.into()));
         state.arrange_output(&output);
-        let screen = (state.shell.screens().iter()).find(|s| s.name == output.name());
-        end = screen.map_or(end, |s| end.max(s.area.max().x as i32));
+        end = end.max(area(&output).max().x as i32);
     }
 }
 

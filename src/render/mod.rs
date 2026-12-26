@@ -24,7 +24,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::lock::Lock;
 use crate::physics::surface::{self, NODES, Nodes};
 use crate::shell::{Screen, Shell, Window, WindowId};
-use crate::state::{App, Aura};
+use crate::state::{App, Aura, pixels};
 
 mod backdrop;
 mod canvas;
@@ -136,8 +136,7 @@ impl Scene {
 impl Aura {
     /// What an output should show now.
     pub fn scene(&mut self, output: &Output) -> Scene {
-        let name = output.name();
-        let Some(index) = self.shell.screens().iter().position(|s| s.name == name) else {
+        let Some(index) = self.screen_on(output) else {
             return Scene::default();
         };
         let screen = &self.shell.screens()[index];
@@ -148,7 +147,7 @@ impl Aura {
             shell: &self.shell,
             apps: &mut self.apps,
             theme: &self.config.theme,
-            backdrop: (self.wallpapers.get(&name)).and_then(|w| w.backdrop.as_ref()),
+            backdrop: (self.wallpapers.get(&output.name())).and_then(|w| w.backdrop.as_ref()),
             output,
             screen,
             index,
@@ -280,9 +279,7 @@ impl Director<'_> {
     }
 
     fn size(&self) -> Size<i32, Physical> {
-        let mode = self.output.current_mode();
-        let size = mode.map_or_else(Size::default, |mode| mode.size);
-        self.output.current_transform().transform_size(size)
+        pixels(self.output).unwrap_or_default()
     }
 
     /// Fills the whole screen with one colour.

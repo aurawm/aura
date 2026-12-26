@@ -438,8 +438,12 @@ impl Shell {
         self.arrange();
     }
 
+    pub fn screen_named(&self, name: &str) -> Option<usize> {
+        self.screens.iter().position(|screen| screen.name == name)
+    }
+
     pub fn update_screen(&mut self, name: &str, area: Rect, usable: Rect) {
-        let Some(index) = self.screens.iter().position(|s| s.name == name) else {
+        let Some(index) = self.screen_named(name) else {
             return;
         };
         let screen = &mut self.screens[index];
@@ -458,7 +462,7 @@ impl Shell {
 
     /// Workspaces of a removed screen stay around, on the first one left.
     pub fn remove_screen(&mut self, name: &str) {
-        let Some(removed) = self.screens.iter().position(|s| s.name == name) else {
+        let Some(removed) = self.screen_named(name) else {
             return;
         };
         let gone = self.screens.remove(removed);
