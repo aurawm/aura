@@ -8,6 +8,7 @@ use smithay::backend::renderer::element::memory::{
     MemoryRenderBuffer, MemoryRenderBufferRenderElement,
 };
 use smithay::backend::renderer::element::surface::render_elements_from_surface_tree;
+use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData};
 use smithay::utils::{IsAlive, Physical, Point, Transform};
@@ -114,7 +115,10 @@ impl Cursor {
                     None,
                     Kind::Cursor,
                 );
-                match element {
+                // The sprite has the right size already, and would get larger again.
+                let undo =
+                    |element| RescaleRenderElement::from_element(element, position, 1.0 / scale);
+                match element.map(undo) {
                     Ok(element) => vec![element.into()],
                     Err(err) => {
                         warn!("cannot draw the cursor: {err}");

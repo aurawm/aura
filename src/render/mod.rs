@@ -7,6 +7,7 @@ use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
 };
+use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::{Id, Kind, render_elements};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{Color32F, Texture};
@@ -39,7 +40,7 @@ render_elements! {
     pub SceneElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Sheet=Sheet,
-    Pointer=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Pointer=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
 }
 
