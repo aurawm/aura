@@ -26,7 +26,6 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::utils::{Logical, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::with_states;
-use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::session_lock::{
     ExtLockSurfaceUserData, LockSurface, SessionLockHandler, SessionLockManagerGlobalData,
     SessionLockManagerState, SessionLockState, SessionLocker,
@@ -38,7 +37,7 @@ use tracing::{info, warn};
 
 use crate::geom::Rect;
 use crate::handlers::announce_scale;
-use crate::state::{Aura, Under, area};
+use crate::state::{App, Aura, Under, area};
 
 /// Exists for as long as the session is hidden.
 pub struct Lock {
@@ -128,7 +127,7 @@ impl Aura {
     /// on to them: open menus, somebody who drags something, input methods.
     fn release_input(&mut self) {
         let windows = (self.apps.values())
-            .filter_map(|app| app.window.as_ref()?.wl_surface())
+            .filter_map(App::surface)
             .map(|surface| surface.into_owned());
         let mut roots: Vec<_> = windows.collect();
         for output in &self.outputs {

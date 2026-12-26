@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use crate::config::{Action, Modifier};
 use crate::geom::vec2;
 use crate::grabs::{FINGERS, Purpose};
-use crate::state::Aura;
+use crate::state::{App, Aura};
 
 /// Button codes from linux/input-event-codes.h.
 const BUTTON_LEFT: u32 = 0x110;
@@ -166,10 +166,7 @@ impl Aura {
             Action::Spawn(command) => self.spawn(&command),
             Action::Close => {
                 let app = focused.and_then(|id| self.apps.get(&id));
-                if let Some(toplevel) = app
-                    .and_then(|app| app.window.as_ref())
-                    .and_then(|window| window.toplevel())
-                {
+                if let Some(toplevel) = app.and_then(App::toplevel) {
                     toplevel.send_close();
                 }
             }

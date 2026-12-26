@@ -384,10 +384,8 @@ impl Director<'_> {
     }
 
     fn menus(&mut self, id: WindowId) {
-        let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
-        let root = window
-            .and_then(|window| window.wl_surface())
-            .map(|s| s.into_owned());
+        let root = self.apps.get(&id).and_then(App::surface);
+        let root = root.map(|surface| surface.into_owned());
         if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
             let slot = self.shell.window(id).map(|window| window.slot());
             let frame = (self.shell.contents(id).zip(slot))

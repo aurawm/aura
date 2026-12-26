@@ -4,6 +4,7 @@
 //! [`Aura::settle`] works out what follows from that for the focus and the
 //! outputs, and [`Aura::advance`] does the same for the clients once per frame.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -58,10 +59,17 @@ pub struct App {
 }
 
 impl App {
+    pub fn toplevel(&self) -> Option<&ToplevelSurface> {
+        self.window.as_ref()?.toplevel()
+    }
+
+    pub fn surface(&self) -> Option<Cow<'_, WlSurface>> {
+        self.window.as_ref()?.wl_surface()
+    }
+
     /// What the client calls the window, or itself.
     pub fn title(&self) -> String {
-        let toplevel = self.window.as_ref().and_then(|window| window.toplevel());
-        let [app_id, title] = toplevel.map(names).unwrap_or_default();
+        let [app_id, title] = self.toplevel().map(names).unwrap_or_default();
         if title.is_empty() { app_id } else { title }
     }
 }
@@ -347,13 +355,8 @@ impl Aura {
     // --- windows -----------------------------------------------------------
 
     pub fn window_of(&self, root: &WlSurface) -> Option<WindowId> {
-        self.apps
-            .iter()
-            .find(|(_, app)| {
-                let surface = app.window.as_ref().and_then(|window| window.wl_surface());
-                surface.is_some_and(|surface| *surface == *root)
-            })
-            .map(|(id, _)| *id)
+        let is_root = |app: &App| app.surface().is_some_and(|surface| *surface == *root);
+        (self.apps.iter()).find_map(|(id, app)| is_root(app).then_some(*id))
     }
 
     /// Whether somebody could be looking at a window right now.
@@ -415,8 +418,7 @@ impl Aura {
         let Some(contents) = self.shell.contents(id) else {
             return;
         };
-        let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
-        let Some(toplevel) = window.and_then(|window| window.toplevel()) else {
+        let Some(toplevel) = self.apps.get(&id).and_then(App::toplevel) else {
             return;
         };
         let fills = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
@@ -562,7 +564,7 @@ impl Aura {
         }
         let window = || {
             let app = self.apps.get(&self.shell.focused()?)?;
-            Some(app.window.as_ref()?.wl_surface()?.into_owned())
+            Some(app.surface()?.into_owned())
         };
         let target = match &self.lock {
             Some(lock) => lock.keyboard_focus(self.active_output()).cloned(),
@@ -631,7 +633,7 @@ impl Aura {
 
         for (id, app) in &self.apps {
             self.describe(*id);
-            if let Some(toplevel) = app.window.as_ref().and_then(|w| w.toplevel()) {
+            if let Some(toplevel) = app.toplevel() {
                 toplevel.send_pending_configure();
             }
         }
