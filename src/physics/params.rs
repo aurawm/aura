@@ -79,19 +79,24 @@ impl Default for Hold {
     }
 }
 
-/// How a window swings in depth while it is being carried. It hangs below the
-/// hand like the weight of a pendulum, so whatever the hand does tilts it.
+/// How a window swings in depth while it is being carried. It hangs from the hand,
+/// so whatever the hand does tilts it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Swing {
-    /// How far below the hand it hangs, in px. The shorter, the more it tilts.
-    pub length: f64,
-    /// How often it would swing to and fro, in Hz. Higher levels out faster.
+    /// What pulls it level again, in px/s². The lighter, the more it tilts.
+    pub weight: f64,
+    /// How strongly the air holds it back, in 1/s. Keeps it tilted while it moves.
+    pub air_drag: f64,
+    /// How quickly it answers to the hand, in Hz.
     pub frequency: f64,
-    /// 0 swings forever, 1 levels out without swinging.
+    /// 0 swings forever, 1 follows without swinging.
     pub damping: f64,
     /// It never tilts further than this, in degrees. 0 keeps it flat.
     pub max_angle: f64,
+    /// How much longer it gets along the way it is pulled when it is tilted that
+    /// far, as a fraction of its length.
+    pub stretch: f64,
     /// How far its edges bend back at most, as a fraction of its length. The more
     /// it is tilted, the more it bends.
     pub bend: f64,
@@ -103,12 +108,14 @@ pub struct Swing {
 impl Default for Swing {
     fn default() -> Self {
         Self {
-            length: 170.0,
-            frequency: 2.0,
+            weight: 75_000.0,
+            air_drag: 18.0,
+            frequency: 6.5,
             damping: 1.0,
-            max_angle: 25.0,
+            max_angle: 42.0,
+            stretch: 0.5,
             bend: 0.15,
-            distance: 1.8,
+            distance: 1.2,
         }
     }
 }
@@ -208,10 +215,12 @@ impl Params {
         fix(&mut self.hold.tear_distance, 0.0, 2_000.0);
         fix(&mut self.hold.zoom, 0.2, 1.5);
         fix(&mut self.hold.max_screen_fraction, 0.1, 2.0);
-        fix(&mut self.swing.length, 10.0, 100_000.0);
+        fix(&mut self.swing.weight, 1_000.0, 1e9);
+        fix(&mut self.swing.air_drag, 0.0, 1_000.0);
         fix(&mut self.swing.frequency, 0.1, 15.0);
         fix(&mut self.swing.damping, 0.0, 2.0);
         fix(&mut self.swing.max_angle, 0.0, 60.0);
+        fix(&mut self.swing.stretch, 0.0, 1.0);
         fix(&mut self.swing.bend, 0.0, 0.5);
         fix(&mut self.swing.distance, 1.0, 1_000.0);
         fix(&mut self.tile.frequency, 0.5, 20.0);

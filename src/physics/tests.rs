@@ -292,14 +292,101 @@ fn a_carried_window_tilts_in_depth_as_the_hand_speeds_up_and_brakes() {
         })
     };
     let (start, steady, brake) = (between(0.0, 0.3), between(0.45, 0.5), between(0.5, 0.8));
-    assert!(start.0 >= 0.0 && start.1 > 0.08, "the right edge goes away");
+    assert!(start.0 >= 0.0 && start.1 > 0.3, "the right edge goes away");
     assert!(
-        steady.0 > 0.02 && steady.1 < start.1,
+        steady.0 > 0.3 && steady.1 < start.1,
         "the air holds it back"
     );
-    assert!(brake.0 < -0.05, "it swings the other way");
+    assert!(brake.0 < -0.02, "it swings the other way");
     let rest = between(1.4, 1.6);
     assert!(rest.0.abs().max(rest.1.abs()) < 1e-3, "it hangs flat again");
+}
+
+/// How far a window is tilted to the right, in degrees.
+fn tilt_in_depth(world: &World<u32>) -> f64 {
+    world.body(0).unwrap().swung().x.to_degrees()
+}
+
+/// Carries a window to the right along `path`, which says where the cursor is after
+/// some seconds, and returns the time and its tilt in degrees after each frame.
+fn tilts(path: impl Fn(f64) -> f64, seconds: f64) -> Vec<(f64, f64)> {
+    let mut world = world_with(&[SLOT]);
+    let uv = vec2(0.3, 0.03);
+    let start = SLOT.at(uv);
+    world.grab(0, uv, start, None, 1.0);
+    let frames = 1..=(seconds / FRAME) as u32;
+    frames
+        .map(|frame| {
+            let t = f64::from(frame) * FRAME;
+            let cursor = start + vec2(path(t), 0.0);
+            world.body_mut(0).unwrap().drag_to(cursor);
+            world.advance(FRAME);
+            (t, tilt_in_depth(&world))
+        })
+        .collect()
+}
+
+#[test]
+fn the_tilt_keeps_up_with_a_quick_hand() {
+    // The way a hand moves something: 500 px in 0.3 s, gently at both ends.
+    let duration = 0.3;
+    let hand = |t: f64| {
+        let s = (t / duration).min(1.0);
+        500.0 * s.powi(3) * (10.0 - 15.0 * s + 6.0 * s * s)
+    };
+    let tilts = tilts(hand, 0.8);
+    let most = tilts.iter().map(|(_, tilt)| *tilt).fold(0.0, f64::max);
+    let begin = tilts.iter().find(|(_, tilt)| *tilt > 5.0).unwrap().0;
+    let peak = tilts.iter().find(|(_, tilt)| *tilt == most).unwrap().0;
+    let end = tilts.iter().rfind(|(_, tilt)| tilt.abs() > 1.0).unwrap().0;
+    let limit = Params::default().swing.max_angle;
+    assert!(begin < 0.08, "it only starts to tilt after {begin} s");
+    assert!(most > 25.0 && most < limit, "it tilts by {most} degrees");
+    assert!(
+        peak < 0.21,
+        "it tilts most after {peak} s, when the hand is done"
+    );
+    assert!(end < duration + 0.15, "it is still tilted after {end} s");
+}
+
+#[test]
+fn an_uneven_mouse_does_not_shake_a_window() {
+    // 125 reports a second do not fit into 60 frames, so some frames get more.
+    for speed in [800.0, 2000.0] {
+        let mouse = |t: f64| ((t * 125.0 + 0.37).floor() / 125.0 * speed).round();
+        let steady = tilts(mouse, 2.0).split_off(60);
+        let min = steady
+            .iter()
+            .map(|(_, tilt)| *tilt)
+            .fold(f64::MAX, f64::min);
+        let max = steady
+            .iter()
+            .map(|(_, tilt)| *tilt)
+            .fold(f64::MIN, f64::max);
+        assert!(min > 0.0 && max - min < 0.3 * max, "from {min} to {max}");
+    }
+}
+
+#[test]
+fn a_window_stretches_along_the_way_it_is_pulled() {
+    let widest = |stretch: f64| {
+        let mut params = Params::default();
+        params.swing.stretch = stretch;
+        let mut most = [0.0_f64; 2];
+        carry(params, 2500.0, 60.0, |_, _, world| {
+            let nodes = world.seen(0).unwrap();
+            most[0] = most[0].max((nodes[3] - nodes[0]).length() / SLOT.w);
+            most[1] = most[1].max((nodes[12] - nodes[0]).length() / SLOT.h);
+        });
+        most
+    };
+    let (rigid, elastic) = (widest(0.0), widest(Params::default().swing.stretch));
+    assert!(elastic[0] > rigid[0] + 0.1, "{rigid:?} {elastic:?}");
+    assert!(elastic[0] > 1.1, "it is wider than at rest: {elastic:?}");
+    assert!(
+        elastic[1] > 1.2,
+        "its near edge is much longer: {elastic:?}"
+    );
 }
 
 /// How far the middle of an edge is from the straight line between its corners.
@@ -713,7 +800,9 @@ fn abuse_does_not_break_the_simulation() {
         Params::default(),
         soft(),
         extreme("[hold]\nrotate = true\n[throw]\nbounce = 1"),
-        extreme("[swing]\nlength = 0\nfrequency = 1e9\ndamping = 0\nmax-angle = 1e9\ndistance = 0"),
+        extreme(
+            "[swing]\nweight = 0\nair-drag = 1e9\nstretch = 1e9\nfrequency = 1e9\ndamping = 0\nmax-angle = 1e9\ndistance = 0",
+        ),
         extreme("[jelly]\nfrequency = 1e9\ndamping = 0\nmax-stretch = 9\n[tile]\nfrequency = 1e9"),
         extreme(
             "[jelly]\nfrequency = -4\ndamping = 1e9\nmax-stretch = 0.3\n[hold]\nrotate = true\ngravity = 1e12\ngrip = 0\nupright = 1e9",

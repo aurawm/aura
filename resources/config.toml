@@ -152,13 +152,13 @@ damping = 0.2
 [physics.hold]
 # Whether windows can turn. If not, they stay upright whatever happens to them. A
 # hard window that stays upright does not hang from the cursor but sticks to it, and
-# grip, gravity and both values for upright make no difference.
+# the next five make no difference.
 rotate = false
 # 0 pinches the window at one point, 1 glues it rigidly to the cursor.
 grip = 0.12
 # px/s². Makes a window sag from the corner you hold.
 gravity = 2600.0
-# 1/s. Makes a window trail behind the cursor, and tilt while it moves.
+# 1/s. Makes a window trail behind the cursor.
 air-drag = 2.4
 # Hz. How fast a tilted window swings back upright.
 upright = 1.5
@@ -171,25 +171,29 @@ zoom = 0.94
 # A carried tile is shrunk until it covers at most this fraction of the screen.
 max-screen-fraction = 0.62
 
-# How a window swings in depth while you carry it. It hangs below your hand like the
-# weight of a pendulum: when you speed up its leading edge goes away from you and the
-# other one comes closer, and when you brake it swings the other way. air-drag above
-# keeps it tilted while it moves.
+# How a window swings in depth while you carry it. It hangs from your hand: when you
+# move it its leading edge goes away from you and the other one comes closer, and when
+# you brake hard it swings the other way.
 [physics.swing]
-# px. How far below the hand it hangs. The shorter, the more it tilts.
-length = 170.0
-# Hz. Higher levels out faster.
-frequency = 2.0
-# 0 swings forever, 1 levels out without swinging.
+# px/s². What pulls it level again. The lighter, the more it tilts.
+weight = 75000.0
+# 1/s. How strongly the air holds it back, which keeps it tilted while it moves.
+air-drag = 18.0
+# Hz. How quickly it answers to your hand.
+frequency = 6.5
+# 0 swings forever, 1 follows without swinging.
 damping = 1.0
 # Degrees. It never tilts further than this, and 0 keeps it flat.
-max-angle = 25.0
-# How far its edges bend back when it is tilted that much, as a fraction of its
-# length. They show as wide curves, and 0 keeps them straight.
+max-angle = 42.0
+# How much longer it gets along the way you pull it when it is tilted that far, as a
+# fraction of its length.
+stretch = 0.5
+# How far its edges bend back then, as a fraction of its length. They show as wide
+# curves, and 0 keeps them straight.
 bend = 0.15
 # How far away your eye is, in lengths of the window, from 1 on. The closer, the more
 # the near edge grows and the far one shrinks.
-distance = 1.8
+distance = 1.2
 
 # The spring that pulls a window into its slot.
 [physics.tile]

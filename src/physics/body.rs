@@ -26,7 +26,7 @@ const TILT_STIFFENING: f64 = 0.4;
 const CLING: f64 = 1.7;
 /// Seconds it takes the pane to notice what the hand does. The position of a mouse
 /// comes in uneven portions, and a hand is no vice either.
-const SOFT_HAND: f64 = 0.025;
+const SOFT_HAND: f64 = 0.02;
 /// Nothing on screen moves faster than this, in px/s.
 const MAX_SPEED: f64 = 9_000.0;
 /// Landings slower than this, in px/s, do not register as an impact.
@@ -257,9 +257,16 @@ impl Body {
         &self.pos
     }
 
+    /// How far it is tilted in depth, in radians, towards the side further away.
+    #[cfg(test)]
+    pub fn swung(&self) -> Vec2 {
+        self.swing.value
+    }
+
     /// Where the window can be seen: the side that is tilted away from the eye is
-    /// smaller, and the near one is larger. The load that tilts it also bends it a
-    /// little, into a wide and shallow bowl, which shows as curved edges.
+    /// smaller, and the near one is larger. The load that tilts it also stretches it
+    /// along the way it is pulled, and bends it a little into a wide and shallow bowl,
+    /// which shows as curved edges.
     pub(super) fn seen(&self, params: &Params) -> Nodes {
         let angle = self.swing.value.length();
         if angle == 0.0 {
@@ -269,20 +276,23 @@ impl Body {
         let (sin, cos) = angle.sin_cos();
         let size = self.extent.value * self.zoom.value;
         let length = size.x.max(size.y).max(1.0);
-        let load = sin / params.swing.max_angle.to_radians().sin();
+        let load = (angle / params.swing.max_angle.to_radians()).min(1.0);
+        let stretch = 1.0 + params.swing.stretch * load;
         let bend = params.swing.bend * load * length;
         let eye = length * params.swing.distance;
         let center = self.center();
         let mut seen = self.pos;
         for (i, pos) in seen.iter_mut().enumerate() {
             let offset = *pos - center;
-            let along = offset.dot(away);
-            // From 0 in the middle to 1 at the corners.
-            let outside = (surface::rest_uv(i) - vec2(0.5, 0.5)).length_sq() * 2.0;
+            let flat = offset.dot(away);
+            let along = flat * stretch;
+            // From -0.5 in the middle, which comes closer, to 0.5 at the corners, so
+            // that bending alone makes the window neither larger nor smaller.
+            let outside = (surface::rest_uv(i) - vec2(0.5, 0.5)).length_sq() * 2.0 - 0.5;
             let depth = along * sin + bend * outside;
             // The limit only matters to a window that is bent out of all proportion.
             let shrink = (1.0 + depth / eye).max(0.2);
-            *pos = center + (offset + away * (along * (cos - 1.0))) / shrink;
+            *pos = center + (offset + away * (along * cos - flat)) / shrink;
         }
         let moved = surface::blend(&self.pos, &self.hinge) - surface::blend(&seen, &self.hinge);
         for node in &mut seen {
@@ -575,13 +585,15 @@ impl Body {
         self.lift.follow(lift, Spring::new(3.2, 1.0), h);
     }
 
-    /// Tilts the window in depth. It is the hand that does this: the window hangs a
-    /// little below it and is slow to follow, and the air holds it back. In free
-    /// flight nothing pulls at one side of it, so it levels out.
+    /// Tilts the window in depth. It is the hand that does this: the window hangs
+    /// from it and is slow to follow, and the air holds it back. In free flight
+    /// nothing pulls at one side of it, so it levels out.
     fn swing(&mut self, progress: f64, params: &Params, h: f64) {
-        let mut level = Spring::new(params.swing.frequency, params.swing.damping);
-        // The speed that the hand has forced on it in this step.
-        let mut forced = Vec2::ZERO;
+        let swing = &params.swing;
+        let most = swing.max_angle.to_radians();
+        let mut spring = Spring::new(swing.frequency, swing.damping);
+        // Where the window would hang if the hand went on like this.
+        let mut balance = Vec2::ZERO;
         match &mut self.mode {
             Mode::Held(grab) => {
                 let hand = grab.from.lerp(grab.to, progress);
@@ -589,20 +601,20 @@ impl Body {
                 let faster = (speed - grab.speed) * (1.0 - (-h / SOFT_HAND).exp());
                 grab.hand = hand;
                 grab.speed += faster;
-                forced = faster + grab.speed * (params.hold.air_drag * h);
+                let load = (faster / h + grab.speed * swing.air_drag) / swing.weight;
+                // It resists more and more, so it nears the limit but never hits it.
+                if most > 0.0 {
+                    balance = load.normalized() * (most * (load.length() / most).tanh());
+                }
             }
             // It lands flat.
-            Mode::Falling(_, Some(fall)) => level = fall.upright,
+            Mode::Falling(_, Some(fall)) => spring = fall.upright,
             Mode::Falling(_, None) | Mode::Slot(_) | Mode::Glide(_) => {}
         }
-        let Follower { value, velocity } = &mut self.swing;
-        let (sin, cos) = value.length().sin_cos();
-        let pull = value.normalized() * (sin * level.stiffness * h);
-        *velocity += forced * (cos / params.swing.length) - pull;
-        *velocity = *velocity * level.decay(h);
-        *value += *velocity * h;
+        self.swing.follow(balance, spring, h);
 
-        let most = params.swing.max_angle.to_radians();
+        // Only a window that swings freely, or a new limit, gets it here.
+        let Follower { value, velocity } = &mut self.swing;
         if value.length() > most {
             let away = value.normalized();
             *value = away * most;

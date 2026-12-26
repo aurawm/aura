@@ -87,10 +87,12 @@ place it came from stays reserved for as long as the cursor is over it, so nothi
 changes for somebody who changes their mind.
 
 **The swing of a carried window.** A body moves in the plane of the screen, and has a
-tilt out of it. A carried window hangs below the hand like the weight of a pendulum:
-the acceleration of the hand and the air push it to the side, and its weight pulls it
-level again. The load bends it as well. None of this feeds back into the plane, so
-slots, clicks and collisions do not know about it. `Body::seen` puts it into the
+tilt out of it. A carried window hangs from the hand: the acceleration of the hand and
+the air push it to the side, and its weight pulls it level again. A spring takes it to
+where these balance. The load stretches and bends it as well. The air does most of the
+work, because a mouse reports its position in uneven portions, and the acceleration
+that follows from them would shake the window. None of this feeds back into the plane,
+so slots, clicks and collisions do not know about it. `Body::seen` puts it into the
 positions that are drawn, in perspective, and keeps the held point under the cursor.
 Nothing but a hand tilts a window: tiles that make room stay flat, and one that is let
 go is level when it lands.
