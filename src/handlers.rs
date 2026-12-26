@@ -334,6 +334,13 @@ impl Aura {
             // Taking away the buffer is how clients hide a window. It may come
             // back later, starting from the beginning.
             let window = self.close(id);
+            if let Some(toplevel) = window.as_ref().and_then(|window| window.toplevel()) {
+                // Or it would look as if it asked to be fullscreen because it was.
+                Description::default().prepare(toplevel);
+                // Smithay notices only with the next commit, and until then whatever
+                // the client asks for would be answered too early.
+                toplevel.reset_initial_configure_sent();
+            }
             self.unmapped.extend(window.map(Newcomer::from));
             return;
         }
