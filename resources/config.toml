@@ -287,6 +287,10 @@ bounce = 0.0
 "mod+ctrl+shift+j" = "join down"
 "mod+ctrl+shift+k" = "join up"
 "mod+ctrl+shift+l" = "join right"
+"mod+ctrl+shift+left" = "join left"
+"mod+ctrl+shift+down" = "join down"
+"mod+ctrl+shift+up" = "join up"
+"mod+ctrl+shift+right" = "join right"
 
 "mod+tab" = "next-tab"
 "mod+shift+tab" = "previous-tab"
