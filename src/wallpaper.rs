@@ -5,11 +5,13 @@
 //! better than what the GPU would make of it, and leaves the GPU with nothing to do
 //! but copy pixels.
 
+use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Instant, SystemTime};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader, Rgb, RgbImage};
 use smithay::backend::allocator::Fourcc;
@@ -57,12 +59,19 @@ pub struct Painted {
 }
 
 impl Design {
-    /// Leaves the work to a thread, which sends the result.
-    fn order(self, output: String, sender: Sender<Painted>) {
+    /// Leaves the work to a thread, which sends the result, whatever that is. Nobody
+    /// starts another one before.
+    fn order(self, output: String, sender: Sender<Painted>) -> io::Result<()> {
         return_large_blocks();
         let work = move || {
             let start = Instant::now();
-            let pixels = self.paint();
+            // No file should make the decoder panic, but there are many kinds of files.
+            let pixels = catch_unwind(AssertUnwindSafe(|| self.paint())).unwrap_or_else(|_| {
+                Err(anyhow!(
+                    "cannot make a wallpaper of {}",
+                    self.path.display()
+                ))
+            });
             debug!("made the wallpaper of {output} in {:.0?}", start.elapsed());
             // If this fails aura is about to end.
             let _ = sender.send(Painted {
@@ -71,10 +80,8 @@ impl Design {
                 pixels,
             });
         };
-        let name = "wallpaper".into();
-        if let Err(err) = thread::Builder::new().name(name).spawn(work) {
-            warn!("cannot make a wallpaper: {err}");
-        }
+        let thread = thread::Builder::new().name("wallpaper".into());
+        thread.spawn(work).map(drop)
     }
 
     fn paint(&self) -> Result<Vec<u8>> {
@@ -204,8 +211,25 @@ impl Aura {
             && let Some(design) = &wallpaper.wanted
             && !wallpaper.is_in_the_making
         {
-            wallpaper.is_in_the_making = true;
-            design.clone().order(output, self.painter.clone());
+            match design.clone().order(output, self.painter.clone()) {
+                Ok(()) => wallpaper.is_in_the_making = true,
+                Err(err) => {
+                    warn!("cannot make a wallpaper: {err}");
+                    // Whoever chooses the same one again wants another try.
+                    wallpaper.wanted = None;
+                    wallpaper.backdrop = None;
+                    self.needs_redraw = true;
+                }
+            }
+        }
+    }
+
+    /// Has to be called when an output goes away. It may come back before a thread that
+    /// works for it is done, so that one is not forgotten.
+    pub fn take_down_wallpaper(&mut self, output: &Output) {
+        if let Some(wallpaper) = self.wallpapers.get_mut(&output.name()) {
+            wallpaper.wanted = None;
+            wallpaper.backdrop = None;
         }
     }
 
@@ -246,6 +270,8 @@ fn return_large_blocks() {
 
 #[cfg(test)]
 mod tests {
+    use smithay::reexports::calloop::channel;
+
     use super::*;
 
     const BACKGROUND: [u8; 3] = [10, 20, 30];
@@ -330,6 +356,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_thread_always_says_that_it_is_done() {
+        let file = std::env::temp_dir().join(format!("aura-order-{}.png", std::process::id()));
+        RgbImage::new(1, 1).save(&file).unwrap();
+        let ordered = |path: &Path, side: i32| {
+            let design = Design {
+                path: path.to_owned(),
+                modified: None,
+                mode: WallpaperMode::Center,
+                background: "#000000".parse().unwrap(),
+                size: (side, side).into(),
+            };
+            let (sender, results) = channel::channel();
+            design.order("A".into(), sender).unwrap();
+            results.recv().expect("an answer").pixels
+        };
+        assert_eq!(ordered(&file, 2).unwrap().len(), 16);
+        assert!(ordered(Path::new("/there/is/no.png"), 2).is_err());
+        // More than fits into any memory, which panics.
+        assert!(ordered(&file, i32::MAX).is_err());
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

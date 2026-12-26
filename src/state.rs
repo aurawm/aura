@@ -297,7 +297,7 @@ impl Aura {
             lock.remove_output(output);
         }
         self.captures.remove_output(output);
-        self.wallpapers.remove(&output.name());
+        self.take_down_wallpaper(output);
         self.needs_redraw = true;
     }
 
