@@ -363,7 +363,7 @@ fn configure(device: &mut Device, config: &config::Input) {
     };
     // Every device supports only some of these, and says so with an error.
     if device.config_accel_is_available() {
-        let _ = device.config_accel_set_speed(speed.clamp(-1.0, 1.0));
+        let _ = device.config_accel_set_speed(speed);
         let _ = device.config_accel_set_profile(match acceleration {
             true => AccelProfile::Adaptive,
             false => AccelProfile::Flat,
@@ -471,7 +471,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
     output.change_current_state(
         Some(mode.into()),
         None,
-        Some(Scale::Fractional(scale.clamp(0.5, 8.0))),
+        Some(Scale::Fractional(scale)),
         None,
     );
     if known.is_some() {

@@ -57,9 +57,12 @@ impl Knock {
         };
         // Ears hear ratios, so even a gentle landing has to count for something.
         let force = (limit(self.speed, 0.0, LOUDEST) / LOUDEST).sqrt();
-        let pitch = limit(style.pitch, 20.0, 2_000.0);
-        let length = limit(style.length, 0.02, 3.0);
-        let hardness = limit(style.hardness, 0.0, 1.0);
+        let &config::Sound {
+            volume,
+            pitch,
+            length,
+            hardness,
+        } = style;
         let brightness = hardness * (0.4 + 0.6 * force);
 
         let aspect = limit(self.aspect, 0.1, 10.0);
@@ -86,7 +89,6 @@ impl Knock {
 
         let side = 0.5 + (limit(self.place, 0.0, 1.0) - 0.5) * WIDTH;
         let (right, left) = (side * FRAC_PI_2).sin_cos();
-        let volume = limit(style.volume, 0.0, 1.0);
         let muffled = -TAU * (300.0 + 6_000.0 * brightness) / f64::from(RATE);
         Ringing {
             tones,
@@ -256,14 +258,16 @@ mod tests {
     }
 
     #[test]
-    fn no_configuration_can_break_it() {
-        for value in [f64::NAN, f64::INFINITY, -1.0, 0.0, 1e-9, 1e9] {
-            let style = config::Sound {
-                volume: value,
-                pitch: value,
-                length: value,
-                hardness: value,
-            };
+    fn nothing_can_break_it() {
+        let style = |volume, pitch, length, hardness| config::Sound {
+            volume,
+            pitch,
+            length,
+            hardness,
+        };
+        let styles = [style(0.0, 20.0, 0.02, 0.0), style(1.0, 2_000.0, 3.0, 1.0)];
+        let values = [f64::NAN, f64::INFINITY, -1.0, 0.0, 1e-9, 1e9];
+        for (style, value) in (styles.iter()).flat_map(|style| values.map(|value| (style, value))) {
             for size in [value, 1.0] {
                 let knock = Knock {
                     speed: value,
@@ -271,7 +275,7 @@ mod tests {
                     aspect: 0.4,
                     place: value,
                 };
-                let samples = knock.sound(&style).collect::<Vec<_>>();
+                let samples = knock.sound(style).collect::<Vec<_>>();
                 assert!(samples.iter().flatten().all(|s| s.abs() <= 2.0), "{value}");
             }
         }

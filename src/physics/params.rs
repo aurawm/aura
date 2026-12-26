@@ -194,47 +194,68 @@ impl Default for Throw {
 }
 
 impl Params {
-    /// Forces every value into the range the integrator is stable for. The
-    /// ranges are far wider than anything that looks sensible; the point is
-    /// that no configuration can make the simulation blow up.
+    /// Every number by its name in the configuration, and the least and the most it can
+    /// be for the integrator to be stable. That is far more than what looks sensible.
+    pub fn limits(&mut self) -> [(&'static str, &mut f64, f64, f64); 30] {
+        [
+            ("jelly.frequency", &mut self.jelly.frequency, 0.5, 30.0),
+            ("jelly.damping", &mut self.jelly.damping, 0.0, 2.0),
+            ("jelly.max-stretch", &mut self.jelly.max_stretch, 0.0, 0.6),
+            ("hold.grip", &mut self.hold.grip, 0.0, 1.0),
+            ("hold.gravity", &mut self.hold.gravity, -20_000.0, 20_000.0),
+            ("hold.air-drag", &mut self.hold.air_drag, 0.0, 30.0),
+            ("hold.upright", &mut self.hold.upright, 0.1, 15.0),
+            (
+                "hold.upright-damping",
+                &mut self.hold.upright_damping,
+                0.0,
+                2.0,
+            ),
+            (
+                "hold.tear-distance",
+                &mut self.hold.tear_distance,
+                0.0,
+                2_000.0,
+            ),
+            ("hold.zoom", &mut self.hold.zoom, 0.2, 1.5),
+            (
+                "hold.max-screen-fraction",
+                &mut self.hold.max_screen_fraction,
+                0.1,
+                2.0,
+            ),
+            ("swing.weight", &mut self.swing.weight, 1_000.0, 1e9),
+            ("swing.air-drag", &mut self.swing.air_drag, 0.0, 1_000.0),
+            ("swing.frequency", &mut self.swing.frequency, 0.1, 15.0),
+            ("swing.damping", &mut self.swing.damping, 0.0, 2.0),
+            ("swing.max-angle", &mut self.swing.max_angle, 0.0, 60.0),
+            ("swing.stretch", &mut self.swing.stretch, 0.0, 1.0),
+            ("swing.bend", &mut self.swing.bend, 0.0, 0.5),
+            ("swing.distance", &mut self.swing.distance, 1.0, 1_000.0),
+            ("tile.frequency", &mut self.tile.frequency, 0.5, 20.0),
+            ("tile.damping", &mut self.tile.damping, 0.05, 2.0),
+            ("impact.pull", &mut self.impact.pull, 100.0, 1_000_000.0),
+            ("impact.transfer", &mut self.impact.transfer, 0.0, 1.0),
+            ("impact.strength", &mut self.impact.strength, 0.0, 3.0),
+            ("impact.reach", &mut self.impact.reach, 1.0, 20_000.0),
+            ("impact.speed", &mut self.impact.speed, 100.0, 100_000.0),
+            ("throw.min-speed", &mut self.throw.min_speed, 0.0, 100_000.0),
+            ("throw.lead", &mut self.throw.lead, 0.0, 2.0),
+            ("throw.friction", &mut self.throw.friction, 0.1, 30.0),
+            ("throw.bounce", &mut self.throw.bounce, 0.0, 1.0),
+        ]
+    }
+
+    /// Forces every number into its limits, so that nothing can make the simulation blow
+    /// up, wherever it comes from.
     pub fn sanitized(mut self) -> Self {
-        fn fix(value: &mut f64, min: f64, max: f64) {
+        for (_, value, min, max) in self.limits() {
             *value = if value.is_finite() {
                 value.clamp(min, max)
             } else {
                 min
             };
         }
-        fix(&mut self.jelly.frequency, 0.5, 30.0);
-        fix(&mut self.jelly.damping, 0.0, 2.0);
-        fix(&mut self.jelly.max_stretch, 0.0, 0.6);
-        fix(&mut self.hold.grip, 0.0, 1.0);
-        fix(&mut self.hold.gravity, -20_000.0, 20_000.0);
-        fix(&mut self.hold.air_drag, 0.0, 30.0);
-        fix(&mut self.hold.upright, 0.1, 15.0);
-        fix(&mut self.hold.upright_damping, 0.0, 2.0);
-        fix(&mut self.hold.tear_distance, 0.0, 2_000.0);
-        fix(&mut self.hold.zoom, 0.2, 1.5);
-        fix(&mut self.hold.max_screen_fraction, 0.1, 2.0);
-        fix(&mut self.swing.weight, 1_000.0, 1e9);
-        fix(&mut self.swing.air_drag, 0.0, 1_000.0);
-        fix(&mut self.swing.frequency, 0.1, 15.0);
-        fix(&mut self.swing.damping, 0.0, 2.0);
-        fix(&mut self.swing.max_angle, 0.0, 60.0);
-        fix(&mut self.swing.stretch, 0.0, 1.0);
-        fix(&mut self.swing.bend, 0.0, 0.5);
-        fix(&mut self.swing.distance, 1.0, 1_000.0);
-        fix(&mut self.tile.frequency, 0.5, 20.0);
-        fix(&mut self.tile.damping, 0.05, 2.0);
-        fix(&mut self.impact.pull, 100.0, 1_000_000.0);
-        fix(&mut self.impact.transfer, 0.0, 1.0);
-        fix(&mut self.impact.strength, 0.0, 3.0);
-        fix(&mut self.impact.reach, 1.0, 20_000.0);
-        fix(&mut self.impact.speed, 100.0, 100_000.0);
-        fix(&mut self.throw.min_speed, 0.0, 100_000.0);
-        fix(&mut self.throw.lead, 0.0, 2.0);
-        fix(&mut self.throw.friction, 0.1, 30.0);
-        fix(&mut self.throw.bounce, 0.0, 1.0);
         self
     }
 }

@@ -486,7 +486,7 @@ impl Director<'_> {
 
     fn opacity(&self, id: WindowId, lift: f64) -> f64 {
         let opacity = self.shell.window(id).map_or(1.0, |window| window.opacity());
-        let opacity = opacity * (1.0 + (f64::from(self.theme.carried_opacity) - 1.0) * lift);
+        let opacity = opacity * (1.0 + (self.theme.carried_opacity - 1.0) * lift);
         if opacity > OPAQUE { 1.0 } else { opacity }
     }
 
@@ -583,7 +583,7 @@ impl Director<'_> {
             head: pose.head,
             supersample: !pose.is_life_size(),
             tilt: pose.tilt,
-            glare: f64::from(theme.glare).clamp(0.0, 1.0),
+            glare: theme.glare,
             offset: Vec2::ZERO,
             spread: 0.0,
         };

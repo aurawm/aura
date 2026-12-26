@@ -3,6 +3,9 @@
 # Copy this file to ~/.config/aura/config.toml and keep only what you change:
 # anything left out uses the value shown here. mod+shift+r applies changes
 # while aura is running, which is the easiest way to tune [physics].
+#
+# If there is a mistake in it, or a number that makes no sense, aura uses none of it,
+# and the log says what is wrong.
 
 # Key that all bindings below call "mod". The second one is used when aura runs
 # as a window inside another desktop, whose own shortcuts would get in the way.
@@ -50,7 +53,7 @@ border-unfocused = ["#2f3348", "#2f3348"]
 border-impact = "#ffffffe0"
 shadow = "#00000099"
 shadow-size = 28
-# Opacity of a window while you carry it.
+# Opacity of a window while you carry it, from 0 to 1.
 carried-opacity = 0.93
 # How strongly a window reflects the light, like the glass it is made of, when it tilts
 # in your hand. From 0 to 1.
@@ -64,7 +67,7 @@ text = "#c0caf5"
 font = "sans 10"
 
 [cursor]
-# Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE.
+# Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE. The smallest size is 8.
 theme = ""
 size = 0
 
@@ -73,9 +76,9 @@ size = 0
 [sound]
 # 0 turns it off, and 1 is as loud as it gets.
 volume = 0.5
-# Hz. The deepest tone of a window that fills the screen.
+# Hz. The deepest tone of a window that fills the screen, from 20 to 2000.
 pitch = 90.0
-# s. How long it rings.
+# s. How long it rings, from 0.02 to 3.
 length = 0.3
 # 0 is as soft as felt, 1 as hard as wood.
 hardness = 0.4
@@ -117,7 +120,7 @@ carry-fingers = 3
 # [output.eDP-1]
 # off = false
 # mode = "1920x1080@60"    # the refresh rate is optional
-# scale = 1.5              # how much larger than 1:1 everything is
+# scale = 1.5              # how much larger than 1:1 everything is, from 0.5 to 8
 # position = [0, 0]        # top left corner next to the others, in scaled px
 # wallpaper = "~/Pictures/hills.jpg"    # "" for none
 

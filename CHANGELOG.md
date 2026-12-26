@@ -68,4 +68,5 @@ headings that have no entries for a release.
 - Screenshots with grim and similar programs, and sharing a monitor in video calls
   through xdg-desktop-portal-wlr. What is behind a locked screen stays hidden.
 - A documented configuration file that can be reloaded while aura is running.
-  Nothing has to be configured, and the keyboard layout is the one of the system.
+  Nothing has to be configured, and the keyboard layout is the one of the system. A
+  file with a mistake or a number out of range is reported in the log and not used.

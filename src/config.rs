@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Deserializer, de};
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 
@@ -110,9 +110,9 @@ pub struct Theme {
     pub border_impact: Color,
     pub shadow: Color,
     pub shadow_size: u16,
-    pub carried_opacity: f32,
+    pub carried_opacity: f64,
     /// How strongly a tilted window reflects the light, from 0 to 1.
-    pub glare: f32,
+    pub glare: f64,
     pub tab_height: u16,
     pub tab: Color,
     pub text: Color,
@@ -638,11 +638,58 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                toml::from_str(&text).with_context(|| format!("cannot use {}", path.display()))
+                Self::parse(&text).with_context(|| format!("cannot use {}", path.display()))
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(err) => Err(err).with_context(|| format!("cannot read {}", path.display())),
         }
+    }
+
+    fn parse(text: &str) -> Result<Self> {
+        let config: Self = toml::from_str(text)?;
+        config.check()?;
+        Ok(config)
+    }
+
+    /// Looks for numbers that make no sense. Whoever uses them later relies on this.
+    fn check(&self) -> Result<()> {
+        let Self {
+            theme,
+            cursor,
+            sound,
+            input,
+            ..
+        } = self;
+        let mut limits: Vec<_> = [
+            ("theme.carried-opacity", theme.carried_opacity, 0.0, 1.0),
+            ("theme.glare", theme.glare, 0.0, 1.0),
+            ("sound.volume", sound.volume, 0.0, 1.0),
+            ("sound.pitch", sound.pitch, 20.0, 2_000.0),
+            ("sound.length", sound.length, 0.02, 3.0),
+            ("sound.hardness", sound.hardness, 0.0, 1.0),
+            ("input.mouse.speed", input.mouse.speed, -1.0, 1.0),
+            ("input.touchpad.speed", input.touchpad.speed, -1.0, 1.0),
+        ]
+        .map(|(name, value, min, max)| (name.to_owned(), value, min, max))
+        .into();
+        if cursor.size != 0 {
+            limits.push(("cursor.size".into(), cursor.size.into(), 8.0, 255.0));
+        }
+        for (name, output) in &self.output {
+            if let Some(scale) = output.scale {
+                limits.push((format!("output.{name}.scale"), scale, 0.5, 8.0));
+            }
+        }
+        for (name, value, min, max) in self.physics.clone().limits() {
+            limits.push((format!("physics.{name}"), *value, min, max));
+        }
+        for (name, value, min, max) in limits {
+            ensure!(
+                (min..=max).contains(&value),
+                "{name} has to be from {min} to {max}, not {value}"
+            );
+        }
+        Ok(())
     }
 
     pub fn default_path() -> PathBuf {
@@ -660,7 +707,7 @@ impl Config {
 pub fn example(start: &str) -> Config {
     let lines = DEFAULT_CONFIG.lines().skip_while(|line| *line != start);
     let lines = lines.map_while(|line| line.strip_prefix("# "));
-    toml::from_str(&lines.collect::<Vec<_>>().join("\n")).unwrap()
+    Config::parse(&lines.collect::<Vec<_>>().join("\n")).unwrap()
 }
 
 #[cfg(test)]
@@ -679,7 +726,7 @@ mod tests {
 
     #[test]
     fn the_documented_defaults_are_the_real_defaults() {
-        let documented: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        let documented = Config::parse(DEFAULT_CONFIG).unwrap();
         assert_eq!(documented, Config::default());
         assert_eq!(toml::from_str::<Config>("").unwrap(), Config::default());
     }
@@ -802,8 +849,62 @@ mod tests {
                 "either pseudo or real",
             ),
         ] {
-            let error = toml::from_str::<Config>(text).unwrap_err().to_string();
+            let error = Config::parse(text).unwrap_err().to_string();
             assert!(error.contains(expected), "{text:?} gave: {error}");
+        }
+    }
+
+    #[test]
+    fn numbers_have_to_make_sense() {
+        for (text, expected) in [
+            ("[theme]\ncarried-opacity = 1.1", "from 0 to 1, not 1.1"),
+            ("[theme]\nglare = -0.1", "theme.glare"),
+            ("[cursor]\nsize = 5", "cursor.size has to be from 8"),
+            ("[sound]\nvolume = 7", "sound.volume"),
+            ("[sound]\npitch = nan", "from 20 to 2000, not NaN"),
+            ("[sound]\nlength = inf", "sound.length"),
+            ("[sound]\nhardness = 2", "sound.hardness"),
+            ("[input.mouse]\nspeed = 50", "input.mouse.speed"),
+            ("[input.touchpad]\nspeed = -2", "input.touchpad.speed"),
+            ("[output.DP-1]\nscale = 100", "output.DP-1.scale"),
+            (
+                "[physics.jelly]\nfrequency = 1000",
+                "physics.jelly.frequency",
+            ),
+            ("[physics.hold]\ngrip = nan", "physics.hold.grip"),
+            ("[physics.throw]\nbounce = -4", "physics.throw.bounce"),
+        ] {
+            let error = Config::parse(text).unwrap_err().to_string();
+            assert!(error.contains(expected), "{text:?} gave: {error}");
+        }
+        for text in [
+            "[theme]\ncarried-opacity = 0\nglare = 1",
+            "[cursor]\nsize = 8",
+            "[sound]\nvolume = 0",
+            "[input.mouse]\nspeed = -1",
+            "[output.DP-1]\nscale = 0.5",
+            "[physics.throw]\nbounce = 1",
+        ] {
+            assert!(Config::parse(text).is_ok(), "{text:?}");
+        }
+    }
+
+    /// The names are written by hand, and a wrong one would send people looking for it.
+    #[test]
+    fn the_names_of_the_physics_are_those_of_the_file() {
+        for (name, value, ..) in physics::Params::default().limits() {
+            let file = format!("[physics]\n{name} = {}", *value + 0.001);
+            let read = toml::from_str::<Config>(&file)
+                .unwrap()
+                .physics
+                .limits()
+                .map(|(name, value, ..)| (name, *value));
+            let changed: Vec<_> = (physics::Params::default().limits().into_iter())
+                .zip(read)
+                .filter(|(default, read)| *default.1 != read.1)
+                .map(|(_, read)| read.0)
+                .collect();
+            assert_eq!(changed, [name]);
         }
     }
 }

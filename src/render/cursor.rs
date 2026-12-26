@@ -48,12 +48,12 @@ impl Cursor {
             0 => std::env::var("XCURSOR_SIZE")
                 .ok()
                 .and_then(|size| size.parse().ok())
-                .unwrap_or(DEFAULT_SIZE),
+                .map_or(DEFAULT_SIZE, |size: u32| size.clamp(8, 256)),
             size => size.into(),
         };
         Self {
             theme: CursorTheme::load(&theme),
-            size: size.clamp(8, 256),
+            size,
             sprites: HashMap::new(),
             image: CursorImageStatus::default_named(),
             busy: None,
