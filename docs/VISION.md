@@ -23,8 +23,8 @@ something should go.
 
 ## Non-goals
 
-- A desktop environment. Bars, launchers, wallpapers and notifications are other
-  programs.
+- A desktop environment. Bars, launchers and notifications are other programs. The
+  wallpaper is a picture and nothing more.
 - Decorative effects that nobody caused, such as blur or animated backgrounds.
 
 ## Principles

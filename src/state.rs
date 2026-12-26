@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use smithay::input::SeatState;
 use smithay::input::keyboard::{KeyboardHandle, Keycode, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
 use smithay::output::Output;
+use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
@@ -45,6 +46,7 @@ use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
 use crate::shell::{Floating, Outcome, Shell, WindowId};
 use crate::sound::{Knock, Sound};
+use crate::wallpaper::{Painted, Wallpaper};
 use crate::x11::X11;
 
 /// The client side of a window in the shell.
@@ -109,6 +111,10 @@ pub struct Aura {
     pub unmapped: Vec<Newcomer>,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
+    /// By the name of the output.
+    pub wallpapers: BTreeMap<String, Wallpaper>,
+    /// Takes wallpapers from the threads that make them.
+    pub painter: Sender<Painted>,
     /// Hides everything above and keeps input away from it.
     pub lock: Option<Lock>,
     pub captures: Captures,
@@ -189,6 +195,15 @@ impl Aura {
             })
             .map_err(|err| err.error)?;
 
+        let (painter, painted) = channel::channel();
+        events
+            .insert_source(painted, |event, _, state| {
+                if let channel::Event::Msg(painted) = event {
+                    state.hang_wallpaper(painted);
+                }
+            })
+            .map_err(|err| err.error)?;
+
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&handle, "seat0");
         let wanted = config.input.keyboard.or_system();
@@ -226,6 +241,8 @@ impl Aura {
             unmapped: Vec::new(),
             popups: PopupManager::default(),
             outputs: Vec::new(),
+            wallpapers: BTreeMap::new(),
+            painter,
             lock: None,
             captures,
             bars: Vec::new(),
@@ -267,6 +284,7 @@ impl Aura {
     pub fn add_output(&mut self, output: Output) {
         info!("new output {}", output.name());
         self.shell.add_screen(output.name(), area(&output));
+        self.choose_wallpaper(&output);
         self.outputs.push(output);
         self.needs_redraw = true;
     }
@@ -279,6 +297,7 @@ impl Aura {
             lock.remove_output(output);
         }
         self.captures.remove_output(output);
+        self.wallpapers.remove(&output.name());
         self.needs_redraw = true;
     }
 
@@ -293,6 +312,7 @@ impl Aura {
             lock.arrange(output, area);
         }
         self.captures.update_sessions(output);
+        self.choose_wallpaper(output);
         self.needs_redraw = true;
     }
 
@@ -697,6 +717,11 @@ impl Aura {
         }
     }
 
+    /// Where files are that the configuration names without a full path.
+    pub fn config_directory(&self) -> &Path {
+        self.config_path.parent().unwrap_or(Path::new(""))
+    }
+
     pub fn reload_config(&mut self) {
         let config = match Config::load(&self.config_path) {
             Ok(config) => config,
@@ -718,6 +743,9 @@ impl Aura {
         self.config = config;
         if outputs_changed {
             backend::tty::connect(self);
+        }
+        for output in self.outputs.clone() {
+            self.choose_wallpaper(&output);
         }
         self.needs_redraw = true;
     }

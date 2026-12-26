@@ -38,6 +38,11 @@ than people, and there is no release.
   size also while hidden, and clicks and keys only reached the one that was shown.
   Menus of Firefox opened in the right place, and tabs went fullscreen, closed
   while one was pulled out, and came back with a monitor that was unplugged.
+- **Wallpapers**, in a window and in the virtual machine, at a scale of 1, 1.5 and 2:
+  JPEG, PNG and WebP files, all four modes, one of its own for a screen, one that can
+  be seen through, changed by reloading, and after the window of aura got another
+  size. A JPEG of 6048×3725 pixels is there after about half a second. A file that is
+  missing leaves the plain colour and a warning.
 - **What is left out of a frame.** Some 450 frames of windows that were carried, thrown,
   shuffled, opened and closed were drawn a second time without leaving out what is
   hidden. No colour was off by more than 1 of 255, and that in 8 pixels at most.
@@ -98,14 +103,16 @@ than people, and there is no release.
   D-Bus that is missing does not delay the start, and one that is frozen does so for
   two seconds. In a window aura left D-Bus alone.
 - **Speed** of the release build on an Intel HD 4600 from 2013, in a window of
-  1600×900 and of 2560×1440. Swinging a tile over five others keeps up with the
-  60 Hz of the host at a tenth of one CPU core, and 99 % of the frames come
-  within 24 ms of the last. While the screen is shared that stays true, but single
-  frames took up to 42 ms, and up to 82 ms for programs that want the pictures in
-  main memory. Sharing takes another fortieth of a core with buffers on the GPU,
-  which the video call used, and a ninth of a core with main memory. At rest there
-  is no measurable CPU time. Carrying a tab is as fast, and titles that change 120
-  times a second take a twentieth of a core. aura takes 75 MB of memory.
+  1600×900 and of 2560×1440. Swinging a tile over five others keeps up with the 60 Hz
+  of the host at a tenth of one CPU core, and 99 % of the frames come within 25 ms of
+  the last. The GPU needs about 1.3 ms for a frame of 1600×900 and 2 ms while a
+  landing shakes all windows, with or without a wallpaper. While the screen is shared
+  that stays true, but single frames took up to 42 ms, and up to 82 ms for programs
+  that want the pictures in main memory. Sharing takes another fortieth of a core with
+  buffers on the GPU, which the video call used, and a ninth of a core with main
+  memory. At rest there is no measurable CPU time. Carrying a tab is as fast, and
+  titles that change 120 times a second take a twentieth of a core. aura takes 81 MB
+  of memory, and 84 MB with a wallpaper.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.

@@ -117,6 +117,9 @@ The file explains every option. `[physics]` is about how windows feel, and
   `fullscreen = "real"` under `[layout]` in the configuration always does.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
+- `wallpaper = "~/Pictures/hills.jpg"` under `[theme]` in the configuration puts a
+  picture behind the windows. JPEG, PNG and WebP files work, and each screen can have
+  its own.
 - Programs can have a workspace of their own, or float in a corner. See `[[rule]]`
   in the configuration, and the log for how a program calls itself.
 - waybar shows the workspaces and switches between them with the module

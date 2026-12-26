@@ -18,3 +18,5 @@
   window.
 - [ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md) — sounds are worked
   out from the impact.
+- [ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md) — aura shows the wallpaper
+  itself.

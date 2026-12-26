@@ -26,11 +26,13 @@ use crate::physics::surface::{self, NODES, Nodes};
 use crate::shell::{Screen, Shell, Window, WindowId};
 use crate::state::{App, Aura};
 
+mod backdrop;
 mod canvas;
 pub mod cursor;
 mod sheet;
 mod strip;
 
+pub use backdrop::Backdrop;
 use canvas::Canvas;
 use sheet::{Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
 pub use strip::prepare as prepare_tabs;
@@ -42,6 +44,7 @@ render_elements! {
     Sheet=Sheet,
     Pointer=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
+    Backdrop=Backdrop,
 }
 
 /// How far a bent sheet reaches beyond the edges of the window, in px, to have
@@ -145,6 +148,7 @@ impl Aura {
             shell: &self.shell,
             apps: &mut self.apps,
             theme: &self.config.theme,
+            backdrop: (self.wallpapers.get(&name)).and_then(|w| w.backdrop.as_ref()),
             output,
             screen,
             index,
@@ -244,6 +248,7 @@ struct Director<'a> {
     shell: &'a Shell,
     apps: &'a mut BTreeMap<WindowId, App>,
     theme: &'a Theme,
+    backdrop: Option<&'a Backdrop>,
     output: &'a Output,
     screen: &'a Screen,
     index: usize,
@@ -274,14 +279,15 @@ impl Director<'_> {
         }
     }
 
+    fn size(&self) -> Size<i32, Physical> {
+        let mode = self.output.current_mode();
+        let size = mode.map_or_else(Size::default, |mode| mode.size);
+        self.output.current_transform().transform_size(size)
+    }
+
     /// Fills the whole screen with one colour.
     fn cover(&mut self, id: Id, color: Color32F) {
-        let size = self
-            .output
-            .current_mode()
-            .map_or_else(Size::default, |mode| mode.size);
-        let size = self.output.current_transform().transform_size(size);
-        let area = Rectangle::from_size(size);
+        let area = Rectangle::from_size(self.size());
         let cover = SolidColorRenderElement::new(id, area, 0_usize, color, Kind::Unspecified);
         self.scene.push(cover.into());
     }
@@ -344,6 +350,9 @@ impl Director<'_> {
         }
         self.layer(WlrLayer::Bottom);
         self.layer(WlrLayer::Background);
+        if let Some(backdrop) = self.backdrop {
+            self.scene.push(backdrop.covering(self.size()).into());
+        }
     }
 
     fn surface(&mut self, root: &WlSurface, at: Vec2) {

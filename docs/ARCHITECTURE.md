@@ -33,7 +33,8 @@ simulation animates anything.
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
-| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, and `sheet` puts both on a bent mesh |
+| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, `sheet` puts both on a bent mesh, and `backdrop` is the picture behind them |
+| `wallpaper` | Which picture each output has behind the windows, and the threads that read it ([ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md)) |
 | `sound` | What an impact sounds like, and the connection to the sound server ([ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md)) |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
 
@@ -105,6 +106,11 @@ Smithay leaves out whatever is behind them. A window can say so while it moves a
 as long as it is upright and not bent, which is how hard windows move unless they are in
 the hand. The mesh of a shadow has a hole where the window is. That matters most when an
 impact shakes all windows at once.
+
+**A wallpaper.** A thread reads the file, brings the picture to the exact size of the
+output and hands it over. Until then the last one stays, or the background colour. There
+is never more than one thread for an output, and it starts again if somebody wants
+something else in the meantime.
 
 **Tabs.** Windows that share a slot all belong there, but only the one that had
 focus last is shown. The others wait in the slot, unseen and at rest. When one of

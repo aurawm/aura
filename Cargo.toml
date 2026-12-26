@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libc = "0.2"
 pangocairo = "0.21"
 pulseaudio = "0.3"
 serde = { version = "1", features = ["derive"] }

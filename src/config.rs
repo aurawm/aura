@@ -100,6 +100,9 @@ impl Default for Layout {
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Theme {
     pub background: Color,
+    /// A file, or empty for none.
+    pub wallpaper: String,
+    pub wallpaper_mode: WallpaperMode,
     pub border_width: u16,
     pub corner_radius: u16,
     pub border_focused: [Color; 2],
@@ -120,6 +123,8 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             background: Color::rgb(0x14, 0x15, 0x1f),
+            wallpaper: String::new(),
+            wallpaper_mode: WallpaperMode::Fill,
             border_width: 2,
             corner_radius: 12,
             border_focused: [Color::rgb(0x7d, 0xcf, 0xff), Color::rgb(0xbb, 0x9a, 0xf7)],
@@ -135,6 +140,20 @@ impl Default for Theme {
             font: "sans 10".into(),
         }
     }
+}
+
+/// What happens to a wallpaper that does not have the size of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WallpaperMode {
+    /// It covers the screen, and what is too much gets cut off.
+    Fill,
+    /// All of it can be seen.
+    Fit,
+    /// It keeps its size.
+    Center,
+    /// It keeps its size and repeats.
+    Tile,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -309,6 +328,8 @@ pub struct Output {
     pub mode: Option<Mode>,
     pub scale: Option<f64>,
     pub position: Option<[i32; 2]>,
+    /// Instead of the one in the theme.
+    pub wallpaper: Option<String>,
 }
 
 /// What a screen can be asked to show.
@@ -353,6 +374,11 @@ impl Color {
             b as f32 / 255.0 * a,
             a,
         ])
+    }
+
+    /// Red, green and blue as they show in front of nothing.
+    pub fn on_black(self) -> [u8; 3] {
+        [0, 1, 2].map(|i| (self.0[i] * 255.0).round() as u8)
     }
 }
 
@@ -751,6 +777,7 @@ mod tests {
             ("[physics.jelly]\nfrequncy = 3", "frequncy"),
             ("modifier = \"hyper\"", "hyper"),
             ("[theme]\nbackground = \"blue\"", "not a colour"),
+            ("[theme]\nwallpaper-mode = \"zoom\"", "fill"),
             ("[output.DP-1]\nmode = \"big\"", "not a mode"),
             ("[input.touchpad]\ncarry-fingers = 2", "3 or 4 fingers"),
             ("[layout]\nfullscreen = \"fake\"", "pseudo"),

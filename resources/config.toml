@@ -16,7 +16,7 @@ terminal = ""
 launcher = ""
 locker = ""
 
-# Commands to run once at startup, for example ["waybar", "swaybg -i ~/bg.png"].
+# Commands to run once at startup, for example ["waybar", "dunst"].
 autostart = []
 
 [layout]
@@ -34,6 +34,12 @@ fullscreen = "pseudo"
 
 [theme]
 background = "#14151f"
+# A picture behind the windows, for example "~/Pictures/hills.jpg": a JPEG, PNG or WebP
+# file. Each screen can have its own, see [output] below.
+wallpaper = ""
+# If it does not have the size of the screen, "fill" covers the screen and cuts off what
+# is too much, and "fit" shows all of it. "center" and "tile" leave its size alone.
+wallpaper-mode = "fill"
 border-width = 2
 corner-radius = 12
 # Two colours make a gradient.
@@ -104,7 +110,8 @@ disable-while-typing = true
 # 0 for never.
 carry-fingers = 3
 
-# One section per screen. They only matter when aura is not running in a window.
+# One section per screen. All but the wallpaper only matters when aura is not running in
+# a window, whose name is "nested".
 # The names are in the log at startup.
 #
 # [output.eDP-1]
@@ -112,6 +119,7 @@ carry-fingers = 3
 # mode = "1920x1080@60"    # the refresh rate is optional
 # scale = 1.5              # how much larger than 1:1 everything is
 # position = [0, 0]        # top left corner next to the others, in scaled px
+# wallpaper = "~/Pictures/hills.jpg"    # "" for none
 
 # Rules for where the windows of certain programs open, as many as you like. If
 # several are for the same window they add up, and the last one wins. The title that

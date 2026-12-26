@@ -33,6 +33,7 @@ mod rules;
 mod shell;
 mod sound;
 mod state;
+mod wallpaper;
 mod x11;
 
 /// What to log unless $AURA_LOG says otherwise. The DRM code of Smithay complains

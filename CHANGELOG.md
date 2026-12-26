@@ -28,6 +28,8 @@ headings that have no entries for a release.
 - A window that tilts reflects the light, like the glass it is made of. `glare` under
   `[theme]` says how strongly, and 0 turns it off.
 - A new window fades in while it grows to its size.
+- A picture behind the windows, with `wallpaper` under `[theme]`, and one of its own for
+  each screen. It covers the screen, fits into it, keeps its size or repeats.
 - Windows can be soft instead: an example in the configuration makes them stretch,
   swing from the point they are held at, squash when they land, and bounce.
 - A landing sends a shock wave through the other windows, which are jolted and
