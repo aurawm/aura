@@ -17,13 +17,15 @@ headings that have no entries for a release.
 
 - A tiling Wayland compositor that runs in a window on another desktop or takes
   over the screen when started from a text console.
-- Windows are soft bodies. They stretch when pulled, tear out of their tile,
-  swing from the point they are held at, and squash when they land.
+- Windows have weight and momentum. They tear out of their tile when pulled, slam
+  into the place where they are dropped, and stop dead like panes of hard glass.
+- Windows can be soft instead: an example in the configuration makes them stretch,
+  swing from the point they are held at, squash when they land, and bounce.
 - A landing sends a shock wave through the other windows, which are jolted and
   light up at the border.
 - A window that is let go in motion is thrown: a tile lands where it was headed,
-  a floating window glides and bounces off the screen edges.
-- Landings and bounces can be heard: the harder the louder, the larger the window
+  a floating window glides until it comes to rest or hits the edge of the screen.
+- Landings and hits on the edge of the screen can be heard: the harder the louder, the larger the window
   the deeper, and from the side where it happens. `volume = 0` under `[sound]` in
   the configuration turns that off.
 - Three fingers on a touchpad carry and throw the window under the cursor. The

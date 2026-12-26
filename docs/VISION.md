@@ -3,7 +3,8 @@
 ## Purpose
 
 aura is a tiling window manager in which moving a window feels powerful: windows
-have weight, momentum and give, and react to the hand that moves them.
+have weight and momentum, and react to the hand that moves them. They are as hard as
+glass unless somebody wants them soft.
 
 ## Problem
 

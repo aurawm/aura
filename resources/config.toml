@@ -122,17 +122,33 @@ carry-fingers = 3
 
 # ---------------------------------------------------------------- physics ---
 
+# Windows are like panes of hard glass: they stay flat and upright, and stop dead
+# where they land. These values make them soft instead. They swing from the cursor,
+# squash when they land, and bounce:
+#
+# [physics]
+# jelly.max-stretch = 0.3
+# hold.rotate = true
+# tile.damping = 0.7
+# impact.transfer = 0.55
+# throw.bounce = 0.6
+
 # How a window resists being bent out of shape.
 [physics.jelly]
+# Largest deformation, as a fraction of the window's shorter side. At 0 a window is
+# hard, and the other two make no difference.
+max-stretch = 0.0
 # Hz. Higher is stiffer.
 frequency = 5.5
 # 0 wobbles forever, 1 does not wobble at all.
 damping = 0.2
-# Largest deformation, as a fraction of the window's shorter side.
-max-stretch = 0.3
 
 # How a window hangs from the cursor while you carry it.
 [physics.hold]
+# Whether windows can turn. If not, they stay upright whatever happens to them. A
+# hard window that stays upright does not hang from the cursor but sticks to it, and
+# the next five make no difference.
+rotate = false
 # 0 pinches the window at one point, 1 glues it rigidly to the cursor.
 grip = 0.12
 # px/s². Makes a window sag from the corner you hold.
@@ -155,15 +171,16 @@ max-screen-fraction = 0.62
 # Hz. Higher snaps faster.
 frequency = 3.4
 # Below 1 a window overshoots its slot, at 1 it does not.
-damping = 0.7
+damping = 1.0
 
 # What happens when a carried window slams into its slot.
 [physics.impact]
 # How hard its slot pulls a window in once you let go, in px/s². Higher slams
 # harder.
 pull = 14000.0
-# Fraction of the landing speed the window loses to its surroundings.
-transfer = 0.55
+# Fraction of the landing speed the window loses to its surroundings. At 1 it stops
+# dead, below that it goes on a little and comes back.
+transfer = 1.0
 # How hard the shock wave hits the other windows. 0 turns it off.
 strength = 1.0
 # px, and px/s.
@@ -178,8 +195,9 @@ min-speed = 900.0
 lead = 0.2
 # 1/s. How fast a thrown floating window slows down.
 friction = 2.2
-# Share of its speed a floating window keeps when it bounces off an edge.
-bounce = 0.6
+# Share of its speed a floating window keeps when it hits an edge. At 0 it does not
+# bounce off.
+bounce = 0.0
 
 # --------------------------------------------------------------- bindings ---
 

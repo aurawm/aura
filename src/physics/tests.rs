@@ -7,8 +7,17 @@ use crate::geom::vec2;
 const SLOT: Rect = Rect::new(100.0, 80.0, 700.0, 420.0);
 const FRAME: f64 = 1.0 / 60.0;
 
+/// Windows as they are if the example in the configuration file is used.
+fn soft() -> Params {
+    crate::config::example("# [physics]").physics
+}
+
 fn world_with(slots: &[Rect]) -> World<u32> {
-    let mut world = World::new(Params::default());
+    world_of(Params::default(), slots)
+}
+
+fn world_of(params: Params, slots: &[Rect]) -> World<u32> {
+    let mut world = World::new(params);
     for (id, slot) in slots.iter().enumerate() {
         world.insert(id as u32, Body::new(*slot, 1.0));
     }
@@ -32,6 +41,15 @@ fn tilt(body: &Body) -> f64 {
     top.y.atan2(top.x)
 }
 
+fn assert_flat_and_upright(body: &Body) {
+    let nodes = body.nodes();
+    let flat = surface::flat(Rect::from_min_size(nodes[0], nodes[15] - nodes[0]));
+    for (node, flat) in nodes.iter().zip(&flat) {
+        let error = (*node - *flat).length();
+        assert!(error < 1e-6, "off by {error}px");
+    }
+}
+
 /// Largest distance of any node from an undeformed window with the same centre.
 fn deformation(body: &Body) -> f64 {
     let rect = Rect::from_center_size(body.center(), body.extent());
@@ -43,19 +61,110 @@ fn deformation(body: &Body) -> f64 {
 
 #[test]
 fn a_window_settles_exactly_into_its_slot() {
-    let mut world = world_with(&[SLOT]);
-    let target = Rect::new(900.0, 40.0, 300.0, 800.0);
-    world.body_mut(0).unwrap().send_to(target);
-    assert!(world.is_awake());
+    for params in [Params::default(), soft()] {
+        let mut world = world_of(params, &[SLOT]);
+        let target = Rect::new(900.0, 40.0, 300.0, 800.0);
+        world.body_mut(0).unwrap().send_to(target);
+        assert!(world.is_awake());
+        run(&mut world, 3.0);
+        assert!(!world.is_awake(), "it must not simulate forever");
+        assert_eq!(*world.body(0).unwrap().nodes(), surface::flat(target));
+        assert_eq!(world.body(0).unwrap().extent(), target.size());
+    }
+}
+
+#[test]
+fn a_hard_window_never_bends_or_turns() {
+    let neighbour = Rect::new(810.0, 80.0, 500.0, 420.0);
+    let mut world = world_with(&[SLOT, neighbour]);
+    let run = |world: &mut World<u32>, frames: u32, cursor: &dyn Fn(f64) -> Vec2| {
+        let mut impacts = 0;
+        for frame in 0..frames {
+            let body = world.body_mut(0).unwrap();
+            body.drag_to(cursor(f64::from(frame) * FRAME));
+            impacts += world.advance(FRAME).len();
+            for id in [0, 1] {
+                assert_flat_and_upright(world.body(id).unwrap());
+            }
+        }
+        impacts
+    };
+    // Held by a corner, which is where it would swing the most.
+    let uv = vec2(0.02, 0.05);
+    let start = SLOT.at(uv);
+    let shake = |t: f64| start + vec2((t * 9.0).sin() * 600.0, (t * 13.0).sin() * 300.0);
+    world.grab(0, uv, start, Some(SLOT), 0.6);
+    run(&mut world, 20, &|t| start + vec2(t * 100.0, t * 60.0));
+    world.body_mut(0).unwrap().tear();
+    run(&mut world, 100, &shake);
+
+    // Diagonally into its slot, past a neighbour that feels it.
+    world.body_mut(0).unwrap().send_to(SLOT);
+    assert_eq!(run(&mut world, 120, &shake), 1);
+    assert!(!world.is_awake());
+
+    let body = world.body_mut(0).unwrap();
+    body.set_velocity(vec2(4000.0, -2600.0));
+    body.glide(Rect::new(0.0, 0.0, 1600.0, 900.0));
+    assert!(run(&mut world, 200, &shake) >= 2, "it hits two edges");
+    assert!(!world.is_awake());
+}
+
+#[test]
+fn a_hard_window_can_swing_without_bending() {
+    let mut params = Params::default();
+    params.hold.rotate = true;
+    let mut world = world_of(params, &[SLOT]);
+    let uv = vec2(0.1, 0.05);
+    let start = SLOT.at(uv);
+    world.grab(0, uv, start, None, 1.0);
+    let mut most = 0.0_f64;
+    for frame in 1..=60 {
+        let cursor = start + vec2(f64::from(frame) * 15.0, 0.0);
+        world.body_mut(0).unwrap().drag_to(cursor);
+        world.advance(FRAME);
+        let body = world.body(0).unwrap();
+        most = most.max(tilt(body).abs());
+        let [a, b, c] = [0, 3, 12].map(|i| body.nodes()[i]);
+        let error = ((b - a).length() - SLOT.w).abs() + ((c - a).length() - SLOT.h).abs();
+        assert!(error < 1e-6, "bent by {error}px");
+    }
+    assert!(most > 0.02, "it only tilted by {most}");
+    world.body_mut(0).unwrap().send_to(SLOT);
     run(&mut world, 3.0);
-    assert!(!world.is_awake(), "it must not simulate forever");
-    assert_eq!(*world.body(0).unwrap().nodes(), surface::flat(target));
-    assert_eq!(world.body(0).unwrap().extent(), target.size());
+    assert!(!world.is_awake());
+    assert_eq!(*world.body(0).unwrap().nodes(), surface::flat(SLOT));
+}
+
+/// Somebody may change the configuration with a window in the hand.
+#[test]
+fn a_window_that_hangs_askew_straightens_up_once_it_must_not_turn() {
+    let mut world = world_of(soft(), &[SLOT]);
+    let uv = vec2(0.1, 0.05);
+    world.grab(0, uv, SLOT.at(uv), None, 0.8);
+    run(&mut world, 5.0);
+    assert!(tilt(world.body(0).unwrap()) > 0.005);
+    world.set_params(Params::default());
+    run(&mut world, 0.1);
+    assert_flat_and_upright(world.body(0).unwrap());
+}
+
+#[test]
+fn a_window_from_a_larger_place_shrinks_in_the_hand() {
+    let mut world = world_with(&[Rect::new(0.0, 0.0, 1600.0, 900.0)]);
+    let cursor = vec2(400.0, 100.0);
+    world.body_mut(0).unwrap().send_to(SLOT);
+    world.grab(0, vec2(0.25, 0.1), cursor, Some(SLOT), 0.7);
+    world.advance(FRAME);
+    world.body_mut(0).unwrap().tear();
+    run(&mut world, 1.0);
+    let size = world.body(0).unwrap().extent();
+    assert!((size - SLOT.size()).length() < 1.0, "it is {size:?}");
 }
 
 #[test]
 fn resizing_a_slot_does_not_put_the_window_under_tension() {
-    let mut world = world_with(&[SLOT]);
+    let mut world = world_of(soft(), &[SLOT]);
     let target = Rect::new(SLOT.x, SLOT.y, SLOT.w * 0.5, SLOT.h);
     world.body_mut(0).unwrap().send_to(target);
     for _ in 0..60 {
@@ -67,8 +176,10 @@ fn resizing_a_slot_does_not_put_the_window_under_tension() {
 
 #[test]
 fn the_held_point_never_leaves_the_cursor() {
-    for uv in [vec2(0.0, 0.0), vec2(0.5, 0.05), vec2(0.8, 0.6)] {
-        let mut world = world_with(&[SLOT]);
+    let points = [vec2(0.0, 0.0), vec2(0.5, 0.05), vec2(0.8, 0.6)];
+    let hard_and_soft = |uv| [(uv, Params::default()), (uv, soft())];
+    for (uv, params) in points.into_iter().flat_map(hard_and_soft) {
+        let mut world = world_of(params, &[SLOT]);
         let start = SLOT.at(uv);
         world.grab(0, uv, start, None, 0.7);
         for frame in 0..240 {
@@ -84,8 +195,8 @@ fn the_held_point_never_leaves_the_cursor() {
 }
 
 #[test]
-fn a_window_held_by_its_top_trails_behind_the_cursor() {
-    let mut world = world_with(&[SLOT]);
+fn a_soft_window_held_by_its_top_trails_behind_the_cursor() {
+    let mut world = world_of(soft(), &[SLOT]);
     let uv = vec2(0.5, 0.0);
     let start = SLOT.at(uv);
     world.grab(0, uv, start, None, 1.0);
@@ -101,8 +212,8 @@ fn a_window_held_by_its_top_trails_behind_the_cursor() {
 }
 
 #[test]
-fn a_window_held_still_swings_and_then_hangs_quietly() {
-    let mut world = world_with(&[SLOT]);
+fn a_soft_window_held_still_swings_and_then_hangs_quietly() {
+    let mut world = world_of(soft(), &[SLOT]);
     let uv = vec2(0.1, 0.05);
     let start = SLOT.at(uv);
     world.grab(0, uv, start, None, 0.8);
@@ -119,8 +230,8 @@ fn a_window_held_still_swings_and_then_hangs_quietly() {
 }
 
 #[test]
-fn a_tile_clings_to_its_slot_until_it_is_torn_out() {
-    let mut world = world_with(&[SLOT]);
+fn a_soft_tile_clings_to_its_slot_until_it_is_torn_out() {
+    let mut world = world_of(soft(), &[SLOT]);
     let uv = vec2(0.5, 0.05);
     let start = SLOT.at(uv);
     let cursor = start + vec2(0.0, -50.0);
@@ -141,11 +252,12 @@ fn a_tile_clings_to_its_slot_until_it_is_torn_out() {
     );
 }
 
+const NEIGHBOUR: Rect = Rect::new(810.0, 80.0, 500.0, 420.0);
+
 /// Lets a window that hangs still 200px off its slot fall into it, next to a
 /// neighbour, and reports each frame.
-fn drop_into_slot(mut each: impl FnMut(&World<u32>, &[(u32, Event)])) {
-    let neighbour = Rect::new(810.0, 80.0, 500.0, 420.0);
-    let mut world = world_with(&[SLOT, neighbour]);
+fn drop_into_slot(params: Params, mut each: impl FnMut(&World<u32>, &[(u32, Event)])) {
+    let mut world = world_of(params, &[SLOT, NEIGHBOUR]);
     let uv = vec2(0.5, 0.1);
     let start = SLOT.at(uv);
     world.grab(0, uv, start, None, 0.7);
@@ -162,34 +274,54 @@ fn drop_into_slot(mut each: impl FnMut(&World<u32>, &[(u32, Event)])) {
 
 #[test]
 fn a_dropped_window_slams_into_its_slot_instead_of_braking() {
-    let mut before = 0.0;
-    let mut hit = None;
-    drop_into_slot(|world, events| {
-        let body = world.body(0).unwrap();
-        let speed = body.velocity().length();
-        if let Some((_, Event::Impact(impact))) = events.first() {
-            let error = (body.center() - SLOT.center()).length();
-            assert!(error < 40.0, "it hit {error}px beside its slot");
-            assert!(impact.direction.x > 0.9);
-            hit = Some(before);
-        } else if hit.is_none() {
-            assert!(speed > before, "braked from {before} to {speed}px/s");
-        }
-        before = speed;
-    });
-    let speed = hit.expect("it must hit");
-    assert!(speed > 1500.0, "only {speed}px/s fast");
+    for params in [Params::default(), soft()] {
+        let mut before = 0.0;
+        let mut hit = None;
+        drop_into_slot(params, |world, events| {
+            let body = world.body(0).unwrap();
+            let speed = body.velocity().length();
+            if let Some((_, Event::Impact(impact))) = events.first() {
+                let error = (body.center() - SLOT.center()).length();
+                assert!(error < 40.0, "it hit {error}px beside its slot");
+                assert!(impact.direction.x > 0.9);
+                hit = Some(before);
+            } else if hit.is_none() {
+                assert!(speed > before, "braked from {before} to {speed}px/s");
+            }
+            before = speed;
+        });
+        let speed = hit.expect("it must hit");
+        assert!(speed > 1500.0, "only {speed}px/s fast");
+    }
 }
 
 #[test]
-fn an_impact_squashes_the_window_and_jolts_its_neighbour() {
+fn a_hard_window_stops_dead_where_it_lands_and_nothing_swings_back() {
+    let mut landed = false;
+    let mut furthest = [f64::MIN; 2];
+    let mut jolt = 0.0_f64;
+    drop_into_slot(Params::default(), |world, events| {
+        landed |= !events.is_empty();
+        let moved = |id, slot: Rect| world.body(id).unwrap().center().x - slot.center().x;
+        furthest[0] = furthest[0].max(moved(0, SLOT));
+        furthest[1] = furthest[1].max(-moved(1, NEIGHBOUR));
+        jolt = jolt.max(moved(1, NEIGHBOUR));
+    });
+    assert!(landed);
+    assert!(furthest[0] < 1.0, "went {}px too far", furthest[0]);
+    assert!(furthest[1] < 0.1, "swung back by {}px", furthest[1]);
+    assert!((5.0..40.0).contains(&jolt), "neighbour moved by {jolt}px");
+}
+
+#[test]
+fn an_impact_squashes_a_soft_window_and_jolts_its_neighbour() {
     let mut shape = Vec2::ZERO;
     let mut wobbles = 0;
     let mut was_wide = false;
     let mut jolt = 0.0_f64;
     let mut glow = [0.0_f64; 2];
     let mut hit = false;
-    drop_into_slot(|world, events| {
+    drop_into_slot(soft(), |world, events| {
         hit |= !events.is_empty();
         if !hit {
             assert_eq!(world.body(0).unwrap().glow(), 0.0);
@@ -207,7 +339,7 @@ fn an_impact_squashes_the_window_and_jolts_its_neighbour() {
             wobbles += 1;
         }
         let neighbour = world.body(1).unwrap();
-        let moved = neighbour.center() - Rect::new(810.0, 80.0, 500.0, 420.0).center();
+        let moved = neighbour.center() - NEIGHBOUR.center();
         jolt = jolt.max(moved.x);
     });
     assert!(shape.x < -15.0, "squashed by {}px only", shape.x);
@@ -304,9 +436,58 @@ fn hidden_windows_ignore_shocks() {
 }
 
 #[test]
-fn a_thrown_floating_window_bounces_and_stays_on_screen() {
+fn a_thrown_hard_window_stops_at_the_edge_unless_it_may_bounce() {
     let bounds = Rect::new(0.0, 0.0, 1600.0, 900.0);
-    let mut world = world_with(&[Rect::new(1000.0, 300.0, 400.0, 300.0)]);
+    for bounce in [0.0, 0.6] {
+        let mut params = Params::default();
+        params.throw.bounce = bounce;
+        let mut world = world_of(params, &[Rect::new(1000.0, 300.0, 400.0, 300.0)]);
+        let body = world.body_mut(0).unwrap();
+        body.set_velocity(vec2(4000.0, 0.0));
+        body.glide(bounds);
+        let mut hits = 0;
+        let mut back = 0.0_f64;
+        for _ in 0..300 {
+            for (_, event) in world.advance(FRAME) {
+                hits += i32::from(matches!(event, Event::Bounce(_)));
+            }
+            let body = world.body(0).unwrap();
+            assert_flat_and_upright(body);
+            assert!(body.nodes()[15].x < 1600.001, "it is over the edge");
+            back = back.min(body.velocity().x);
+        }
+        assert!(!world.is_awake());
+        let right = world.body(0).unwrap().nodes()[15].x;
+        if bounce == 0.0 {
+            assert_eq!((hits, back, right), (1, 0.0, 1600.0));
+        } else {
+            assert!(back < -1500.0 && right < 1400.0, "{back}px/s, {right}px");
+        }
+    }
+}
+
+#[test]
+fn a_hard_window_thrown_from_beyond_the_edge_comes_back_without_a_jump() {
+    let mut world = world_with(&[Rect::new(1400.0, 300.0, 400.0, 300.0)]);
+    let body = world.body_mut(0).unwrap();
+    body.set_velocity(vec2(3000.0, 1500.0));
+    body.glide(Rect::new(0.0, 0.0, 1600.0, 900.0));
+    let mut before = world.body(0).unwrap().center();
+    for _ in 0..180 {
+        world.advance(FRAME);
+        let center = world.body(0).unwrap().center();
+        let step = (center.x - before.x).abs();
+        assert!(step < 80.0, "jumped by {step}px");
+        before = center;
+    }
+    assert!(!world.is_awake());
+    assert_eq!(world.body(0).unwrap().nodes()[15].x, 1600.0);
+}
+
+#[test]
+fn a_thrown_soft_window_bounces_and_stays_on_screen() {
+    let bounds = Rect::new(0.0, 0.0, 1600.0, 900.0);
+    let mut world = world_of(soft(), &[Rect::new(1000.0, 300.0, 400.0, 300.0)]);
     let body = world.body_mut(0).unwrap();
     body.set_velocity(vec2(4000.0, -2600.0));
     body.glide(bounds);
@@ -346,7 +527,7 @@ fn a_thrown_floating_window_bounces_and_stays_on_screen() {
 #[test]
 fn motion_does_not_depend_on_the_refresh_rate() {
     let trajectory = |hz: f64| {
-        let mut world = world_with(&[SLOT]);
+        let mut world = world_of(soft(), &[SLOT]);
         let uv = vec2(0.2, 0.1);
         let start = SLOT.at(uv);
         world.grab(0, uv, start, None, 0.7);
@@ -384,9 +565,11 @@ fn abuse_does_not_break_the_simulation() {
     let extreme = |s: &str| toml::from_str::<Params>(s).unwrap();
     let configs = [
         Params::default(),
+        soft(),
+        extreme("[hold]\nrotate = true\n[throw]\nbounce = 1"),
         extreme("[jelly]\nfrequency = 1e9\ndamping = 0\nmax-stretch = 9\n[tile]\nfrequency = 1e9"),
         extreme(
-            "[jelly]\nfrequency = -4\ndamping = 1e9\n[hold]\ngravity = 1e12\ngrip = 0\nupright = 1e9",
+            "[jelly]\nfrequency = -4\ndamping = 1e9\nmax-stretch = 0.3\n[hold]\nrotate = true\ngravity = 1e12\ngrip = 0\nupright = 1e9",
         ),
         extreme(
             "[impact]\nstrength = 1e9\ntransfer = 50\n[throw]\nbounce = 90\nfriction = 0\n[hold]\nzoom = 0",

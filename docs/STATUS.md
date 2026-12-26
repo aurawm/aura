@@ -18,6 +18,11 @@ than people, and there is no release.
   headless sway, and the resulting pictures were looked at: tearing a tile out,
   swinging, making room, landing, throwing, bouncing off edges, resizing, floating,
   fullscreen, workspaces, and a program that dies while its window is carried.
+- **Hard and soft windows.** A window was carried by its corner, dropped and thrown at
+  the edge of the screen, as hard as it is by default and with the example for soft
+  windows. The hard one stayed flat and upright in every picture and stopped where it
+  landed. Most other checks on this page were made while windows were still soft by
+  default.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No
@@ -129,6 +134,7 @@ than people, and there is no release.
   how it looks, feels and sounds there, starting from a text console, and GPUs from
   AMD and NVIDIA.
 - Services that systemd starts. What aura tells it was only checked with a stand-in.
+- How hard windows feel in the hand of a person.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - What impacts sound like to somebody who listens, and on real speakers. Only

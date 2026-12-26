@@ -14,7 +14,7 @@ use crate::geom::Vec2;
 pub const RATE: u32 = 48_000;
 
 /// The speed of an impact, in px/s, from which on it does not get any louder.
-const LOUDEST: f64 = 4_000.0;
+const LOUDEST: f64 = 7_300.0;
 /// How many tones there are along each side.
 const TONES: i32 = 8;
 /// How much weaker a tone is the higher it is, as a power, after the softest and

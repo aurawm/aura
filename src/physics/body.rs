@@ -3,7 +3,9 @@
 //! A body is 16 particles held together by shape matching: every step finds the
 //! rigid pose that best explains where the particles are, and pulls each one
 //! towards its place in that pose. Rotation, swing, stretch and wobble all fall
-//! out of that single rule, and it has no failure mode where the mesh tangles.
+//! out of that single rule, and it has no failure mode where the mesh tangles. How
+//! much of them there is depends on the parameters, down to a pane of glass that
+//! neither bends nor turns.
 //!
 //! On top of that a body is in one of four situations: resting in a slot or
 //! pulled into it, held by the cursor, falling from the hand into a slot, or
@@ -123,6 +125,8 @@ struct Grab {
     to: Vec2,
     /// Slot the window has not been torn out of yet.
     slot: Option<Rect>,
+    /// Size of the undeformed window in the hand, before `zoom`.
+    size: Vec2,
     zoom: f64,
 }
 
@@ -152,7 +156,8 @@ impl Fall {
             // What is already fast enough is not slowed down again.
             time = time.min(distance / approach);
         }
-        let time = time.max(h);
+        // Anything but whole steps would carry it past its slot.
+        let time = (time / h).ceil().max(1.0) * h;
         Self {
             left: time,
             acceleration: (way - pose.velocity * time) * (2.0 / (time * (time + h))),
@@ -316,12 +321,18 @@ impl Body {
         let at = surface::weights(uv);
         let norm: f64 = at.iter().map(|w| w * w).sum();
         let grip = params.hold.grip;
+        let size = match &self.mode {
+            Mode::Slot(slot) | Mode::Falling(slot, _) => slot.size(),
+            Mode::Held(grab) => grab.size,
+            Mode::Glide(_) => self.extent.value,
+        };
         self.mode = Mode::Held(Grab {
             at,
             pull: at.map(|w| (1.0 - grip) * w / norm + grip),
             from: surface::blend(&self.pos, &at),
             to: cursor,
             slot,
+            size,
             zoom,
         });
         self.awake = true;
@@ -376,7 +387,7 @@ impl Body {
         let size = self.extent.value * self.zoom.value;
         let growth =
             self.extent.velocity * self.zoom.value + self.extent.value * self.zoom.velocity;
-        let pose = self.pose(size);
+        let pose = self.pose(size, params.hold.rotate);
         let (sin, cos) = pose.angle.sin_cos();
 
         // What acts on the body as a whole.
@@ -445,7 +456,7 @@ impl Body {
                 *pos += error * *pull;
             }
         }
-        self.limit_stretch(size, sin, cos, params.jelly.max_stretch);
+        self.limit_stretch(size, params);
         if let Mode::Held(grab) = &self.mode {
             // Whatever the limit undid comes back as motion of the whole
             // window: the held point is under the cursor, always.
@@ -462,7 +473,7 @@ impl Body {
             Mode::Falling(slot, Some(fall)) => {
                 let slot = *slot;
                 fall.left -= h;
-                if fall.left > 0.0 {
+                if fall.left > h * 0.5 {
                     return None;
                 }
                 self.mode = Mode::Slot(slot);
@@ -470,9 +481,10 @@ impl Body {
             }
             Mode::Glide(bounds) => {
                 let bounds = *bounds;
-                let bounce = self.bounce(bounds, params.throw.bounce, h);
-                self.come_to_rest(bounds, pose.spin)
-                    .or(bounce.map(Event::Bounce))
+                // What stops at the edge has hit it first.
+                self.bounce(bounds, params, h)
+                    .map(Event::Bounce)
+                    .or_else(|| self.come_to_rest(bounds, pose.spin))
             }
             Mode::Slot(_) | Mode::Falling(_, None) | Mode::Held(_) => None,
         }
@@ -498,8 +510,8 @@ impl Body {
     fn resize(&mut self, tile: Spring, h: f64) {
         let (extent, zoom, lift) = match &self.mode {
             Mode::Slot(slot) | Mode::Falling(slot, _) => (slot.size(), 1.0, 0.0),
-            Mode::Held(grab) if grab.slot.is_some() => (self.extent.value, 1.0, 0.35),
-            Mode::Held(grab) => (self.extent.value, grab.zoom, 1.0),
+            Mode::Held(grab) if grab.slot.is_some() => (grab.size, 1.0, 0.35),
+            Mode::Held(grab) => (grab.size, grab.zoom, 1.0),
             Mode::Glide(_) => (self.extent.value, 1.0, 1.0),
         };
         self.extent.follow(extent, tile, h);
@@ -507,31 +519,50 @@ impl Body {
         self.lift.follow(lift, Spring::new(3.2, 1.0), h);
     }
 
-    fn pose(&self, size: Vec2) -> Pose {
+    /// If the body does not rotate its pose is always upright. Whatever would turn
+    /// it then counts as a deformation, which the jelly undoes.
+    fn pose(&self, size: Vec2, rotates: bool) -> Pose {
         let center = mean(&self.pos);
         let velocity = mean(&self.vel);
-        let (mut along, mut across) = (0.0, 0.0);
-        let (mut inertia, mut momentum) = (0.0, 0.0);
-        for i in 0..NODES {
-            let rest = rest_offset(i, size);
-            let offset = self.pos[i] - center;
-            along += rest.dot(offset);
-            across += rest.cross(offset);
-            inertia += offset.length_sq();
-            momentum += offset.cross(self.vel[i] - velocity);
+        let (mut angle, mut spin) = (0.0, 0.0);
+        if rotates {
+            let (mut inertia, mut momentum) = (0.0, 0.0);
+            for (pos, vel) in self.pos.iter().zip(&self.vel) {
+                let offset = *pos - center;
+                inertia += offset.length_sq();
+                momentum += offset.cross(*vel - velocity);
+            }
+            angle = self.angle(center, size);
+            spin = momentum / inertia.max(1.0);
         }
         Pose {
             center,
             velocity,
-            angle: across.atan2(along),
-            spin: momentum / inertia.max(1.0),
+            angle,
+            spin,
         }
     }
 
+    /// The tilt that explains best where the particles are.
+    fn angle(&self, center: Vec2, size: Vec2) -> f64 {
+        let (mut along, mut across) = (0.0, 0.0);
+        for (i, pos) in self.pos.iter().enumerate() {
+            let rest = rest_offset(i, size);
+            along += rest.dot(*pos - center);
+            across += rest.cross(*pos - center);
+        }
+        across.atan2(along)
+    }
+
     /// Keeps every node within reach of its place in the rigid pose.
-    fn limit_stretch(&mut self, size: Vec2, sin: f64, cos: f64, max_stretch: f64) {
-        let limit = size.x.min(size.y) * max_stretch;
+    fn limit_stretch(&mut self, size: Vec2, params: &Params) {
+        let limit = size.x.min(size.y) * params.jelly.max_stretch;
         let center = mean(&self.pos);
+        let angle = match params.hold.rotate {
+            true => self.angle(center, size),
+            false => 0.0,
+        };
+        let (sin, cos) = angle.sin_cos();
         for (i, pos) in self.pos.iter_mut().enumerate() {
             let goal = center + rotated(rest_offset(i, size), sin, cos);
             *pos = goal + (*pos - goal).clamp_length(limit);
@@ -566,25 +597,15 @@ impl Body {
         })
     }
 
-    /// Bounces individual nodes off the bounds, so that a window flattens
-    /// against a screen edge before it comes back. The first of them counts as
-    /// the hit.
-    fn bounce(&mut self, bounds: Rect, restitution: f64, h: f64) -> Option<Impact> {
-        let size = self.extent.value;
-        let (min, max) = (bounds.min(), bounds.max());
-        let fits = (size.x < bounds.w, size.y < bounds.h);
-        let mut hit = Vec2::ZERO;
-        let harder = |a: f64, b: f64| if a.abs() > b.abs() { a } else { b };
-        for (pos, vel) in self.pos.iter_mut().zip(&mut self.vel) {
-            if fits.0 {
-                let speed = bounce_axis(&mut pos.x, &mut vel.x, min.x, max.x, restitution);
-                hit.x = harder(speed, hit.x);
-            }
-            if fits.1 {
-                let speed = bounce_axis(&mut pos.y, &mut vel.y, min.y, max.y, restitution);
-                hit.y = harder(speed, hit.y);
-            }
-        }
+    /// Bounces off the bounds. A soft window does so node by node: it flattens
+    /// against a screen edge before it comes back, and the first of them counts as
+    /// the hit. One that cannot bend hits the edge as a whole.
+    fn bounce(&mut self, bounds: Rect, params: &Params, h: f64) -> Option<Impact> {
+        let restitution = params.throw.bounce;
+        let mut hit = match params.jelly.max_stretch > 0.0 {
+            true => self.bounce_nodes(bounds, restitution),
+            false => self.bounce_whole(bounds, params, h),
+        };
         for (hit, touching) in [
             (&mut hit.x, &mut self.touching.x),
             (&mut hit.y, &mut self.touching.y),
@@ -602,6 +623,63 @@ impl Body {
             direction: hit / speed,
             speed: speed * (1.0 - restitution),
         })
+    }
+
+    /// Returns the speed at which it went over the edge, to the sides and up and
+    /// down.
+    fn bounce_nodes(&mut self, bounds: Rect, restitution: f64) -> Vec2 {
+        let size = self.extent.value;
+        let (min, max) = (bounds.min(), bounds.max());
+        let fits = (size.x < bounds.w, size.y < bounds.h);
+        let mut hit = Vec2::ZERO;
+        let harder = |a: f64, b: f64| if a.abs() > b.abs() { a } else { b };
+        for (pos, vel) in self.pos.iter_mut().zip(&mut self.vel) {
+            if fits.0 {
+                let speed = bounce_axis(&mut pos.x, &mut vel.x, min.x, max.x, restitution);
+                hit.x = harder(speed, hit.x);
+            }
+            if fits.1 {
+                let speed = bounce_axis(&mut pos.y, &mut vel.y, min.y, max.y, restitution);
+                hit.y = harder(speed, hit.y);
+            }
+        }
+        hit
+    }
+
+    /// The same for a window that cannot bend. One that was let go beyond the edge
+    /// is pulled back instead of jumping.
+    fn bounce_whole(&mut self, bounds: Rect, params: &Params, h: f64) -> Vec2 {
+        let (center, velocity) = (self.center(), self.velocity());
+        let (mut low, mut high) = (center, center);
+        for pos in &self.pos {
+            low = vec2(low.x.min(pos.x), low.y.min(pos.y));
+            high = vec2(high.x.max(pos.x), high.y.max(pos.y));
+        }
+        let pulled = 1.0 - (-TAU * params.tile.frequency * h).exp();
+        // Returns the speed of the hit, the new speed, and the way back.
+        let axis = |low: f64, high: f64, min: f64, max: f64, speed: f64| {
+            let over = (high - max).max(0.0) + (low - min).min(0.0);
+            if over == 0.0 || high - low >= max - min {
+                return (0.0, speed, 0.0);
+            }
+            let hit = if speed * over > 0.0 { speed } else { 0.0 };
+            let after = if hit == 0.0 {
+                speed
+            } else {
+                -speed * params.throw.bounce
+            };
+            let just_now = over.abs() <= hit.abs() * h * 1.01 + REST_DISTANCE;
+            (hit, after, if just_now { -over } else { -over * pulled })
+        };
+        let (min, max) = (bounds.min(), bounds.max());
+        let x = axis(low.x, high.x, min.x, max.x, velocity.x);
+        let y = axis(low.y, high.y, min.y, max.y, velocity.y);
+        let (faster, back) = (vec2(x.1, y.1) - velocity, vec2(x.2, y.2));
+        for (pos, vel) in self.pos.iter_mut().zip(&mut self.vel) {
+            *pos += back;
+            *vel += faster;
+        }
+        vec2(x.0, y.0)
     }
 
     fn come_to_rest(&mut self, bounds: Rect, spin: f64) -> Option<Event> {

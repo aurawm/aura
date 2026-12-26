@@ -21,7 +21,8 @@ pub struct Jelly {
     pub frequency: f64,
     /// 0 wobbles forever, 1 does not wobble at all.
     pub damping: f64,
-    /// Largest deformation, as a fraction of the window's shorter side.
+    /// Largest deformation, as a fraction of the window's shorter side. At 0 it is
+    /// as hard as a pane of glass.
     pub max_stretch: f64,
 }
 
@@ -30,7 +31,7 @@ impl Default for Jelly {
         Self {
             frequency: 5.5,
             damping: 0.2,
-            max_stretch: 0.3,
+            max_stretch: 0.0,
         }
     }
 }
@@ -39,6 +40,9 @@ impl Default for Jelly {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Hold {
+    /// Whether a window may turn, and so swing from the point it is held at. If
+    /// not it stays upright, whatever happens to it.
+    pub rotate: bool,
     /// 0 pinches the window at a single point, 1 glues it rigidly to the cursor.
     pub grip: f64,
     /// Downward pull in px/s². Makes a window sag from the corner you hold.
@@ -61,6 +65,7 @@ pub struct Hold {
 impl Default for Hold {
     fn default() -> Self {
         Self {
+            rotate: false,
             grip: 0.12,
             gravity: 2600.0,
             air_drag: 2.4,
@@ -87,7 +92,7 @@ impl Default for Tile {
     fn default() -> Self {
         Self {
             frequency: 3.4,
-            damping: 0.7,
+            damping: 1.0,
         }
     }
 }
@@ -112,7 +117,7 @@ impl Default for Impact {
     fn default() -> Self {
         Self {
             pull: 14_000.0,
-            transfer: 0.55,
+            transfer: 1.0,
             strength: 1.0,
             reach: 1100.0,
             speed: 3200.0,
@@ -140,7 +145,7 @@ impl Default for Throw {
             min_speed: 900.0,
             lead: 0.2,
             friction: 2.2,
-            bounce: 0.6,
+            bounce: 0.0,
         }
     }
 }

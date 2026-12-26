@@ -1,9 +1,9 @@
 //! Picking up a window, carrying it around, and dropping or throwing it.
 //!
-//! A tile first clings to its slot and stretches. Pulled far enough it tears
-//! free, and from then on the layout shows live where it would land: the other
-//! windows make room under the cursor, or offer to share their slot. The spot it
-//! was torn out of stays reserved, so that changing your mind never scrambles the
+//! A tile first clings to its slot, and stretches if it is soft. Pulled far enough
+//! it tears free, and from then on the layout shows live where it would land: the
+//! other windows make room under the cursor, or offer to share their slot. The spot
+//! it was torn out of stays reserved, so that changing your mind never scrambles the
 //! layout.
 
 use super::{REACHABLE, Shell, Tabs, Trail, WindowId};

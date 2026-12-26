@@ -601,6 +601,14 @@ impl Config {
     }
 }
 
+/// Reads one of the examples that are commented out in the documentation.
+#[cfg(test)]
+pub fn example(start: &str) -> Config {
+    let lines = DEFAULT_CONFIG.lines().skip_while(|line| *line != start);
+    let lines = lines.map_while(|line| line.strip_prefix("# "));
+    toml::from_str(&lines.collect::<Vec<_>>().join("\n")).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,13 +632,10 @@ mod tests {
 
     #[test]
     fn the_examples_in_the_documentation_work() {
-        let example = |start: &str| {
-            let lines = DEFAULT_CONFIG.lines().skip_while(|line| *line != start);
-            let lines = lines.map_while(|line| line.strip_prefix("# "));
-            toml::from_str::<Config>(&lines.collect::<Vec<_>>().join("\n")).unwrap()
-        };
         assert_eq!(example("# [[rule]]").rule.len(), 1);
         assert_eq!(example("# [output.eDP-1]").output.len(), 1);
+        // Whether windows are soft with this is up to the tests of the physics.
+        assert_ne!(example("# [physics]").physics, physics::Params::default());
     }
 
     #[test]

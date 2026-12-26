@@ -20,7 +20,7 @@ simulation animates anything.
 
 | Module | Owns |
 |---|---|
-| `physics` | How windows move: bodies, shock waves, all time stepping |
+| `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping |
 | `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go |
 | `shell` | Which windows exist, on which workspace and screen, their slots, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
@@ -93,11 +93,11 @@ them is chosen it takes over the body of the last one, so that nothing moves
 elsewhere falls onto the one that was shown, which stays in sight until then.
 
 **An impact.** A window that is let go falls: it accelerates along a parabola that
-ends exactly in its slot. There it loses part of its momentum, more of it at the
-leading edge, so it squashes and bulges. The lost part becomes a ring that spreads
-from the outline of the slot and jolts each point of the other windows it passes.
-The shell reports the impact, and `Aura::advance` hands its speed, size and place to
-`sound`, unless the screen is locked.
+ends exactly in its slot. There it loses its momentum. A soft window keeps a part of
+it and loses more at the leading edge, so it squashes and bulges. The lost part
+becomes a ring that spreads from the outline of the slot and jolts each point of the
+other windows it passes. The shell reports the impact, and `Aura::advance` hands its
+speed, size and place to `sound`, unless the screen is locked.
 
 **A sound.** While a window is in the hand or in the air, a thread keeps a
 connection to the sound server open and plays silence, so that the sound card is
