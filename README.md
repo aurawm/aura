@@ -122,13 +122,12 @@ The file explains every option. `[physics]` is about how windows feel, and
 - Sharing the screen in a video call takes
   `sudo pacman -S xdg-desktop-portal-wlr xdg-desktop-portal-gtk`, the file
   `resources/aura-portals.conf` installed as above or copied to
-  `~/.config/xdg-desktop-portal/`, and the command in the next point. When the
-  cursor turns into a cross, click on the monitor to share.
-- Services started by D-Bus, such as the ones for sharing the screen and for the
-  file dialogs of sandboxed programs, only find aura after you run
-  `dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP`
-  inside it. Do not do that while aura is a window on another desktop, whose
-  services would then turn to aura.
+  `~/.config/xdg-desktop-portal/`. When the cursor turns into a cross, click on the
+  monitor to share.
+- Services started by D-Bus, such as notifications, sharing the screen and the file
+  dialogs of sandboxed programs, open on aura if it has the screen to itself. While
+  it is a window they stay with the desktop around it. If several desktops run at
+  once, they go to the one that was started last.
 
 ## Documentation
 

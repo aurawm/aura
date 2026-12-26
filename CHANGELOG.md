@@ -39,6 +39,8 @@ headings that have no entries for a release.
   move and resize them.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and
   position can be configured.
+- Notifications, screen sharing and other services that D-Bus or systemd start find
+  aura without any setup when it has the screen to itself.
 - Bars, launchers, wallpapers and notifications through the layer-shell protocol,
   clipboard managers, and input methods such as fcitx5.
 - Bars such as waybar show the workspaces of each monitor and switch between them.

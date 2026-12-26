@@ -6,8 +6,8 @@ Last reviewed: 2026-12-26
 
 aura 0.1.0 is a working compositor. It tiles, floats, carries and throws windows,
 runs in a window of another desktop or directly on the screen, and ordinary
-Wayland and X11 programs work in it. It is brand new: so far scripts have used
-it, not people, and there is no release.
+Wayland and X11 programs work in it. It is brand new: scripts have used it far more
+than people, and there is no release.
 
 ## Verified
 
@@ -78,6 +78,13 @@ it, not people, and there is no release.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
   monitor in and out, and changing its mode, scale and position.
+- **From a login screen on real hardware**, once so far: SDDM started it on a laptop
+  with an Intel HD 4600 and a screen of 1600×900. The log shows two kitty, wofi and
+  WezTerm being opened, and no error from aura.
+- **Services started by D-Bus**, in the virtual machine. Without any setup, a
+  notification made D-Bus start dunst, which showed it on the screen of aura. A
+  D-Bus that is missing does not delay the start, and one that is frozen does so for
+  two seconds. In a window aura left D-Bus alone.
 - **Speed** of the release build on an Intel HD 4600 from 2013, in a window of
   1600×900 and of 2560×1440. Swinging a tile over five others keeps up with the
   60 Hz of the host at a tenth of one CPU core, and 99 % of the frames come
@@ -118,9 +125,10 @@ it, not people, and there is no release.
 
 ## Unverified
 
-- **Real hardware without another desktop in between.** That includes sessions
-  managed by systemd-logind, starting from a login screen with
-  `resources/aura.desktop`, and GPUs from AMD and NVIDIA.
+- **Real hardware without another desktop in between**, beyond that first login:
+  how it looks, feels and sounds there, starting from a text console, and GPUs from
+  AMD and NVIDIA.
+- Services that systemd starts. What aura tells it was only checked with a stand-in.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - What impacts sound like to somebody who listens, and on real speakers. Only

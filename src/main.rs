@@ -1,10 +1,13 @@
 //! aura: a tiling Wayland compositor where windows are physical objects.
 
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use smithay::reexports::calloop::EventLoop;
-use tracing::error;
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use backend::Backend;
@@ -110,6 +113,9 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
     };
 
     x11::start(&mut state);
+    if matches!(state.backend, Backend::Tty(_)) {
+        introduce(&state);
+    }
     for command in state.config.autostart.clone() {
         state.run(&command, &[]);
     }
@@ -119,3 +125,33 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
         .run(None, &mut state, Aura::settle)
         .context("the event loop failed")
 }
+
+/// Tells D-Bus and systemd how to reach aura, for the sake of the services they
+/// start, such as notifications and what programs need to share the screen. In a
+/// window aura must not do that: the services belong to the desktop around it.
+fn introduce(state: &Aura) {
+    let mut program = state.program(INTRODUCE);
+    program.args(["--systemd", "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP"]);
+    program.arg("XDG_SESSION_TYPE");
+    // The desktop before this one may have left its own.
+    program.arg(match state.x11 {
+        Some(_) => "DISPLAY",
+        None => "DISPLAY=",
+    });
+    let mut child = match program.spawn() {
+        Ok(child) => child,
+        Err(err) => return info!("services will not find aura: cannot run {INTRODUCE}: {err}"),
+    };
+    let (sender, result) = mpsc::channel();
+    thread::spawn(move || sender.send(child.wait()));
+    match result.recv_timeout(PATIENCE) {
+        Ok(Ok(status)) if status.success() => {}
+        Ok(Ok(status)) => info!("services may not find aura: {INTRODUCE} ended with {status}"),
+        Ok(Err(err)) => warn!("cannot wait for {INTRODUCE}: {err}"),
+        Err(_) => warn!("services may not find aura: D-Bus does not answer"),
+    }
+}
+
+const INTRODUCE: &str = "dbus-update-activation-environment";
+/// How long D-Bus may hold up the start.
+const PATIENCE: Duration = Duration::from_secs(2);

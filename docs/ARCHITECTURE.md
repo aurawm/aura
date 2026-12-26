@@ -50,6 +50,9 @@ compositor. `convert` holds the conversions to Smithay's types.
 - `render` changes nothing but its own caches. It can be called for any output at
   any time.
 - `backend` decides when to draw, never what.
+- If aura has the screen to itself, it tells D-Bus and systemd where it is before
+  anything in `autostart` runs. In a window it leaves them alone, because their
+  services belong to the desktop around it.
 - The configuration is checked as a whole when it is loaded. A file with a mistake
   is reported and not used at all: aura keeps what it had, or starts with the
   defaults.
