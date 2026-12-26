@@ -68,6 +68,10 @@ impl Vec2 {
         self + (to - self) * t
     }
 
+    pub fn round(self) -> Self {
+        vec2(self.x.round(), self.y.round())
+    }
+
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite()
     }

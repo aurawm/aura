@@ -160,7 +160,8 @@ damage tracker, and waits for as long as that finds none.
   A window can be used before it has settled.
 - A body has 4×4 particles and is drawn as one smooth surface through them, on a
   mesh fine enough for its bend. That is enough for swinging, stretching and
-  wobbling, but not for folds.
+  wobbling, but not for folds. A window that is upright and not bent needs only
+  its four corners, even while it moves.
 - The simulation takes steps of at most 1/480 s whatever the refresh rate is, so
   it feels the same on every screen. After a stall it loses time instead of
   jumping.

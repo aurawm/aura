@@ -49,23 +49,20 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    /// A window lying flat, exactly on the pixel grid.
-    pub fn flat(rect: Rectangle<i32, Physical>, margin: i32) -> Self {
-        let size = rect.size.to_f64();
-        let margin_f = f64::from(margin);
-        let local = Rect::new(0.0, 0.0, size.w, size.h).inset(-margin_f);
-        let origin = vec2(f64::from(rect.loc.x), f64::from(rect.loc.y));
+    /// A window that is neither turned nor bent, so its corners are all there is to it.
+    /// `place` is where it is, and the rest as for [`Mesh::bent`].
+    pub fn straight(place: Rect, size: Vec2, margin: f64) -> Self {
+        let ratio = vec2(place.w / size.x.max(1.0), place.h / size.y.max(1.0));
+        let local = Rect::from_min_size(Vec2::ZERO, size).inset(-margin);
+        let position = |local: Vec2| place.min() + local.scale(ratio);
         let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
         Self {
             vertices: corners
                 .map(|(x, y)| local.at(vec2(x, y)))
-                .map(|local| Vertex::new(origin + local, local))
+                .map(|local| Vertex::new(position(local), local))
                 .to_vec(),
             indices: grid(2),
-            bounds: Rectangle::new(
-                (rect.loc.x - margin, rect.loc.y - margin).into(),
-                (rect.size.w + 2 * margin, rect.size.h + 2 * margin).into(),
-            ),
+            bounds: pixels_around(position(local.min()), position(local.max())),
         }
     }
 
@@ -90,14 +87,10 @@ impl Mesh {
                 vertices.push(Vertex::new(position, uv.scale(size)));
             }
         }
-        // Far beyond any screen, but not so far that integers overflow.
-        let limit = |v: f64| v.clamp(-1e6, 1e6) as i32;
-        let loc = (limit(min.x.floor()), limit(min.y.floor()));
-        let end = (limit(max.x.ceil()), limit(max.y.ceil()));
         Self {
             vertices,
             indices: grid(CELLS + 3),
-            bounds: Rectangle::new(loc.into(), (end.0 - loc.0, end.1 - loc.1).into()),
+            bounds: pixels_around(min, max),
         }
     }
 
@@ -118,13 +111,16 @@ impl Mesh {
         {
             // A single cell has no middle to leave out yet. Everything about it is
             // straight, so the ones it is made of need no surface to follow.
-            let shift = first.position[0] - first.local[0];
-            let fall = first.position[1] - first.local[1];
+            let position = |axis: usize, local: f32| {
+                let ratio = (last.position[axis] - first.position[axis])
+                    / (last.local[axis] - first.local[axis]);
+                first.position[axis] + (local - first.local[axis]) * ratio
+            };
             let along = [first.local[0], near.x as f32, far.x as f32, last.local[0]];
             let down = [first.local[1], near.y as f32, far.y as f32, last.local[1]];
             let row = |y: f32| {
                 along.map(|x| Vertex {
-                    position: [x + shift, y + fall],
+                    position: [position(0, x), position(1, y)],
                     local: [x, y],
                 })
             };
@@ -144,6 +140,15 @@ impl Mesh {
             .collect();
         self
     }
+}
+
+/// All pixels that something between `min` and `max` touches.
+fn pixels_around(min: Vec2, max: Vec2) -> Rectangle<i32, Physical> {
+    // Far beyond any screen, but not so far that integers overflow.
+    let limit = |v: f64| v.clamp(-1e6, 1e6) as i32;
+    let loc = (limit(min.x.floor()), limit(min.y.floor()));
+    let end = (limit(max.x.ceil()), limit(max.y.ceil()));
+    Rectangle::new(loc.into(), (end.0 - loc.0, end.1 - loc.1).into())
 }
 
 /// The triangles between `side` × `side` vertices, two for each cell.
@@ -605,6 +610,54 @@ unsafe fn compile(gl: &ffi::Gles2, kind: u32, head: &str, body: &str) -> Result<
 mod tests {
     use super::*;
 
+    /// Where a mesh puts a point of the window, by the triangles it is made of.
+    fn put(mesh: &Mesh, x: f64, y: f64) -> Vec2 {
+        let cell = mesh.indices.chunks(6).find(|cell| {
+            let corner = |i: usize| mesh.vertices[usize::from(cell[i])].local.map(f64::from);
+            let ([left, top], [right, bottom]) = (corner(0), corner(5));
+            (left..=right).contains(&x) && (top..=bottom).contains(&y)
+        });
+        let cell = cell.expect("the mesh covers the point");
+        let corner = |i: usize| mesh.vertices[usize::from(cell[i])];
+        let (first, last) = (corner(0), corner(5));
+        let along = |axis: usize, at: f64| {
+            let [from, to] = [first, last].map(|v| f64::from(v.local[axis]));
+            let [start, end] = [first, last].map(|v| f64::from(v.position[axis]));
+            start + (at - from) / (to - from) * (end - start)
+        };
+        vec2(along(0, x), along(1, y))
+    }
+
+    #[test]
+    fn a_window_that_only_moves_looks_the_same_with_four_corners() {
+        let size = vec2(640.0, 360.0);
+        for (x, y, zoom, margin) in [
+            (30.0, 50.0, 1.0, 3.0),
+            (30.4, -7.7, 1.0, 3.0),
+            (5.5, 9.2, 0.83, 41.3),
+            (-200.1, 700.9, 1.07, 41.3),
+        ] {
+            let place = Rect::new(x, y, size.x * zoom, size.y * zoom);
+            let simple = Mesh::straight(place, size, margin);
+            let fine = Mesh::bent(&surface::flat(place), size, margin);
+            assert_eq!(simple.vertices.len(), 4);
+            // Rounding errors can make the fine one a pixel larger than it has to be.
+            assert!(fine.bounds().contains_rect(simple.bounds()));
+            let (bounds, beyond) = (simple.bounds().to_f64(), margin * zoom);
+            assert!(bounds.loc.x <= x - beyond && bounds.loc.y <= y - beyond);
+            assert!(bounds.loc.x + bounds.size.w >= place.max().x + beyond);
+            assert!(bounds.loc.y + bounds.size.h >= place.max().y + beyond);
+            let hollow = [&simple, &fine].map(|mesh| mesh.clone().hollow(size, 12.0));
+            for (x, y) in [(0.0, 0.0), (640.0, 360.0), (-2.5, 100.0), (313.0, 362.5)] {
+                let right = place.min() + vec2(x, y) * zoom;
+                for mesh in [&simple, &fine, &hollow[0], &hollow[1]] {
+                    let error = (put(mesh, x, y) - right).length();
+                    assert!(error < 1e-3, "{x}, {y} is off by {error}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_bent_mesh_of_a_flat_window_matches_the_flat_one() {
         let rect = Rect::new(30.0, 50.0, 640.0, 360.0);
@@ -628,9 +681,8 @@ mod tests {
     #[test]
     fn a_shadow_is_only_left_out_under_the_window() {
         let rect = Rect::new(30.0, 50.0, 640.0, 360.0);
-        let flat = Rectangle::new((30, 50).into(), (640, 360).into());
         for (whole, most) in [
-            (Mesh::flat(flat, 40), 0.4),
+            (Mesh::straight(rect, rect.size(), 40.0), 0.4),
             (Mesh::bent(&surface::flat(rect), rect.size(), 40.0), 0.5),
         ] {
             // Whether something is drawn at a point of the window.
@@ -658,8 +710,9 @@ mod tests {
             assert!((drawn as f64) < most * points as f64, "{drawn} of {points}");
         }
         // Too small to have a middle.
-        let small = Mesh::flat(Rectangle::from_size((30, 200).into()), 9);
-        assert_eq!(small.clone().hollow(vec2(30.0, 200.0), 12.0), small);
+        let size = vec2(30.0, 200.0);
+        let small = Mesh::straight(Rect::from_min_size(Vec2::ZERO, size), size, 9.0);
+        assert_eq!(small.clone().hollow(size, 12.0), small);
     }
 
     #[test]

@@ -179,7 +179,7 @@ impl Aura {
 /// A window in one frame, in physical px relative to the output.
 struct Pose {
     /// The exact pixels it covers, once it lies still.
-    flat: Option<Rectangle<i32, Physical>>,
+    flat: Option<Rect>,
     /// Where it is as long as it is neither turned nor bent, even if it moves.
     upright: Option<Rect>,
     nodes: Nodes,
@@ -197,9 +197,13 @@ struct Pose {
 
 impl Pose {
     fn mesh(&self, margin: f64) -> Mesh {
-        match self.flat {
-            Some(rect) => Mesh::flat(rect, margin.ceil() as i32),
-            None => Mesh::bent(&self.nodes, self.size, margin.max(EDGE)),
+        let margin = match self.flat {
+            Some(_) => margin.ceil(),
+            None => margin.max(EDGE),
+        };
+        match self.flat.or(self.upright) {
+            Some(place) => Mesh::straight(place, self.size, margin),
+            None => Mesh::bent(&self.nodes, self.size, margin),
         }
     }
 
@@ -262,8 +266,8 @@ impl Director<'_> {
     }
 
     fn pixel(&self, p: Vec2) -> Point<i32, Physical> {
-        let p = self.place(p);
-        (p.x.round() as i32, p.y.round() as i32).into()
+        let p = self.place(p).round();
+        (p.x as i32, p.y as i32).into()
     }
 
     /// The curtain is there even if the surface covers everything. Clients can
@@ -442,9 +446,9 @@ impl Director<'_> {
         let nodes = self.shell.seen(id)?.map(|node| self.place(node));
         let flat = (!body.is_awake()).then(|| {
             let rect = body.upright_rect();
-            let (min, max) = (self.pixel(rect.min()), self.pixel(rect.max()));
-            let size = Size::from(((max.x - min.x).max(1), (max.y - min.y).max(1)));
-            Rectangle::new(min, size)
+            let [min, max] = [rect.min(), rect.max()].map(|corner| self.place(corner).round());
+            let size = max - min;
+            Rect::from_min_size(min, vec2(size.x.max(1.0), size.y.max(1.0)))
         });
 
         let mut framed = 1.0;
@@ -462,10 +466,7 @@ impl Director<'_> {
             upright: upright(&nodes),
             nodes,
             tilt: body.swung(),
-            size: match flat {
-                Some(rect) => vec2(rect.size.w.into(), rect.size.h.into()),
-                None => body.extent() * self.scale,
-            },
+            size: flat.map_or(body.extent() * self.scale, Rect::size),
             lift: body.lift(),
             glow: body.glow(),
             radius: radius * framed,
