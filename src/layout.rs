@@ -401,7 +401,14 @@ impl<Id: Copy + PartialEq> Tree<Id> {
             Some(Node::Slot(ids)) => ids.as_slice(),
             _ => &[],
         };
-        let head = tabs.map_or(0.0, |tabs| tabs.height_in(ids, tile));
+        // Tabs that are only offered do not count. If they moved the middle of the
+        // tile the cursor might not be in it any more, the offer would be taken back,
+        // and that would put the cursor into the middle again.
+        let there = tabs.map(|tabs| Tabs {
+            offered: None,
+            ..tabs
+        });
+        let head = there.map_or(0.0, |tabs| tabs.height_in(ids, tile));
         let below = Rect::new(tile.x, tile.y + head, tile.w, tile.h - head);
         let uv = below.uv_of(point);
         let (side, distance) = [

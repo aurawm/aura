@@ -246,6 +246,34 @@ fn a_tile_lands_in_the_same_place_with_and_without_a_preview() {
 }
 
 #[test]
+fn a_preview_holds_still_as_long_as_the_cursor_does() {
+    for windows in [4, 8] {
+        let mut restless = Vec::new();
+        let mut desk = Desk::with_preview(true, windows);
+        desk.shell.join_side(Side::Left);
+        desk.wait(1.0);
+        desk.grab(1, vec2(0.5, 0.2));
+        // Down through all tiles, close enough to hit any narrow band.
+        for x in [90.0, 400.0, 800.0, 1000.0, 1250.0, 1500.0] {
+            for y in (12..888).step_by(6) {
+                let point = vec2(x, f64::from(y));
+                desk.move_to(point, 0.05);
+                desk.wait(0.15);
+                let shown = desk.shell.previewed().cloned();
+                for _ in 0..15 {
+                    desk.wait(FRAME);
+                    if desk.shell.previewed() != shown.as_ref() {
+                        restless.push(point);
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(restless.is_empty(), "{windows} windows: {restless:?}");
+    }
+}
+
+#[test]
 fn passing_quickly_over_tiles_does_not_stir_them_up() {
     let mut desk = Desk::with_preview(true, 4);
     desk.grab(1, vec2(0.9, 0.5));
