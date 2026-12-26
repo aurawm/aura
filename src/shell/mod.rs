@@ -731,6 +731,14 @@ impl Shell {
         }
     }
 
+    /// Makes a window part of a workspace where it can be seen. If it is a tile, it
+    /// still needs a place in the tree.
+    fn move_to_workspace(&mut self, id: WindowId, index: usize) {
+        self.detach(id);
+        self.workspaces[index].fullscreen = None;
+        self.windows.get_mut(&id).expect("caller checked").workspace = index;
+    }
+
     // --- focus -------------------------------------------------------------
 
     pub fn focused(&self) -> Option<WindowId> {

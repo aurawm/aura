@@ -170,16 +170,6 @@ impl Shell {
         window.floating = Some(window.slot);
     }
 
-    /// Changes which workspace a window that is in no tree belongs to.
-    pub(super) fn move_to_workspace(&mut self, id: WindowId, index: usize) {
-        for workspace in &mut self.workspaces {
-            workspace.focus.retain(|other| *other != id);
-            workspace.fullscreen.take_if(|f| f.id == id);
-        }
-        self.workspaces[index].fullscreen = None;
-        self.windows.get_mut(&id).expect("caller checked").workspace = index;
-    }
-
     fn tear_out(&mut self) {
         let Some(drag) = &mut self.drag else { return };
         let window = &self.windows[&drag.id];
