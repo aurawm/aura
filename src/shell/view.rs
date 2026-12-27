@@ -17,6 +17,9 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::Side;
 use crate::physics::{MAX_SPEED, Travel};
 
+/// The workspace after the last one, which no screen shows. Only its middle cell is used.
+pub(super) const SCRATCHPAD: usize = WORKSPACES;
+
 /// How many cells there are in a row of a workspace, and how many rows.
 pub const GRID: usize = 3;
 /// All cells of a workspace.
@@ -54,8 +57,9 @@ impl CellId {
         }
     }
 
+    /// Those of the scratchpad included.
     pub fn all() -> impl Iterator<Item = Self> {
-        (0..WORKSPACES).flat_map(Self::of)
+        (0..=SCRATCHPAD).flat_map(Self::of)
     }
 
     /// The cells of a workspace, row by row.
@@ -238,6 +242,12 @@ impl Shell {
     /// How far a cell is from the screen that its workspace is on or was on last.
     pub(super) fn offset(&self, cell: CellId) -> Vec2 {
         let workspace = &self.workspaces[cell.workspace];
+        if cell.workspace == SCRATCHPAD {
+            // In the overview it has to be above all cells.
+            let rows = if self.is_overview { GRID as f64 } else { 1.0 };
+            let height = self.area_around(cell.workspace).h + WORKSPACE_GAP;
+            return vec2(0.0, -rows * height);
+        }
         let mut way = cell.place() - workspace.view.place();
         // Hidden workspaces wait next to the screen, in order.
         let shown = self.screens.get(workspace.screen).map(|s| s.workspace);

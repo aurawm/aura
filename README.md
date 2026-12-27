@@ -91,6 +91,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+f` | fill the screen, but keep bars, margin and border |
 | `mod+shift+f` | give the window the whole screen |
 | `mod+1` to `0` | show one of ten workspaces, with `shift` send the window there |
+| `mod+s` | bring what is in the scratchpad, or put it away; with `shift` put the window there |
 | `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
 | `mod+o` | see all nine: click one to go there, drag a window to another |
 | `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
@@ -143,6 +144,9 @@ mistake in it, a message at the top of the screen says where.
 - In the overview, `mod+o`, the arrow keys choose a screen as well, and `return` or
   `escape` goes there. A window that you carry can also be taken along: scroll while you
   hold it.
+- The scratchpad keeps windows out of sight that you want now and then, such as a terminal or
+  a music player. They float in front of whatever you are looking at, on any workspace. One
+  that you make a tile, or send to a workspace, stays there.
 - A tile that you hold over the middle of another one for half a second makes that one
   darker: let go now, and both share the place, with a tab for each. If you let go
   earlier, or elsewhere, it is divided. Windows that have tabs already do not make you

@@ -17,6 +17,7 @@ use crate::physics::{Body, Event, Impact, Travel, World};
 
 mod drag;
 mod resize;
+mod scratchpad;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -25,7 +26,7 @@ use drag::Drag;
 pub use resize::Edges;
 use resize::Resize;
 pub use view::{CELLS, Camera, CellId};
-use view::{Cells, Scroll};
+use view::{Cells, SCRATCHPAD, Scroll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u32);
@@ -78,6 +79,8 @@ pub struct Window {
     floating: Option<Rect>,
     /// Where it was floating before it became a tile, relative to the screen.
     floated: Option<Rect>,
+    /// Whether it goes back to the scratchpad with the others from there.
+    from_scratchpad: bool,
     /// Where it was floating before it had to fit on a screen of another size.
     before: Option<Before>,
     slot: Rect,
@@ -313,6 +316,7 @@ pub struct Shell {
     /// Back to front.
     stack: Vec<WindowId>,
     cells: Cells,
+    /// The last one is the scratchpad.
     workspaces: Vec<Workspace>,
     screens: Vec<Screen>,
     active_screen: usize,
@@ -342,7 +346,7 @@ impl Shell {
             windows: BTreeMap::new(),
             stack: Vec::new(),
             cells: Cells::new(),
-            workspaces: (0..WORKSPACES).map(Workspace::new).collect(),
+            workspaces: (0..=SCRATCHPAD).map(Workspace::new).collect(),
             screens: Vec::new(),
             active_screen: 0,
             pointer: None,
@@ -561,7 +565,7 @@ impl Shell {
             return;
         };
         let mut arriving = Vec::new();
-        for index in (0..WORKSPACES).filter(|index| !taken(*index)) {
+        for index in (0..=SCRATCHPAD).filter(|index| !taken(*index)) {
             let home = &mut self.workspaces[index].home;
             let home = home.take_if(|home| home.screen == name);
             if home.as_ref().is_some_and(|home| home.shown) {
@@ -605,7 +609,7 @@ impl Shell {
         }
         let old = std::mem::replace(&mut screen.area, area);
         screen.usable = usable;
-        for workspace in 0..WORKSPACES {
+        for workspace in 0..=SCRATCHPAD {
             if self.workspaces[workspace].screen == index {
                 self.take_over_floating(workspace, old);
             }
@@ -625,7 +629,7 @@ impl Shell {
             Ordering::Equal => 0,
             Ordering::Greater => self.active_screen - 1,
         };
-        for index in 0..WORKSPACES {
+        for index in 0..=SCRATCHPAD {
             let workspace = &mut self.workspaces[index];
             if workspace.screen == removed {
                 workspace.screen = 0;
@@ -833,11 +837,12 @@ impl Shell {
         let screen = self.workspaces[index.workspace].screen;
         let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
         let area = usable.inset(self.margin);
+        let owner = floating.and_then(|floating| match floating.spot {
+            Spot::Over(owner) => self.windows.get(&owner),
+            Spot::Share(_) => None,
+        });
+        let from_scratchpad = owner.is_some_and(|owner| owner.from_scratchpad);
         let floating = floating.map(|Floating { size, spot }| {
-            let owner = match spot {
-                Spot::Over(owner) => self.windows.get(&owner),
-                Spot::Share(_) => None,
-            };
             let rect = match (owner, spot) {
                 (Some(owner), _) => {
                     let middle = owner.slot.center() - self.offset(owner.cell);
@@ -864,6 +869,7 @@ impl Shell {
                 cell: index,
                 floating,
                 floated: None,
+                from_scratchpad,
                 before: None,
                 slot: floating.unwrap_or(usable),
                 tabs: Vec::new(),
@@ -1213,9 +1219,8 @@ impl Shell {
             return;
         };
         let pointer = self.pointer_in_cell();
-        let slot = window.slot.translated(-self.offset(index));
-        let screen = &self.screens[self.workspaces[index.workspace].screen];
-        let (corner, usable) = (screen.area.min(), screen.usable);
+        let place = self.place_to_float(id);
+        let corner = self.area_around(index.workspace).min();
         let mut floated = window.floated;
         self.cells[index].fullscreen = None;
         let tree = &mut self.cells[index].tree;
@@ -1229,23 +1234,35 @@ impl Shell {
             }
             None => {
                 tree.remove(id);
-                let fit = |size: Vec2, max: Vec2| vec2(size.x.min(max.x), size.y.min(max.y));
-                Some(match floated {
-                    Some(last) => {
-                        let size = fit(last.size(), usable.size());
-                        Rect::from_min_size(corner + last.min(), size).moved_inside(usable)
-                    }
-                    None => {
-                        let size = fit(slot.size(), area.size() * 0.7);
-                        Rect::from_center_size(slot.center(), size).round()
-                    }
-                })
+                place
             }
         };
         let window = self.known(id);
         (window.floating, window.floated) = (floating, floated);
+        window.from_scratchpad &= floating.is_some();
         self.focus(id);
         self.arrange();
+    }
+
+    /// Where a tile goes when it is to float: where it did the last time, or else around the
+    /// middle of its slot. Nothing if every screen is off.
+    fn place_to_float(&self, id: WindowId) -> Option<Rect> {
+        let window = self.windows.get(&id)?;
+        let (index, workspace) = (window.cell, window.cell.workspace);
+        let (area, screen) = (self.area_of(workspace)?, self.workspaces[workspace].screen);
+        let (corner, usable) = (self.screens[screen].area.min(), self.screens[screen].usable);
+        let fit = |size: Vec2, max: Vec2| vec2(size.x.min(max.x), size.y.min(max.y));
+        Some(match window.floated {
+            Some(last) => {
+                let size = fit(last.size(), usable.size());
+                Rect::from_min_size(corner + last.min(), size).moved_inside(usable)
+            }
+            None => {
+                let slot = window.slot.translated(-self.offset(index));
+                let size = fit(slot.size(), area.size() * 0.7);
+                Rect::from_center_size(slot.center(), size).round()
+            }
+        })
     }
 
     /// Called when a floating client picks a new size for itself.
@@ -1374,6 +1391,11 @@ impl Shell {
             return false;
         };
         let cell = window.cell;
+        if cell.workspace == SCRATCHPAD {
+            self.fetch();
+            self.focus(id);
+            return false;
+        }
         self.look_at(cell);
         let is_elsewhere = self.show_workspace(cell.workspace);
         self.focus(id);
@@ -1392,6 +1414,7 @@ impl Shell {
         }
         let floating = self.windows[&id].floating;
         self.leave(id);
+        self.known(id).from_scratchpad = false;
         let to = self.workspace(index);
         if to.is_empty && !to.is_shown {
             // As in Hyprland, where it only comes into being now. So it is on this screen.

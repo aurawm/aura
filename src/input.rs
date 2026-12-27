@@ -443,6 +443,18 @@ impl Aura {
             Action::Resize(side) => self.shell.resize_side(side, step),
             Action::Workspace(index) => takes_cursor = self.shell.switch_to(index),
             Action::SendTo(index) => self.shell.send_to(index),
+            Action::Scratchpad => {
+                self.shell.toggle_scratchpad();
+                // Or the next movement of the mouse would give the focus to something else.
+                let cursor = self.pointer.current_location().into();
+                let focused = self.shell.focused();
+                takes_cursor = focused.is_some() && self.shell.window_at(cursor) != focused;
+            }
+            Action::Stow => {
+                if let Some(id) = focused {
+                    self.shell.stow(id);
+                }
+            }
             Action::Look(side) => {
                 self.shell.look_side(side);
             }

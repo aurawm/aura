@@ -472,6 +472,10 @@ pub enum Action {
     /// Workspaces are counted from zero internally.
     Workspace(usize),
     SendTo(usize),
+    /// Brings the windows of the scratchpad, or puts them away.
+    Scratchpad,
+    /// Sends the focused window there.
+    Stow,
     /// Shows the next cell of the workspace on that side.
     Look(Side),
     Overview,
@@ -520,6 +524,7 @@ impl FromStr for Action {
             "resize" => return Ok(Self::Resize(side()?)),
             "look" => return Ok(Self::Look(side()?)),
             "workspace" => return Ok(Self::Workspace(workspace()?)),
+            "send-to" if argument == Some("scratchpad") => return Ok(Self::Stow),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
             "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
             "terminal" => Self::Terminal,
@@ -530,6 +535,7 @@ impl FromStr for Action {
             "toggle-split" => Self::ToggleSplit,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,
+            "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
@@ -875,6 +881,11 @@ mod tests {
         assert_eq!(action(Keysym::_1), Some(Action::Workspace(0)));
         assert_eq!(action(Keysym::_0), Some(Action::Workspace(WORKSPACES - 1)));
         assert_eq!(action(Keysym::o), Some(Action::Overview));
+        assert_eq!(action(Keysym::s), Some(Action::Scratchpad));
+        let shifted = pressed(false, false, true, true);
+        let action = |key| binds.action(key, &shifted, Modifier::Super).cloned();
+        assert_eq!(action(Keysym::s), Some(Action::Stow));
+        assert_eq!(action(Keysym::_3), Some(Action::SendTo(2)));
         let held = pressed(true, false, false, true);
         let action = |key| binds.action(key, &held, Modifier::Super).cloned();
         assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));

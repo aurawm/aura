@@ -190,6 +190,9 @@ than people, and there is no release.
   the focused window and a part had the right size when they were pasted.
 - **Gestures**, in the virtual machine with the copy of a touchpad: a test program heard of
   pinching, resting fingers and a swipe with four, and of none that carries a window.
+- **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
+  another workspace, in front of a fullscreen window, and made a tile again. The test that
+  uses the shell at random does all of that as well, and passed with 200 more seeds.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -208,6 +211,7 @@ than people, and there is no release.
 - Locking the screen needs a program for it. It never happens by itself, because
   aura does not tell programs like swayidle that nobody is there.
 - Bars cannot show the open windows, because aura has no protocol to tell them.
+- The windows of the scratchpad come and go together. None can be called by name.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
 - Games cannot lock the pointer.
