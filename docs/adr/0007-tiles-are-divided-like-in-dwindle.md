@@ -21,6 +21,8 @@ that is moved with a key. `toggle-split` turns a split, which nothing else does.
 
 aura goes its own way where dwindle has no answer. Letting go within the tear distance of
 where a tile was picked up puts it back. Tabs take in what is dropped on their middle.
+A tile without tabs does so only once the cursor has rested there for a moment, and says
+so by getting darker, so nobody makes tabs who only wants to divide it.
 
 ## Consequences
 
@@ -29,7 +31,7 @@ where a tile was picked up puts it back. Tabs take in what is dropped on their m
   takes a second move or `toggle-split`.
 - Where a window opens depends on where the mouse was left, also for somebody who only
   uses the keyboard.
-- The mouse can add to tabs, but only a key starts them.
+- Starting tabs with the mouse takes a moment longer than dividing a tile.
 
 ## Alternatives
 

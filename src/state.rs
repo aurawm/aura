@@ -688,15 +688,18 @@ impl Aura {
         let mut moving = self.shell.is_animating();
         let focused = self.shell.focused();
         let carried = self.shell.carried();
+        let inviting = self.shell.inviting();
         for (id, app) in &mut self.apps {
-            // A tab behind the focused one is ready to take its place. The window in the
-            // hand may be over a screen where another one has the focus.
-            let is_focused = carried == Some(*id)
-                || focused.is_some_and(|focused| {
-                    focused == *id
-                        || (self.shell.window(*id)).is_some_and(|w| w.tabs().contains(&focused))
-                });
-            moving |= app.picture.animate(is_focused, step);
+            // A tab behind another one is ready to take its place.
+            let is_with = |other: Option<_>| {
+                other.is_some_and(|other| {
+                    other == *id
+                        || (self.shell.window(*id)).is_some_and(|w| w.tabs().contains(&other))
+                })
+            };
+            // The window in the hand may be over a screen where another one has the focus.
+            let is_focused = carried == Some(*id) || is_with(focused);
+            moving |= (app.picture).animate(is_focused, is_with(inviting), step);
         }
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;

@@ -58,6 +58,8 @@ const STRAIGHT: f64 = 0.01;
 const OPAQUE: f64 = 0.997;
 /// How fast a window that gets or loses the focus changes its looks, in 1/s.
 const FOCUS_SPEED: f64 = 16.0;
+/// How much darker a window gets that would share its slot with the one in the hand.
+const INVITING_DIM: f64 = 0.45;
 /// A window going fullscreen loses its border over this many px.
 const FRAME_FADE: f64 = 32.0;
 /// Strength of the outline and of the inside of the landing spot.
@@ -78,6 +80,8 @@ pub struct Picture {
     pane: Pane,
     /// 0 if it looks like an unfocused window, 1 if it looks like a focused one.
     focus: f64,
+    /// 1 if it would share its slot with the window in the hand, 0 if not.
+    inviting: f64,
 }
 
 impl Picture {
@@ -87,13 +91,17 @@ impl Picture {
     }
 
     /// Advances the looks by `dt` seconds and returns whether they still change.
-    pub fn animate(&mut self, focused: bool, dt: f64) -> bool {
-        let target = f64::from(u8::from(focused));
-        self.focus += (target - self.focus) * (1.0 - (-FOCUS_SPEED * dt).exp());
-        if (target - self.focus).abs() < 0.01 {
-            self.focus = target;
+    pub fn animate(&mut self, focused: bool, inviting: bool, dt: f64) -> bool {
+        let mut moves = false;
+        for (value, is_on) in [(&mut self.focus, focused), (&mut self.inviting, inviting)] {
+            let target = f64::from(u8::from(is_on));
+            *value += (target - *value) * (1.0 - (-FOCUS_SPEED * dt).exp());
+            if (target - *value).abs() < 0.01 {
+                *value = target;
+            }
+            moves |= *value != target;
         }
-        self.focus != target
+        moves
     }
 }
 
@@ -672,6 +680,8 @@ impl Director<'_> {
             None => vec2(texture.size().w.into(), texture.size().h.into()),
         };
         let theme = self.theme;
+        let dim = theme.unfocused_dim * (1.0 - picture.focus);
+        let dim = dim + (INVITING_DIM - dim).max(0.0) * picture.inviting;
         let flash = fade(theme.border_impact, pose.glow as f32);
         let border_color = |i: usize| {
             let (off, on) = (theme.border_unfocused[i], theme.border_focused[i]);
@@ -685,7 +695,7 @@ impl Director<'_> {
             fill: theme.background,
             alpha,
             opacity,
-            dim: theme.unfocused_dim * (1.0 - picture.focus) * pose.framed,
+            dim: dim * pose.framed,
             behind,
             contents: shown,
             head: pose.head,

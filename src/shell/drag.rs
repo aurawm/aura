@@ -3,7 +3,8 @@
 //! A tile first clings to its slot, and stretches if it is soft. Pulled far enough
 //! it tears free. If the user wants a preview, the layout shows live from then on
 //! where it would land: the other windows make room under the cursor, or offer to
-//! share their slot. Otherwise they close the gap and wait. Where it was picked up the
+//! share their slot. Otherwise they close the gap and wait. If the cursor rests over the
+//! middle of a tile, that one offers to share its slot in either case. Where it was picked up the
 //! spot it was torn out of stays reserved, so changing your mind there never scrambles
 //! the layout.
 
@@ -15,6 +16,11 @@ use crate::physics::Impact;
 /// How long the cursor has to stay over a spot, in seconds, before windows make
 /// room there. Keeps a quick pass over many tiles from stirring them all up.
 const DWELL: f64 = 0.06;
+/// How long the cursor has to rest over the middle of a tile, in seconds, before that
+/// takes in the one in the hand. Dropping it earlier divides the tile.
+const REST: f64 = 0.5;
+/// How far the cursor may stray meanwhile, in px. Nobody has a perfectly steady hand.
+const STRAY: f64 = 30.0;
 /// Cursor speed, in px/s, above which it is only passing through.
 const PASSING_SPEED: f64 = 1300.0;
 /// Speed, in px/s, of the jolt a tile gives its neighbours when it tears free.
@@ -34,6 +40,14 @@ struct Hole {
     grabbed_at: Vec2,
 }
 
+/// The cursor stays over the middle of a tile.
+#[derive(Debug)]
+struct Rest {
+    over: WindowId,
+    at: Vec2,
+    since: f64,
+}
+
 #[derive(Debug)]
 pub(super) struct Drag {
     pub id: WindowId,
@@ -49,6 +63,7 @@ pub(super) struct Drag {
     pub target: Option<Target>,
     /// Where it would land if the cursor stays, and since when it has.
     candidate: Option<(Target, f64)>,
+    rest: Option<Rest>,
 }
 
 #[cfg(test)]
@@ -105,6 +120,7 @@ impl Shell {
             hole: None,
             target: None,
             candidate: None,
+            rest: None,
         });
     }
 
@@ -143,7 +159,7 @@ impl Shell {
             // to stay there for a moment.
             let offered = drag.target.and_then(|target| target.place.companion());
             let shown = offered.filter(|_| self.drop_preview);
-            let tabs = offered.filter(|_| !thrown).map(|_| self.tabs(shown));
+            let tabs = (offered.filter(|_| !thrown)).map(|open| self.tabs(shown, Some(open)));
             let target = (self.target_at(landing, Some(&hole), tabs)).unwrap_or(hole.target);
             self.move_to_workspace(id, target.workspace);
             let tree = &mut self.workspaces[target.workspace].tree;
@@ -207,12 +223,45 @@ impl Shell {
         self.arrange();
     }
 
-    fn tabs(&self, offered: Option<WindowId>) -> Tabs<WindowId> {
+    fn tabs(&self, offered: Option<WindowId>, open: Option<WindowId>) -> Tabs<WindowId> {
         Tabs {
             height: self.border + self.tab_height,
             offered,
             home: None,
+            open,
         }
+    }
+
+    /// The window that would share its slot with the one in the hand if that was dropped
+    /// now.
+    pub fn inviting(&self) -> Option<WindowId> {
+        self.drag.as_ref()?.target.as_ref()?.place.companion()
+    }
+
+    /// The tile without tabs over whose middle the cursor has been resting for a while.
+    fn rested_over(&mut self, now: f64) -> Option<WindowId> {
+        let cursor = self.drag.as_ref()?.cursor;
+        let screen = self.screen_at(cursor)?;
+        let tree = &self.workspaces[self.screens[screen].workspace].tree;
+        let area = self.tiling_area(screen);
+        let over = tree.alone_at(cursor, area, self.gap, self.tabs(None, None));
+
+        let drag = self.drag.as_mut()?;
+        let is_enough = |rest: &Rest| now - rest.since >= REST;
+        // Once it has been there for long enough it can move, as long as it stays over
+        // the middle.
+        let goes_on = drag.rest.as_ref().is_some_and(|rest| {
+            Some(rest.over) == over && (is_enough(rest) || (cursor - rest.at).length() <= STRAY)
+        });
+        if !goes_on {
+            drag.rest = over.map(|over| Rest {
+                over,
+                at: cursor,
+                since: now,
+            });
+        }
+        let rest = drag.rest.as_ref().filter(|rest| is_enough(rest));
+        rest.map(|rest| rest.over)
     }
 
     /// Where a carried tile would land, if the layout is to show it.
@@ -276,7 +325,9 @@ impl Shell {
         if !drag.carried || self.windows[&drag.id].is_floating() {
             return;
         }
-        let tabs = self.tabs(self.offered());
+        let open = self.rested_over(now);
+        let tabs = self.tabs(self.offered(), open);
+        let drag = self.drag.as_ref().expect("checked above");
         let target = self.target_at(drag.cursor, drag.hole.as_ref(), Some(tabs));
         let drag = self.drag.as_mut().expect("checked above");
         let passing = drag.trail.velocity(now).length() > PASSING_SPEED;

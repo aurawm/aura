@@ -45,7 +45,9 @@ than people, and there is no release.
   scale of 1.5. Test programs wrote down what they were told: each had the right
   size also while hidden, and clicks and keys only reached the one that was shown.
   Menus of Firefox opened in the right place, and tabs went fullscreen, closed
-  while one was pulled out, and came back with a monitor that was unplugged.
+  while one was pulled out, and came back with a monitor that was unplugged. A tile
+  held over the middle of another one made that darker and became a tab, and one that
+  was dropped at once divided it.
 - **Wallpapers**, in a window and in the virtual machine, at a scale of 1, 1.5 and 2:
   JPEG, PNG and WebP files, all four modes, one of its own for a screen, one that can
   be seen through, changed by reloading, and after the window of aura got another
@@ -143,7 +145,6 @@ than people, and there is no release.
 - Rules cannot name a monitor, only a workspace.
 - Of Hyprland's options and commands for the dwindle layout, aura only has what
   `preserve_split` and `togglesplit` do.
-- Two windows without tabs can only be put together with a key, not with the mouse.
 - Only whole monitors can be shared, not single windows, and nothing on the screen
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because

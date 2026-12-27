@@ -76,7 +76,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 |---|---|
 | `mod` + left drag | grab a window to carry, drop or throw it |
 | three fingers on a touchpad | the same, without a key |
-| … onto the middle of a window with tabs | become one of them |
+| … onto the middle of a window, and wait until it gets darker | share its place, with a tab for each |
 | click a tab, or drag it | show it, or pull it out |
 | `mod` + right drag | resize |
 | `mod+return`, `mod+d` | open a terminal, a launcher |
@@ -121,6 +121,10 @@ The file explains every option. `[physics]` is about how windows feel, and
   cursor. One that you drop takes half of the tile under the cursor in the same way, and
   goes back to where it was if you let go close to where you picked it up. One that you
   move with a key goes past its neighbour, or takes half of what is next to it there.
+- A tile that you hold over the middle of another one for half a second makes that one
+  darker: let go now, and both share the place, with a tab for each. If you let go
+  earlier, or elsewhere, it is divided. Windows that have tabs already do not make you
+  wait.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
 - `wallpaper = "~/Pictures/hills.jpg"` under `[theme]` in the configuration puts a

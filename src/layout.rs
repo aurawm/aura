@@ -11,8 +11,8 @@ use crate::geom::{Rect, Vec2, vec2};
 
 /// Windows are not split smaller than this, in px, if there is any choice.
 const MIN_SIZE: f64 = 48.0;
-/// A window dropped this far from all edges of a slot with tabs, as a fraction of its
-/// size, becomes one of them.
+/// The middle of a slot is this far from all of its edges, as a fraction of its size. A
+/// window that is dropped there can become a tab.
 const TAB_ZONE: f64 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +163,9 @@ pub struct Tabs<Id> {
     /// A window that may be all that is left of the tabs the new one comes from. It
     /// can go back there.
     pub home: Option<Id>,
+    /// A window without tabs that takes in another one all the same, because somebody
+    /// has waited for that.
+    pub open: Option<Id>,
 }
 
 impl<Id: Copy + PartialEq> Tabs<Id> {
@@ -177,11 +180,15 @@ impl<Id: Copy + PartialEq> Tabs<Id> {
     }
 
     /// Whether a window dropped at `point` in a slot becomes a tab there. One that is
-    /// alone in its slot is divided instead.
+    /// alone in its slot is usually divided instead.
     fn invite(&self, ids: &[Id], slot: Rect, point: Vec2) -> bool {
-        if ids.len() < 2 && !self.home.is_some_and(|id| ids.contains(&id)) {
-            return false;
-        }
+        let takes_in = |id: Option<Id>| id.is_some_and(|id| ids.contains(&id));
+        (ids.len() > 1 || takes_in(self.home) || takes_in(self.open))
+            && self.is_middle(ids, slot, point)
+    }
+
+    /// Whether `point` is in the middle of a slot.
+    fn is_middle(&self, ids: &[Id], slot: Rect, point: Vec2) -> bool {
         // Tabs that are only offered do not count. If they moved the middle of the
         // slot the cursor might not be in it any more, the offer would be taken back,
         // and that would put the cursor into the middle again.
@@ -492,6 +499,17 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         })
     }
 
+    /// The window that has the slot at `point` to itself, if that is in the middle of it.
+    pub fn alone_at(&self, point: Vec2, area: Rect, gap: f64, tabs: Tabs<Id>) -> Option<Id> {
+        let path = self.path_at(point, area, gap);
+        match self.follow(&path, area, gap)? {
+            (Node::Slot(ids), slot) if ids.len() == 1 => {
+                tabs.is_middle(ids, slot, point).then_some(ids[0])
+            }
+            _ => None,
+        }
+    }
+
     /// Where a window dropped at `point` goes: into the half under the cursor of the
     /// slot that is closest to it. In the middle of a slot with tabs it becomes one of
     /// them, if `tabs` allows for that.
@@ -691,6 +709,7 @@ mod tests {
         height: 28.0,
         offered: None,
         home: None,
+        open: None,
     };
 
     fn grown(count: u32) -> Tree<u32> {
@@ -1002,6 +1021,14 @@ mod tests {
         assert_eq!(tabs(&tree, alone, Some(TABS)), [9]);
         let home = Some(0);
         assert_eq!(tabs(&tree, alone, Some(Tabs { home, ..TABS })), [0, 9]);
+        // Or somebody has waited for it.
+        let open = Some(Tabs { open: home, ..TABS });
+        assert_eq!(tabs(&tree, alone, open), [0, 9]);
+        let edge = rect_of(&tree, 0).at(vec2(0.5, 0.2));
+        assert_eq!(tabs(&tree, edge, open), [9]);
+        let found = |point| tree.alone_at(point, AREA, GAP, TABS);
+        assert_eq!(found(alone), Some(0));
+        assert_eq!([found(edge), found(slot.center())], [None; 2]);
     }
 
     #[test]

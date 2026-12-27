@@ -56,7 +56,8 @@ headings that have no entries for a release.
   `drop-preview = true` under `[layout]` they make room under the cursor instead, and
   an outline shows where it would land.
 - Several windows can share a slot, with a tab for each. A key binding puts them
-  together. Drop a tile on the middle of a slot with tabs to add it, and pull at a tab
+  together, and so does the mouse: hold a tile over the middle of another one until that
+  gets darker, and let go. If there are tabs already, nobody has to wait. Pull at a tab
   to take a window out.
 - Rules in the configuration for the windows of certain programs: the workspace
   they open on, and whether they float, where, and how large.

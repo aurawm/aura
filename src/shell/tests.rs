@@ -1162,6 +1162,107 @@ fn only_a_tile_that_stayed_for_a_moment_becomes_a_tab() {
     }
 }
 
+/// How long the cursor has to rest over a tile until that takes in another one.
+const LONG_ENOUGH: f64 = 0.7;
+
+/// Two tiles, and the second one is carried to `point`, which is over the first.
+fn desk_with_one_over_another(preview: bool, point: Vec2) -> Desk {
+    let mut desk = Desk::with_preview(preview, 2);
+    desk.grab(2, vec2(0.5, 0.1));
+    desk.move_to(vec2(1400.0, 700.0), 0.2);
+    desk.move_to(point, 0.3);
+    desk
+}
+
+#[test]
+fn a_tile_that_rests_on_the_middle_of_another_one_becomes_a_tab() {
+    for preview in [false, true] {
+        let mut desk = desk_with_one_over_another(preview, SCREEN.center());
+        desk.wait(0.3);
+        assert_eq!(desk.shell.inviting(), None, "it is only passing by");
+        desk.wait(LONG_ENOUGH);
+        assert_eq!(desk.shell.inviting(), Some(WindowId(1)));
+        assert_eq!(desk.shell.is_landing_among_tabs(), preview);
+
+        // It does not take a steady hand from then on.
+        desk.move_to(SCREEN.at(vec2(0.6, 0.6)), 0.3);
+        desk.wait(0.2);
+        assert_eq!(desk.shell.inviting(), Some(WindowId(1)));
+        desk.shell.end_drag(desk.now);
+        assert_eq!(desk.shell.inviting(), None);
+        assert_eq!(desk.tabs(1), [1, 2]);
+        assert_eq!(desk.shown(), [2]);
+        desk.wait(2.0);
+        assert_eq!(desk.slots(), [WHOLE; 2]);
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
+fn a_tile_that_does_not_rest_divides_the_other_one() {
+    let dropped = |desk: &mut Desk| {
+        assert_eq!(desk.shell.inviting(), None);
+        desk.shell.end_drag(desk.now);
+        assert!(desk.tabs(1).is_empty());
+        assert_ne!(desk.slot(1), desk.slot(2));
+    };
+    for preview in [false, true] {
+        // Dropped too early.
+        let mut desk = desk_with_one_over_another(preview, SCREEN.center());
+        desk.wait(0.2);
+        dropped(&mut desk);
+
+        // On the move all the time, but never out of the middle.
+        let mut desk = desk_with_one_over_another(preview, SCREEN.center());
+        for i in 0..6 {
+            let x = [0.4, 0.6][i % 2];
+            desk.move_to(SCREEN.at(vec2(x, 0.5)), 0.3);
+        }
+        dropped(&mut desk);
+
+        // Close to an edge.
+        let mut desk = desk_with_one_over_another(preview, SCREEN.at(vec2(0.2, 0.5)));
+        desk.wait(2.0);
+        dropped(&mut desk);
+
+        // The offer ends where the middle does.
+        let mut desk = desk_with_one_over_another(preview, SCREEN.center());
+        desk.wait(LONG_ENOUGH);
+        assert!(desk.shell.inviting().is_some());
+        desk.move_to(SCREEN.at(vec2(0.85, 0.5)), 0.3);
+        desk.wait(0.2);
+        dropped(&mut desk);
+    }
+
+    // What floats has no tabs.
+    let mut desk = Desk::new(1);
+    let id = desk.open(Some(vec2(300.0, 200.0)));
+    desk.wait(1.0);
+    desk.grab(id.0, vec2(0.5, 0.5));
+    desk.move_to(SCREEN.at(vec2(0.55, 0.5)), 0.2);
+    desk.wait(2.0);
+    assert_eq!(desk.shell.inviting(), None);
+    desk.shell.end_drag(desk.now);
+    assert!(desk.shell.window(id).unwrap().is_floating());
+}
+
+#[test]
+fn tabs_say_that_they_would_take_in_what_is_over_them() {
+    let mut desk = Desk::new(2);
+    desk.shell.join_side(Side::Left);
+    desk.open(None);
+    desk.shell.move_side(Side::Right);
+    desk.wait(2.0);
+    desk.grab(3, vec2(0.5, 0.5));
+    desk.move_to(SCREEN.center(), 0.3);
+    // They have tabs already, so nobody has to wait.
+    desk.wait(0.2);
+    assert_eq!(desk.shell.inviting(), Some(WindowId(2)));
+    desk.move_to(SCREEN.at(vec2(0.1, 0.5)), 0.3);
+    desk.wait(0.2);
+    assert_eq!(desk.shell.inviting(), None);
+}
+
 #[test]
 fn another_tab_is_there_at_once_and_moves_like_the_last_one() {
     let mut desk = desk_with_tabs();
