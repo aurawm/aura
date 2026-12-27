@@ -263,9 +263,12 @@ bounce = 0.0
 # mod + right drag   resize
 #
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
-# toggle-fullscreen, focus <side>, move <side>, resize <side>, join <side>,
-# next-tab, previous-tab, workspace <1-9>, send-to <1-9>, reload, quit, none. A
-# side is left, right, up or down.
+# toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
+# join <side>, next-tab, previous-tab, workspace <1-9>, send-to <1-9>, reload, quit,
+# none. A side is left, right, up or down.
+#
+# "toggle-split" puts two tiles that share a split above each other if they are side by
+# side, and the other way round.
 #
 # "toggle-fullscreen" does what [layout] says. "toggle-fullscreen real" and
 # "toggle-fullscreen pseudo" do the same whatever it says.
@@ -280,6 +283,7 @@ bounce = 0.0
 "mod+d" = "launcher"
 "mod+q" = "close"
 "mod+space" = "toggle-floating"
+"mod+v" = "toggle-split"
 "mod+f" = "toggle-fullscreen"
 "mod+shift+f" = "toggle-fullscreen real"
 

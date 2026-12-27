@@ -21,7 +21,7 @@ simulation animates anything.
 | Module | Owns |
 |---|---|
 | `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping |
-| `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go |
+| `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go ([ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md)) |
 | `shell` | Which windows exist, on which workspace and screen, their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
@@ -84,8 +84,8 @@ aura gives one to every command that a key starts, and the program hands it back
 **A drag.** `grabs` passes cursor positions to `shell::drag`. At first the body
 is held by the cursor and by its slot. Past the tear distance the slot lets go,
 and the layout is worked out as if the window was already where it would land. The
-place it came from stays reserved for as long as the cursor is over it, so nothing
-changes for somebody who changes their mind.
+place it came from stays reserved for as long as the cursor is close to where it picked
+the window up, so nothing changes for somebody who changes their mind there.
 
 **The swing of a carried window.** A body moves in the plane of the screen, and has a
 tilt out of it. A carried window hangs from the hand: the acceleration of the hand and

@@ -47,12 +47,17 @@ headings that have no entries for a release.
   the configuration turns that off.
 - Three fingers on a touchpad carry and throw the window under the cursor. The
   number of fingers can be configured.
+- Tiles are divided as in Hyprland's dwindle layout with `preserve_split`. A window that
+  opens or is dropped takes the half at the cursor of the focused tile, or of the one
+  under it, across its longer side. `move` takes a tile past its neighbour or into what
+  is next to it, resizing moves only the edge in your hand, and `mod+v` puts two tiles
+  above each other or side by side.
 - While a tile is carried the others close the gap and wait until it is dropped. With
   `drop-preview = true` under `[layout]` they make room under the cursor instead, and
   an outline shows where it would land.
-- Several windows can share a slot, with a tab for each. Drop a tile on the middle
-  of another one or use a key binding to put them together, and pull at a tab to
-  take a window out.
+- Several windows can share a slot, with a tab for each. A key binding puts them
+  together. Drop a tile on the middle of a slot with tabs to add it, and pull at a tab
+  to take a window out.
 - Rules in the configuration for the windows of certain programs: the workspace
   they open on, and whether they float, where, and how large.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,

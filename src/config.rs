@@ -451,6 +451,7 @@ pub enum Action {
     ToggleFloating,
     /// As configured, unless it says which kind.
     ToggleFullscreen(Option<FullscreenKind>),
+    ToggleSplit,
     NextTab,
     PreviousTab,
     Focus(Side),
@@ -511,6 +512,7 @@ impl FromStr for Action {
             "lock" => Self::Lock,
             "close" => Self::Close,
             "toggle-floating" => Self::ToggleFloating,
+            "toggle-split" => Self::ToggleSplit,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,
             "reload" => Self::Reload,

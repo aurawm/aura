@@ -22,3 +22,5 @@
   itself.
 - [ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md) — what is behind frosted glass is
   a picture of its own.
+- [ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md) — tiles are divided like in
+  Hyprland's dwindle layout.

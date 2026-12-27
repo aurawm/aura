@@ -14,6 +14,14 @@ than people, and there is no release.
 - **Simulation, layout and window model** by unit tests (`cargo test`). One of them
   performs thousands of random actions on several screens and checks after each
   that every window is in exactly one place.
+- **Dividing tiles like Hyprland.** A script used Hyprland 0.57.2 at random: it opened,
+  moved, dragged, resized, floated and closed windows, turned splits and sent windows to
+  another workspace, some 1,000 steps with gaps of 0, 8 and 10 px. The window model of
+  aura did the same, and every window was in the same place, within 5 px because the two
+  share out gaps differently. There were two exceptions. A window that is moved with a key
+  to exactly between two others goes to the upper or left one, and in Hyprland to the
+  older one. And with gaps Hyprland does not resize a window by the half that faces the
+  edge of the screen, while aura moves the opposite edge, as both do without gaps.
 - **Handling windows.** Scripts moved a virtual pointer and pressed keys in a
   headless sway, and the resulting pictures were looked at: tearing a tile out,
   swinging, making room, landing, throwing, bouncing off edges, resizing, floating,
@@ -133,6 +141,9 @@ than people, and there is no release.
 - X11 programs do not take you along to the workspace a rule sends them to, because
   xwayland-satellite does not pass on who started them.
 - Rules cannot name a monitor, only a workspace.
+- Of Hyprland's options and commands for the dwindle layout, aura only has what
+  `preserve_split` and `togglesplit` do.
+- Two windows without tabs can only be put together with a key, not with the mouse.
 - Only whole monitors can be shared, not single windows, and nothing on the screen
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because

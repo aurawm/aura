@@ -1,5 +1,7 @@
 //! Tiling: a binary tree of splits in which every leaf is a slot. A slot has one
-//! window in it, or several as tabs.
+//! window in it, or several as tabs. The rules are those of Hyprland's dwindle layout
+//! with `preserve_split`: a window that comes in halves the slot it meets across its
+//! longer side, and that split keeps its direction from then on.
 //!
 //! Like `physics`, this knows nothing about Wayland. It answers three
 //! questions: where does each window go, where would a window dropped at this
@@ -9,11 +11,8 @@ use crate::geom::{Rect, Vec2, vec2};
 
 /// Windows are not split smaller than this, in px, if there is any choice.
 const MIN_SIZE: f64 = 48.0;
-/// Width, in px, of the strip along a shared edge that selects a whole group
-/// of windows rather than the one under the cursor.
-const GROUP_BAND: f64 = 28.0;
-/// A window dropped this far from all edges of a tile, as a fraction of its size,
-/// becomes a tab.
+/// A window dropped this far from all edges of a slot with tabs, as a fraction of its
+/// size, becomes one of them.
 const TAB_ZONE: f64 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,21 +54,31 @@ impl Side {
         }
     }
 
+    fn opposite(self) -> Self {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+            Side::Top => Side::Bottom,
+            Side::Bottom => Side::Top,
+        }
+    }
+
+    /// The half of `tile` at `point`, if it is divided across its longer side.
+    fn of_half(tile: Rect, point: Vec2) -> Self {
+        let center = tile.center();
+        if tile.w > tile.h {
+            Self::of_child(Axis::X, usize::from(point.x >= center.x))
+        } else {
+            Self::of_child(Axis::Y, usize::from(point.y >= center.y))
+        }
+    }
+
     pub fn direction(self) -> Vec2 {
         match self {
             Side::Left => vec2(-1.0, 0.0),
             Side::Right => vec2(1.0, 0.0),
             Side::Top => vec2(0.0, -1.0),
             Side::Bottom => vec2(0.0, 1.0),
-        }
-    }
-
-    fn edge_of(self, rect: Rect) -> f64 {
-        match self {
-            Side::Left => rect.x,
-            Side::Right => rect.x + rect.w,
-            Side::Top => rect.y,
-            Side::Bottom => rect.y + rect.h,
         }
     }
 }
@@ -90,7 +99,7 @@ struct Split<Id> {
 }
 
 /// Which child to take at each split, starting at the root.
-pub type Path = Vec<usize>;
+type Path = Vec<usize>;
 
 /// A spot a window can be put into.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,6 +131,28 @@ impl<Id: Copy> Place<Id> {
     }
 }
 
+/// The boundary next to a window, and what was around it when somebody took hold of it.
+#[derive(Debug)]
+pub struct Edge {
+    /// The split it belongs to.
+    path: Path,
+    ratio: f64,
+    /// Length in px that `ratio` divides.
+    length: f64,
+    /// What else would move because it is between the window and the far end of that
+    /// split, outermost first.
+    kept: Vec<Kept>,
+}
+
+/// The part of a split that keeps its size.
+#[derive(Debug)]
+struct Kept {
+    path: Path,
+    child: usize,
+    /// In px.
+    length: f64,
+}
+
 /// What it takes to put a window into a slot that is taken.
 #[derive(Debug, Clone, Copy)]
 pub struct Tabs<Id> {
@@ -129,6 +160,9 @@ pub struct Tabs<Id> {
     pub height: f64,
     /// A window that has tabs already because the new one is about to join it.
     pub offered: Option<Id>,
+    /// A window that may be all that is left of the tabs the new one comes from. It
+    /// can go back there.
+    pub home: Option<Id>,
 }
 
 impl<Id: Copy + PartialEq> Tabs<Id> {
@@ -140,6 +174,26 @@ impl<Id: Copy + PartialEq> Tabs<Id> {
         } else {
             0.0
         }
+    }
+
+    /// Whether a window dropped at `point` in a slot becomes a tab there. One that is
+    /// alone in its slot is divided instead.
+    fn invite(&self, ids: &[Id], slot: Rect, point: Vec2) -> bool {
+        if ids.len() < 2 && !self.home.is_some_and(|id| ids.contains(&id)) {
+            return false;
+        }
+        // Tabs that are only offered do not count. If they moved the middle of the
+        // slot the cursor might not be in it any more, the offer would be taken back,
+        // and that would put the cursor into the middle again.
+        let there = Self {
+            offered: None,
+            ..*self
+        };
+        let head = there.height_in(ids, slot);
+        let uv = Rect::new(slot.x, slot.y + head, slot.w, slot.h - head).uv_of(point);
+        [uv.x, 1.0 - uv.x, uv.y, 1.0 - uv.y]
+            .iter()
+            .all(|distance| *distance > TAB_ZONE)
     }
 }
 
@@ -243,19 +297,42 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         remove(root, id)
     }
 
-    /// Exchanges the slots of two windows, along with whatever shares them.
-    pub fn swap(&mut self, a: Id, b: Id) {
-        let (first, second) = (self.tabs(a).to_vec(), self.tabs(b).to_vec());
-        if first.is_empty() || second.is_empty() || first == second {
+    /// Moves a window that has a slot to itself towards `side`. It changes places with
+    /// the slot it shares a split with, if that is where it goes. Otherwise it leaves,
+    /// and divides whatever is next to where it was once the others have taken its room.
+    pub fn shift(&mut self, id: Id, side: Side, area: Rect, gap: f64) {
+        let slots = self.arrange(area, gap);
+        let Some((_, slot)) = slots.into_iter().find(|(ids, _)| ids.contains(&id)) else {
             return;
-        }
-        // Both are found before either moves, or the second one would be found
-        // where the first one went.
-        let paths = [self.path_to(a), self.path_to(b)];
-        for (path, tabs) in paths.iter().flatten().zip([second, first]) {
-            if let Some(Node::Slot(slot)) = self.node_mut(path) {
-                *slot = tabs;
-            }
+        };
+        let to_edge = match side.axis() {
+            Axis::X => slot.w,
+            Axis::Y => slot.h,
+        } * 0.5;
+        let beyond = slot.center() + side.direction() * (to_edge + gap + 1.0);
+        let Some(old) = self.remove(id) else { return };
+        let other = self.follow(&old.beside, area, gap);
+        let trades = old.side == side.opposite() && matches!(other, Some((Node::Slot(_), _)));
+        let place = match trades {
+            true => old.outside(side),
+            false => self.place_at(beyond, area, gap, None),
+        };
+        self.insert(id, &place);
+    }
+
+    /// Turns the split that the slot of `id` is a half of: what was side by side is
+    /// above each other then, and the other way round.
+    pub fn turn(&mut self, id: Id) {
+        let Some(mut path) = self.path_to(id) else {
+            return;
+        };
+        if path.pop().is_some()
+            && let Some(Node::Split(split)) = self.node_mut(&path)
+        {
+            split.axis = match split.axis {
+                Axis::X => Axis::Y,
+                Axis::Y => Axis::X,
+            };
         }
     }
 
@@ -292,6 +369,39 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         Some(node)
     }
 
+    /// What is at `path`, and where that goes when the tree fills `area`.
+    fn follow(&self, path: &Path, area: Rect, gap: f64) -> Option<(&Node<Id>, Rect)> {
+        let mut area = area;
+        let mut node = self.root.as_ref()?;
+        for &child in path {
+            let Node::Split(split) = node else {
+                return None;
+            };
+            area = split.divide(area, gap)[child];
+            node = &split.children[child];
+        }
+        Some((node, area))
+    }
+
+    /// The way to the slot closest to `point`.
+    fn path_at(&self, point: Vec2, area: Rect, gap: f64) -> Path {
+        let mut path = Path::new();
+        let mut area = area;
+        let mut node = self.root.as_ref();
+        while let Some(Node::Split(split)) = node {
+            let areas = split.divide(area, gap);
+            let middle = (areas[0].max() + areas[1].min()) * 0.5;
+            let child = usize::from(match split.axis {
+                Axis::X => point.x > middle.x,
+                Axis::Y => point.y > middle.y,
+            });
+            path.push(child);
+            area = areas[child];
+            node = Some(&split.children[child]);
+        }
+        path
+    }
+
     /// Where every slot goes when the tree fills `area`, and what is in it.
     pub fn arrange(&self, area: Rect, gap: f64) -> Vec<(&[Id], Rect)> {
         fn arrange<'a, Id>(
@@ -316,29 +426,36 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         out
     }
 
-    /// Where a new window goes: it splits the slot of `beside`, or the last one,
-    /// along its longer side. If there are tabs in it, it becomes one of them.
-    pub fn place_for_new(&self, beside: Option<Id>, area: Rect, gap: f64) -> Place<Id> {
-        let slots = self.arrange(area, gap);
-        let target = beside
-            .and_then(|id| slots.iter().find(|(ids, _)| ids.contains(&id)))
-            .or(slots.last());
-        let side = match target {
-            Some((_, rect)) if rect.h > rect.w => Side::Bottom,
-            _ => Side::Right,
-        };
-        let last = target.and_then(|(ids, _)| ids.last().copied());
-        let neighbour = beside
-            .filter(|id| target.is_some_and(|(ids, _)| ids.contains(id)))
-            .or(last);
+    /// Where a new window goes: into the slot of `beside`, or else the one closest to
+    /// `point`. It gets the half of it that `point` is in, or on the side of. If there
+    /// are tabs in that slot, it becomes one of them.
+    pub fn place_for_new(
+        &self,
+        beside: Option<Id>,
+        point: Vec2,
+        area: Rect,
+        gap: f64,
+    ) -> Place<Id> {
+        let path = beside
+            .and_then(|id| self.path_to(id))
+            .unwrap_or_else(|| self.path_at(point, area, gap));
+        if let Some((Node::Slot(ids), _)) = self.follow(&path, area, gap)
+            && let [_, .., last] = ids.as_slice()
+            && let neighbour = beside.filter(|id| ids.contains(id)).unwrap_or(*last)
+            && let Some(place) = self.place_among(neighbour)
+        {
+            return place;
+        }
+        self.half_of(path, point, area, gap)
+    }
+
+    /// The half at `point` of the slot at `path`.
+    fn half_of(&self, path: Path, point: Vec2, area: Rect, gap: f64) -> Place<Id> {
+        let tile = self.follow(&path, area, gap).map_or(area, |(_, tile)| tile);
         Place {
-            tab: neighbour
-                .filter(|_| target.is_some_and(|(ids, _)| ids.len() > 1))
-                .and_then(|id| self.place_among(id)?.tab),
-            beside: neighbour
-                .and_then(|id| self.path_to(id))
-                .unwrap_or_default(),
-            side,
+            tab: None,
+            beside: path,
+            side: Side::of_half(tile, point),
             share: 0.5,
         }
     }
@@ -375,95 +492,66 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         })
     }
 
-    /// Where a window dropped at `point` goes: into the half of the tile under
-    /// the cursor that is closest to it. Right at an edge shared by several
-    /// nested groups, the outermost group makes room instead, so that every
-    /// arrangement can be reached by dragging. In the middle of a tile it
-    /// becomes a tab, if `tabs` allows for that.
+    /// Where a window dropped at `point` goes: into the half under the cursor of the
+    /// slot that is closest to it. In the middle of a slot with tabs it becomes one of
+    /// them, if `tabs` allows for that.
     pub fn place_at(&self, point: Vec2, area: Rect, gap: f64, tabs: Option<Tabs<Id>>) -> Place<Id> {
-        let mut path = Path::new();
-        let mut rects = vec![area];
-        let mut node = self.root.as_ref();
-        while let Some(Node::Split(split)) = node {
-            let areas = split.divide(rects[path.len()], gap);
-            let past_first = match split.axis {
-                Axis::X => point.x >= areas[1].x - gap * 0.5,
-                Axis::Y => point.y >= areas[1].y - gap * 0.5,
-            };
-            let child = usize::from(past_first);
-            path.push(child);
-            rects.push(areas[child]);
-            node = Some(&split.children[child]);
-        }
-
-        let tile = rects[path.len()];
-        let ids = match node {
-            Some(Node::Slot(ids)) => ids.as_slice(),
-            _ => &[],
-        };
-        // Tabs that are only offered do not count. If they moved the middle of the
-        // tile the cursor might not be in it any more, the offer would be taken back,
-        // and that would put the cursor into the middle again.
-        let there = tabs.map(|tabs| Tabs {
-            offered: None,
-            ..tabs
-        });
-        let head = there.map_or(0.0, |tabs| tabs.height_in(ids, tile));
-        let below = Rect::new(tile.x, tile.y + head, tile.w, tile.h - head);
-        let uv = below.uv_of(point);
-        let (side, distance) = [
-            (Side::Left, uv.x),
-            (Side::Right, 1.0 - uv.x),
-            (Side::Top, uv.y),
-            (Side::Bottom, 1.0 - uv.y),
-        ]
-        .into_iter()
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .expect("there are four sides");
-        if tabs.is_some()
-            && distance > TAB_ZONE
+        let path = self.path_at(point, area, gap);
+        if let Some(tabs) = tabs
+            && let Some((Node::Slot(ids), slot)) = self.follow(&path, area, gap)
+            && tabs.invite(ids, slot, point)
             && let Some(place) = ids.last().and_then(|last| self.place_among(*last))
         {
             return place;
         }
-
-        // Groups that share this edge with the tile, outermost first.
-        let outermost = rects
-            .iter()
-            .position(|rect| (side.edge_of(*rect) - side.edge_of(tile)).abs() < 0.5)
-            .unwrap_or(path.len());
-        let groups = path.len() - outermost;
-        if groups > 0 {
-            let length = match side.axis() {
-                Axis::X => below.w,
-                Axis::Y => below.h,
-            };
-            let band = GROUP_BAND.min(length * 0.35 / groups as f64);
-            let level = (distance.max(0.0) * length / band) as usize;
-            path.truncate(outermost + level.min(groups));
-        }
-
-        Place {
-            tab: None,
-            beside: path,
-            side,
-            share: 0.5,
-        }
+        self.half_of(path, point, area, gap)
     }
 
-    /// The place that spans the whole of one side.
-    pub fn place_along(&self, side: Side) -> Place<Id> {
-        Place {
-            tab: None,
-            beside: Path::new(),
-            side,
-            share: 0.5,
+    /// The boundary on the given side of window `id`, to move it with
+    /// [`Tree::move_edge`]. At the edge of the screen there is none, so the one on the
+    /// opposite side stands in.
+    pub fn edge(&self, id: Id, side: Side, area: Rect, gap: f64) -> Option<Edge> {
+        let path = (self.boundary(id, side)).or_else(|| self.boundary(id, side.opposite()))?;
+        let (ratio, length) = self.split_at(&path, area, gap)?;
+        let to_window = self.path_to(id)?;
+        let mut kept = Vec::new();
+        for depth in path.len() + 1..to_window.len() {
+            let (inner, child) = (to_window[..depth].to_vec(), 1 - to_window[depth]);
+            if let Some((Node::Split(split), area)) = self.follow(&inner, area, gap)
+                && split.axis == side.axis()
+            {
+                let part = split.divide(area, gap)[child];
+                kept.push(Kept {
+                    path: inner,
+                    child,
+                    length: split.total(part),
+                });
+            }
+        }
+        Some(Edge {
+            path,
+            ratio,
+            length: length.max(1.0),
+            kept,
+        })
+    }
+
+    /// Moves a boundary `by` px from where it was at first. On the side of the window it
+    /// was taken from, that changes the size of what is right next to it, and nothing
+    /// that is behind.
+    pub fn move_edge(&mut self, edge: &Edge, by: f64, area: Rect, gap: f64) {
+        self.set_ratio(&edge.path, edge.ratio + by / edge.length);
+        for kept in &edge.kept {
+            if let Some((_, length)) = self.split_at(&kept.path, area, gap) {
+                let share = kept.length / length.max(1.0);
+                self.set_ratio(&kept.path, [share, 1.0 - share][kept.child]);
+            }
         }
     }
 
     /// The split whose boundary is the given side of window `id`, if that side
     /// is not the edge of the screen.
-    pub fn boundary(&self, id: Id, side: Side) -> Option<Path> {
+    fn boundary(&self, id: Id, side: Side) -> Option<Path> {
         let path = self.path_to(id)?;
         let mut found = None;
         let mut node = self.root.as_ref()?;
@@ -478,23 +566,14 @@ impl<Id: Copy + PartialEq> Tree<Id> {
     }
 
     /// The ratio of the split at `path` and the length in px it divides.
-    pub fn split_at(&self, path: &Path, area: Rect, gap: f64) -> Option<(f64, f64)> {
-        let mut area = area;
-        let mut node = self.root.as_ref()?;
-        for &child in path {
-            let Node::Split(split) = node else {
-                return None;
-            };
-            area = split.divide(area, gap)[child];
-            node = &split.children[child];
-        }
-        match node {
-            Node::Split(split) => Some((split.ratio, split.length(area, gap))),
-            Node::Slot(_) => None,
+    fn split_at(&self, path: &Path, area: Rect, gap: f64) -> Option<(f64, f64)> {
+        match self.follow(path, area, gap)? {
+            (Node::Split(split), area) => Some((split.ratio, split.length(area, gap))),
+            (Node::Slot(_), _) => None,
         }
     }
 
-    pub fn set_ratio(&mut self, path: &Path, ratio: f64) {
+    fn set_ratio(&mut self, path: &Path, ratio: f64) {
         if let Some(Node::Split(split)) = self.node_mut(path) {
             split.ratio = ratio.clamp(0.05, 0.95);
         }
@@ -611,12 +690,13 @@ mod tests {
     const TABS: Tabs<u32> = Tabs {
         height: 28.0,
         offered: None,
+        home: None,
     };
 
     fn grown(count: u32) -> Tree<u32> {
         let mut tree = Tree::default();
         for id in 0..count {
-            let place = tree.place_for_new(id.checked_sub(1), AREA, GAP);
+            let place = tree.place_for_new(id.checked_sub(1), AREA.max(), AREA, GAP);
             tree.insert(id, &place);
         }
         tree
@@ -688,19 +768,137 @@ mod tests {
     }
 
     #[test]
-    fn dropping_at_a_shared_edge_makes_the_whole_group_move() {
+    fn a_window_gets_the_half_that_the_cursor_is_in() {
         // 0 on the left, 1 above 2 on the right.
         let tree = grown(3);
-        let right_edge = AREA.max().x;
-        let drop = |x: f64| {
+        for opened in [false, true] {
+            // How 9 and the one that was there are arranged then.
+            let halves = |id: u32, x: f64, y: f64| {
+                let point = rect_of(&tree, id).at(vec2(x, y));
+                let place = match opened {
+                    // The cursor is over some other window, which does not matter.
+                    true => tree.place_for_new(Some(id), point, AREA, GAP),
+                    false => tree.place_at(point, AREA, GAP, Some(TABS)),
+                };
+                let mut tree = tree.clone();
+                tree.insert(9, &place);
+                assert_tiles(&tree);
+                let (new, old) = (rect_of(&tree, 9), rect_of(&tree, id));
+                (new.x.total_cmp(&old.x), new.y.total_cmp(&old.y))
+            };
+            use std::cmp::Ordering::{Equal, Greater, Less};
+            // One that is higher than wide is always cut across its height, however
+            // close to another edge the cursor is.
+            for x in [0.01, 0.5, 0.99] {
+                assert_eq!(halves(0, x, 0.05), (Equal, Less));
+                assert_eq!(halves(0, x, 0.45), (Equal, Less));
+                assert_eq!(halves(0, x, 0.55), (Equal, Greater));
+            }
+            for y in [0.01, 0.5, 0.99] {
+                assert_eq!(halves(1, 0.05, y), (Less, Equal));
+                assert_eq!(halves(1, 0.45, y), (Less, Equal));
+                assert_eq!(halves(1, 0.55, y), (Greater, Equal));
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_without_a_focused_one_opens_where_the_cursor_is() {
+        let tree = grown(3);
+        for (id, rect) in [0, 1, 2].map(|id| (id, rect_of(&tree, id))) {
+            let place = tree.place_for_new(None, rect.at(vec2(0.2, 0.2)), AREA, GAP);
             let mut tree = tree.clone();
-            let place = tree.place_at(vec2(x, 250.0), AREA, GAP, None);
             tree.insert(9, &place);
-            rect_of(&tree, 9)
+            assert_eq!(rect_of(&tree, 9).min(), rect.min(), "in place of {id}");
+        }
+        // Next to it if it is somewhere else.
+        let place = tree.place_for_new(None, vec2(5000.0, 60.0), AREA, GAP);
+        let mut tree = tree;
+        tree.insert(9, &place);
+        assert_eq!(rect_of(&tree, 9).max().x, AREA.max().x);
+        assert_eq!(rect_of(&tree, 9).y, AREA.y);
+    }
+
+    /// The windows from left to right in each row, going by where they start.
+    fn rows(tree: &Tree<u32>) -> Vec<Vec<u32>> {
+        let mut rows = std::collections::BTreeMap::<i64, Vec<(i64, u32)>>::new();
+        for (ids, rect) in tree.arrange(AREA, GAP) {
+            let row = rows.entry(rect.y as i64).or_default();
+            row.push((rect.x as i64, ids[0]));
+        }
+        let sorted = |mut row: Vec<(i64, u32)>| {
+            row.sort_unstable();
+            row.into_iter().map(|(_, id)| id).collect()
         };
-        assert_eq!(drop(right_edge - 5.0), Rect::new(805.0, 40.0, 785.0, 850.0));
-        assert_eq!(drop(right_edge - 40.0).h, 850.0, "beside 1 and 2");
-        assert_eq!(drop(right_edge - 80.0).h, 420.0, "beside 1 only");
+        rows.into_values().map(sorted).collect()
+    }
+
+    #[test]
+    fn a_window_moves_past_its_neighbour_or_into_the_next_split() {
+        let after = |id: u32, sides: &[Side]| {
+            let mut tree = grown(3);
+            for side in sides {
+                tree.shift(id, *side, AREA, GAP);
+                assert_tiles(&tree);
+            }
+            rows(&tree)
+        };
+        use Side::{Bottom, Left, Right, Top};
+        assert_eq!(after(2, &[]), [vec![0, 1], vec![2]]);
+        // What it shares a split with goes the other way.
+        assert_eq!(after(2, &[Top]), [vec![0, 2], vec![1]]);
+        assert_eq!(after(2, &[Top, Bottom]), [vec![0, 1], vec![2]]);
+        // It divides what is next to it, and comes back the same way.
+        assert_eq!(after(2, &[Left]), [vec![0, 1], vec![2]]);
+        let mut tree = grown(3);
+        tree.shift(2, Left, AREA, GAP);
+        assert_eq!(rect_of(&tree, 2), Rect::new(10.0, 470.0, 785.0, 420.0));
+        assert_eq!(rect_of(&tree, 1).h, AREA.h, "it has the side to itself");
+        tree.shift(2, Right, AREA, GAP);
+        assert_eq!(tree, grown(3));
+        // The others take its room first, and then make way where it has gone.
+        assert_eq!(after(0, &[Right]), [vec![1, 0], vec![2]]);
+        assert_eq!(after(0, &[Right, Bottom]), [vec![1], vec![2, 0]]);
+        // There is nothing beyond the edge, and it stays where it is.
+        assert_eq!(after(1, &[Right]), after(1, &[]));
+        assert_eq!(after(2, &[Bottom, Right]), after(2, &[]));
+
+        let mut alone = grown(1);
+        alone.shift(0, Left, AREA, GAP);
+        assert_eq!(alone, grown(1));
+    }
+
+    #[test]
+    fn a_split_keeps_the_direction_it_was_given() {
+        let mut tree = grown(2);
+        tree.turn(0);
+        assert_eq!(rect_of(&tree, 0), Rect::new(10.0, 40.0, 1580.0, 420.0));
+        assert_eq!(rect_of(&tree, 1), Rect::new(10.0, 470.0, 1580.0, 420.0));
+        // Also when the two change places.
+        tree.shift(0, Side::Bottom, AREA, GAP);
+        assert_eq!(rows(&tree), [[1], [0]]);
+
+        // Only the split around the window turns.
+        let mut tree = grown(3);
+        tree.turn(2);
+        assert_eq!(rows(&tree), [[0, 1, 2]]);
+        tree.remove(0);
+        assert_eq!(rows(&tree), [[1, 2]]);
+        tree.turn(2);
+        assert_eq!(rows(&tree), [[1], [2]], "though the screen is wide");
+
+        let mut alone = grown(1);
+        alone.turn(0);
+        assert_eq!(alone, grown(1));
+    }
+
+    #[test]
+    fn a_small_window_gets_past_a_large_one() {
+        let mut tree = grown(2);
+        tree.set_ratio(&Path::new(), 0.2);
+        tree.shift(0, Side::Right, AREA, GAP);
+        assert_eq!(rows(&tree), [[1, 0]]);
+        assert_eq!(rect_of(&tree, 0).w, rect_of(&tree, 1).w);
     }
 
     #[test]
@@ -728,24 +926,46 @@ mod tests {
 
     #[test]
     fn a_boundary_can_be_dragged_from_either_side() {
-        let mut tree = grown(3);
-        let from_left = tree.boundary(0, Side::Right).unwrap();
-        assert_eq!(tree.boundary(2, Side::Left), Some(from_left.clone()));
-        assert_eq!(tree.boundary(0, Side::Left), None);
-        assert_eq!(tree.boundary(1, Side::Right), None);
-
-        let (ratio, length) = tree.split_at(&from_left, AREA, GAP).unwrap();
-        tree.set_ratio(&from_left, ratio + 100.0 / length);
-        assert_eq!(rect_of(&tree, 0).w, 885.0);
-        assert_eq!(rect_of(&tree, 2).w, 685.0);
+        let tree = grown(3);
+        assert!(tree.edge(0, Side::Top, AREA, GAP).is_none());
+        // On the right there is only the screen, so the left one stands in.
+        for (id, side) in [(0, Side::Right), (2, Side::Left), (1, Side::Right)] {
+            let mut tree = tree.clone();
+            let edge = tree.edge(id, side, AREA, GAP).unwrap();
+            for by in [-300.0, 40.0, 100.0] {
+                tree.move_edge(&edge, by, AREA, GAP);
+                assert_eq!(rect_of(&tree, 0).w, 785.0 + by);
+                assert_eq!(rect_of(&tree, 2).w, 785.0 - by);
+            }
+        }
     }
 
     #[test]
-    fn swapping_exchanges_two_windows_and_nothing_else() {
-        let mut tree = grown(4);
-        let before = [0, 1, 3].map(|id| rect_of(&tree, id));
-        tree.swap(0, 3);
-        assert_eq!([3, 1, 0].map(|id| rect_of(&tree, id)), before);
+    fn only_the_edge_in_the_hand_moves() {
+        // 0 and 1 share the left side, next to each other, and 2 has the right one.
+        let mut tree = grown(2);
+        let place = tree.place_at(vec2(20.0, 50.0), AREA, GAP, None);
+        tree.insert(2, &place);
+        tree.turn(2);
+        assert_eq!(rows(&tree), [[2, 0, 1]]);
+        let before = [2, 0, 1].map(|id| rect_of(&tree, id));
+
+        let edge = tree.edge(0, Side::Right, AREA, GAP).unwrap();
+        for by in [120.0, -90.0, 33.0] {
+            tree.move_edge(&edge, by, AREA, GAP);
+            assert_eq!(rect_of(&tree, 2), before[0], "it is behind the window");
+            assert_eq!(rect_of(&tree, 0).x, before[1].x);
+            assert_eq!(rect_of(&tree, 0).w, before[1].w + by);
+            assert_eq!(rect_of(&tree, 1).max(), before[2].max());
+            assert_tiles(&tree);
+        }
+        // Far beyond what there is room for.
+        for by in [-5000.0, 5000.0] {
+            tree.move_edge(&edge, by, AREA, GAP);
+            assert_tiles(&tree);
+        }
+        tree.move_edge(&edge, 0.0, AREA, GAP);
+        assert_eq!([2, 0, 1].map(|id| rect_of(&tree, id)), before);
     }
 
     /// 0 on the left, and on the right 1 with two more as tabs.
@@ -759,22 +979,29 @@ mod tests {
     }
 
     #[test]
-    fn a_window_dropped_on_the_middle_of_another_becomes_a_tab() {
-        let mut tree = grown(2);
-        let middle = rect_of(&tree, 1).center();
+    fn a_window_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
+        let tree = with_tabs();
+        let slot = rect_of(&tree, 1);
+        let tabs = |tree: &Tree<u32>, point: Vec2, tabs| {
+            let mut tree = tree.clone();
+            let place = tree.place_at(point, AREA, GAP, tabs);
+            tree.insert(9, &place);
+            assert_tiles(&tree);
+            tree.tabs(9).to_vec()
+        };
+        assert_eq!(tabs(&tree, slot.center(), Some(TABS)), [1, 2, 3, 9]);
         assert_eq!(
-            tree.place_at(middle, AREA, GAP, None).companion(),
-            None,
+            tabs(&tree, slot.center(), None),
+            [9],
             "only if that was wanted"
         );
-        let place = tree.place_at(middle, AREA, GAP, Some(TABS));
-        tree.insert(2, &place);
-        assert_eq!(tree.tabs(1), [1, 2]);
-        assert_eq!(rect_of(&tree, 2), rect_of(&tree, 1));
+        assert_eq!(tabs(&tree, slot.at(vec2(0.2, 0.5)), Some(TABS)), [9]);
 
-        let near_the_edge = rect_of(&tree, 1).at(vec2(0.2, 0.5));
-        let place = tree.place_at(near_the_edge, AREA, GAP, Some(TABS));
-        assert_eq!(place.companion(), None);
+        // A window without tabs is divided, unless they all came from there.
+        let alone = rect_of(&tree, 0).center();
+        assert_eq!(tabs(&tree, alone, Some(TABS)), [9]);
+        let home = Some(0);
+        assert_eq!(tabs(&tree, alone, Some(Tabs { home, ..TABS })), [0, 9]);
     }
 
     #[test]
@@ -808,12 +1035,18 @@ mod tests {
     fn new_windows_join_tabs_but_never_start_them() {
         let mut tree = with_tabs();
         let slots = tree.arrange(AREA, GAP).len();
-        let place = tree.place_for_new(Some(2), AREA, GAP);
+        let place = tree.place_for_new(Some(2), AREA.min(), AREA, GAP);
         tree.insert(4, &place);
         assert_eq!(tree.tabs(4), [1, 2, 4, 3], "right after the one in use");
         assert_eq!(tree.arrange(AREA, GAP).len(), slots);
 
-        let place = tree.place_for_new(Some(0), AREA, GAP);
+        // 9 is in somebody's hand.
+        let place = tree.place_for_new(Some(9), rect_of(&tree, 1).center(), AREA, GAP);
+        let mut changed = tree.clone();
+        changed.insert(5, &place);
+        assert_eq!(changed.tabs(5), [1, 2, 4, 3, 5]);
+
+        let place = tree.place_for_new(Some(0), AREA.min(), AREA, GAP);
         tree.insert(5, &place);
         assert_eq!(tree.tabs(5), [5]);
     }
@@ -841,18 +1074,5 @@ mod tests {
         tree.remove(1);
         tree.insert(2, &place);
         assert_eq!(tree.tabs(2), [2]);
-    }
-
-    #[test]
-    fn swapping_takes_everything_in_a_slot_along() {
-        let mut tree = with_tabs();
-        let (alone, shared) = (rect_of(&tree, 0), rect_of(&tree, 1));
-        tree.swap(0, 2);
-        assert_eq!(rect_of(&tree, 0), shared);
-        assert_eq!(rect_of(&tree, 2), alone);
-        assert_eq!(tree.tabs(1), [1, 2, 3]);
-        let before = tree.clone();
-        tree.swap(1, 3);
-        assert_eq!(tree, before, "they are in the same slot");
     }
 }

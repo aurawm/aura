@@ -206,6 +206,7 @@ impl Aura {
                     self.shell.set_fullscreen(id, (!is_on).then_some(kind));
                 }
             }
+            Action::ToggleSplit => self.shell.toggle_split(),
             Action::NextTab => self.shell.focus_tab(true),
             Action::PreviousTab => self.shell.focus_tab(false),
             Action::Focus(side) => self.shell.focus_side(side),

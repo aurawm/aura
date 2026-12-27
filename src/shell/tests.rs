@@ -201,13 +201,8 @@ fn others_make_room_where_a_carried_tile_would_land() {
 fn changing_your_mind_restores_the_layout() {
     for preview in [false, true] {
         let mut desk = Desk::with_preview(preview, 4);
-        let boundary = desk.shell.workspaces[0]
-            .tree
-            .boundary(WindowId(1), Side::Right);
-        desk.shell.workspaces[0]
-            .tree
-            .set_ratio(&boundary.unwrap(), 0.37);
-        desk.shell.arrange();
+        desk.shell.focus(WindowId(1));
+        desk.shell.resize_side(Side::Left);
         let before = desk.slots();
         for id in 1..=4 {
             desk.grab(id, vec2(0.4, 0.4));
@@ -215,12 +210,81 @@ fn changing_your_mind_restores_the_layout() {
             desk.move_to(vec2(1500.0, 100.0), 0.3);
             desk.move_to(vec2(100.0, 800.0), 0.3);
             desk.wait(0.2);
-            desk.move_to(home, 0.3);
+            desk.move_to(home + vec2(30.0, -40.0), 0.3);
             desk.wait(0.2);
             desk.shell.end_drag(desk.now);
             assert_eq!(desk.slots(), before, "window {id}, preview {preview}");
         }
     }
+}
+
+#[test]
+fn a_dropped_tile_divides_the_one_under_the_cursor() {
+    // 1 on the left; 2 above 3 on the right. Without 1 these two are as wide as the
+    // screen, so it lands beside one of them, also where it has been before.
+    let (upper, lower) = (10.0, 455.0);
+    for preview in [false, true] {
+        for (point, corner) in [
+            (vec2(30.0, 100.0), vec2(LEFT.x, upper)),
+            (vec2(790.0, 400.0), vec2(LEFT.x, upper)),
+            (vec2(810.0, 30.0), vec2(RIGHT.x, upper)),
+            (vec2(1590.0, 440.0), vec2(RIGHT.x, upper)),
+            (vec2(400.0, 890.0), vec2(LEFT.x, lower)),
+            (SCREEN.center() + vec2(1.0, 10.0), vec2(RIGHT.x, lower)),
+        ] {
+            let mut desk = Desk::with_preview(preview, 3);
+            desk.grab(1, vec2(0.5, 0.5));
+            desk.move_to(point, 0.4);
+            desk.wait(0.3);
+            desk.shell.end_drag(desk.now);
+            let expected = Rect::from_min_size(corner, vec2(785.0, 435.0));
+            assert_eq!(desk.slot(1), expected, "at {point:?}, preview {preview}");
+            assert_eq!(desk.tabs(1), []);
+            desk.wait(2.0);
+            desk.assert_at_rest();
+        }
+    }
+}
+
+#[test]
+fn a_new_window_opens_on_the_side_of_the_cursor() {
+    for (pointer, first) in [(vec2(100.0, 800.0), true), (vec2(1500.0, 20.0), false)] {
+        let mut desk = Desk::new(1);
+        desk.shell.pointer_moved(pointer);
+        desk.open(None);
+        let expected = if first { [RIGHT, LEFT] } else { [LEFT, RIGHT] };
+        assert_eq!(desk.slots(), expected);
+
+        // It divides the focused one, even if the cursor is over the other one.
+        desk.shell
+            .pointer_moved(vec2(expected[0].center().x, pointer.y));
+        desk.open(None);
+        assert_eq!(desk.slot(1), expected[0]);
+        assert_eq!(desk.slot(3).x, expected[1].x);
+        assert_eq!(desk.slot(3).y < desk.slot(2).y, pointer.y < 450.0);
+    }
+
+    // Where there is no focused tile it is the one under the cursor that counts.
+    let mut desk = Desk::new(2);
+    let floating = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.pointer_moved(LEFT.at(vec2(0.5, 0.2)));
+    assert_eq!(desk.shell.focused(), Some(floating));
+    desk.open(None);
+    assert_eq!(desk.slot(2), RIGHT);
+    assert_eq!(desk.slot(4), Rect::new(10.0, 10.0, 785.0, 435.0));
+
+    // That goes for windows that are sent somewhere else, and for floating ones that
+    // become tiles.
+    desk.shell.focus(WindowId(4));
+    desk.shell.send_to(3);
+    desk.shell.focus(WindowId(2));
+    desk.shell.send_to(3);
+    desk.shell.switch_to(3);
+    assert_eq!([desk.slot(2), desk.slot(4)], [LEFT, RIGHT]);
+    desk.shell.switch_to(0);
+    desk.shell.pointer_moved(SCREEN.at(vec2(0.9, 0.5)));
+    desk.shell.toggle_floating(floating);
+    assert_eq!([desk.slot(1), desk.slot(3)], [LEFT, RIGHT]);
 }
 
 #[test]
@@ -347,13 +411,13 @@ fn a_thrown_tile_lands_where_it_was_headed() {
 }
 
 #[test]
-fn a_hard_throw_takes_the_whole_side() {
-    for (to, side) in [(vec2(780.0, 450.0), RIGHT), (vec2(20.0, 450.0), LEFT)] {
+fn a_hard_throw_ends_at_the_edge_of_the_screen() {
+    for (to, x) in [(vec2(780.0, 300.0), RIGHT.x), (vec2(20.0, 300.0), LEFT.x)] {
         let mut desk = Desk::new(3);
-        desk.grab(1, vec2(0.5, 0.5));
+        desk.grab(1, vec2(0.5, 0.33));
         desk.move_to(to, 0.05);
         desk.shell.end_drag(desk.now);
-        assert_eq!(desk.slot(1), side);
+        assert_eq!(desk.slot(1), Rect::new(x, 10.0, 785.0, 435.0));
         desk.wait(2.5);
         desk.assert_at_rest();
     }
@@ -648,14 +712,86 @@ fn a_window_pulled_out_of_fullscreen_is_not_in_the_way() {
 }
 
 #[test]
-fn keyboard_moves_swap_tiles_and_then_take_the_side() {
+fn keyboard_moves_go_past_the_neighbour_or_divide_it() {
+    let (upper, lower) = (
+        Rect::new(805.0, 10.0, 785.0, 435.0),
+        Rect::new(805.0, 455.0, 785.0, 435.0),
+    );
+    // 1 on the left; 2 above 3 on the right.
     let mut desk = Desk::new(3);
-    desk.shell.focus(WindowId(1));
+    assert_eq!(desk.slots(), [LEFT, upper, lower]);
+    desk.shell.move_side(Side::Top);
+    assert_eq!(desk.slots(), [LEFT, lower, upper]);
+    desk.shell.move_side(Side::Left);
+    assert_eq!(desk.slot(2), RIGHT);
+    assert_eq!(desk.slot(3), Rect::new(10.0, 10.0, 785.0, 435.0));
+    assert_eq!(desk.slot(1), Rect::new(10.0, 455.0, 785.0, 435.0));
+    let before = desk.slots();
+    desk.shell.move_side(Side::Left);
+    assert_eq!(desk.slots(), before, "there is nothing beyond the edge");
     desk.shell.move_side(Side::Right);
-    assert_eq!(desk.slot(1).x, RIGHT.x);
-    assert_eq!(desk.slot(1).h, 435.0, "it took the place of window 2");
-    desk.shell.move_side(Side::Right);
-    assert_eq!(desk.slot(1), RIGHT);
+    assert_eq!(desk.slots(), [LEFT, lower, upper]);
+    assert_eq!(desk.shell.focused(), Some(WindowId(3)));
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_split_can_be_turned() {
+    let mut desk = Desk::new(2);
+    desk.shell.toggle_split();
+    let stacked = [
+        Rect::new(10.0, 10.0, 1580.0, 435.0),
+        Rect::new(10.0, 455.0, 1580.0, 435.0),
+    ];
+    assert_eq!(desk.slots(), stacked);
+    desk.shell.move_side(Side::Top);
+    assert_eq!(
+        desk.slots(),
+        [stacked[1], stacked[0]],
+        "and stays like that"
+    );
+
+    desk.shell.set_fullscreen(WindowId(2), Some(Pseudo));
+    desk.shell.toggle_split();
+    desk.shell.set_fullscreen(WindowId(2), None);
+    assert_eq!(
+        desk.slots(),
+        [stacked[1], stacked[0]],
+        "nobody could see it"
+    );
+    let floating = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.toggle_split();
+    assert_eq!(desk.slots()[..2], [stacked[1], stacked[0]]);
+    desk.shell.close(floating);
+    desk.shell.toggle_split();
+    assert_eq!(desk.slots()[..2], [RIGHT, LEFT]);
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_keyboard_move_to_the_next_screen_arrives_at_the_same_height() {
+    for (height, y) in [(Side::Top, 10.0), (Side::Bottom, 455.0)] {
+        // 1 on the left; 2 above 3 on the right. The next screen has 4 above 5.
+        let mut desk = Desk::new(3);
+        let next = SCREEN.translated(vec2(1600.0, 0.0));
+        desk.shell.add_screen("B".into(), next);
+        desk.shell.pointer_moved(next.center());
+        desk.open(None);
+        desk.open(None);
+        desk.shell.toggle_split();
+        desk.shell.pointer_moved(vec2(50.0, 50.0));
+        desk.shell.focus(WindowId(2));
+        desk.shell.focus_side(height);
+        let id = desk.shell.focused().unwrap();
+        desk.shell.move_side(Side::Right);
+        assert_eq!(desk.shell.screen_of(id), Some(1));
+        assert_eq!(desk.slot(id.0), Rect::new(1610.0, y, 785.0, 435.0));
+        desk.shell.move_side(Side::Left);
+        assert_eq!(desk.shell.screen_of(id), Some(0));
+        assert_eq!(desk.slot(id.0), Rect::new(805.0, y, 785.0, 435.0));
+    }
 }
 
 #[test]
@@ -919,6 +1055,32 @@ fn both_ways_of_resizing_move_the_same_boundary() {
     assert_eq!(desk.slot(id.0), expected);
 }
 
+#[test]
+fn a_resize_moves_only_the_edge_in_the_hand() {
+    // 1 and 2 share the left side, next to each other, and 3 has the right one.
+    let mut desk = Desk::new(2);
+    desk.shell.pointer_moved(LEFT.at(vec2(0.5, 0.9)));
+    desk.shell.focus(WindowId(1));
+    let id = desk.open(None).0;
+    desk.shell.toggle_split();
+    desk.wait(2.0);
+    let before = desk.slots();
+    assert_eq!(before[0], Rect::new(10.0, 10.0, 388.0, 880.0));
+
+    let corner = before[id as usize - 1].at(vec2(0.9, 0.9));
+    desk.shell.begin_resize(WindowId(id), corner);
+    for by in [vec2(150.0, 0.0), vec2(-80.0, 20.0)] {
+        desk.shell.resize_to(corner + by);
+        assert_eq!(desk.slot(1), before[0]);
+        assert_eq!(desk.slot(id).x, before[2].x);
+        assert_eq!(desk.slot(id).w, before[2].w + by.x);
+        assert_eq!(desk.slot(2).max(), before[1].max());
+    }
+    desk.shell.end_resize();
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
 /// Two windows in one slot that fills the screen. The second one is shown.
 fn desk_with_tabs() -> Desk {
     let mut desk = Desk::with_preview(true, 2);
@@ -932,47 +1094,71 @@ fn desk_with_tabs() -> Desk {
 const WHOLE: Rect = Rect::new(10.0, 10.0, 1580.0, 880.0);
 
 #[test]
-fn a_tile_dropped_on_the_middle_of_another_becomes_a_tab() {
-    let mut desk = Desk::with_preview(true, 2);
-    desk.grab(1, vec2(0.5, 0.1));
-    desk.move_to(vec2(1400.0, 100.0), 0.3);
+fn a_tile_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
+    let mut desk = desk_with_tabs();
+    // 3 is on the right of the other two.
+    desk.open(None);
+    desk.shell.move_side(Side::Right);
+    desk.wait(2.0);
+    desk.grab(3, vec2(0.5, 0.1));
+    desk.move_to(vec2(1400.0, 700.0), 0.3);
     desk.move_to(SCREEN.center(), 0.3);
     desk.wait(0.3);
     assert!(desk.shell.is_landing_among_tabs());
-    assert_eq!(desk.tabs(2), [2, LANDING_SPOT.0], "seen before it happens");
+    assert_eq!(
+        desk.tabs(2),
+        [1, 2, LANDING_SPOT.0],
+        "seen before it happens"
+    );
     assert_eq!(desk.slot(2), WHOLE, "nobody has to make room");
 
     desk.shell.end_drag(desk.now);
-    assert_eq!(desk.tabs(2), [2, 1]);
-    assert_eq!(desk.shown(), [1]);
-    assert_eq!(desk.shell.tab_behind(WindowId(1)), Some(WindowId(2)));
+    assert_eq!(desk.tabs(2), [1, 2, 3]);
+    assert_eq!(desk.shown(), [3]);
+    assert_eq!(desk.shell.tab_behind(WindowId(3)), Some(WindowId(2)));
     desk.wait(2.0);
-    assert_eq!(desk.shell.tab_behind(WindowId(1)), None, "it has landed");
-    assert_eq!(desk.slots(), [WHOLE; 2]);
+    assert_eq!(desk.shell.tab_behind(WindowId(3)), None, "it has landed");
+    assert_eq!(desk.slots(), [WHOLE; 3]);
     desk.assert_at_rest();
 }
 
 #[test]
 fn only_a_tile_that_stayed_for_a_moment_becomes_a_tab() {
+    let desk = |preview: bool| {
+        let mut desk = Desk::with_preview(preview, 2);
+        desk.shell.join_side(Side::Left);
+        desk.open(None);
+        desk.shell.move_side(Side::Right);
+        desk.wait(2.0);
+        assert_eq!((desk.tabs(1), desk.slot(3)), (vec![1, 2], RIGHT));
+        desk
+    };
     for preview in [false, true] {
         // Dropped as soon as it got there.
-        let mut desk = Desk::with_preview(preview, 2);
-        desk.grab(1, vec2(0.5, 0.1));
-        desk.move_to(vec2(1400.0, 100.0), 0.3);
-        desk.wait(0.2);
-        desk.cursor = SCREEN.center();
-        desk.shell.drag_to(desk.cursor, desk.now);
-        desk.shell.end_drag(desk.now + 0.06);
-        assert_eq!(desk.tabs(2), []);
+        let mut hasty = desk(preview);
+        hasty.grab(3, vec2(0.5, 0.1));
+        hasty.move_to(vec2(1400.0, 700.0), 0.3);
+        hasty.wait(0.2);
+        hasty.cursor = SCREEN.center();
+        hasty.shell.drag_to(hasty.cursor, hasty.now);
+        hasty.shell.end_drag(hasty.now + 0.06);
+        assert_eq!(hasty.tabs(1), [1, 2]);
 
         // Thrown so that it lands in the middle.
-        let mut desk = Desk::with_preview(preview, 2);
-        desk.grab(1, vec2(0.5, 0.5));
-        desk.move_to(vec2(300.0, 450.0), 0.2);
-        desk.move_to(vec2(480.0, 450.0), 0.1);
-        desk.shell.end_drag(desk.now);
-        assert_eq!(desk.tabs(2), []);
-        assert_ne!(desk.slot(1), desk.slot(2));
+        let mut thrown = desk(preview);
+        thrown.grab(3, vec2(0.5, 0.5));
+        thrown.move_to(vec2(1300.0, 450.0), 0.2);
+        thrown.move_to(vec2(1120.0, 450.0), 0.1);
+        thrown.shell.end_drag(thrown.now);
+        assert_eq!(thrown.tabs(1), [1, 2]);
+        assert_ne!(thrown.slot(1), thrown.slot(3));
+
+        let mut patient = desk(preview);
+        patient.grab(3, vec2(0.5, 0.5));
+        patient.move_to(SCREEN.center(), 0.3);
+        patient.wait(0.2);
+        patient.shell.end_drag(patient.now);
+        assert_eq!(patient.tabs(1), [1, 2, 3]);
     }
 }
 
@@ -1045,6 +1231,7 @@ fn a_tab_is_pulled_out_and_put_back() {
     desk.assert_at_rest();
 }
 
+/// It was reserved for whoever changes their mind right away.
 #[test]
 fn tabs_next_door_do_not_reach_into_a_reserved_spot() {
     let mut desk = Desk::with_preview(true, 3);
@@ -1056,7 +1243,9 @@ fn tabs_next_door_do_not_reach_into_a_reserved_spot() {
     desk.cursor = LEFT.min() + vec2(200.0, 10.0);
     desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
     desk.move_to(desk.cursor + vec2(150.0, 0.0), 0.3);
+    desk.move_to(desk.cursor - vec2(110.0, 0.0), 0.3);
     desk.wait(0.3);
+    assert!(desk.shell.drag.as_ref().is_some_and(Drag::is_out));
     assert_eq!(desk.tabs(3), [2, 3]);
     assert_eq!(desk.slots(), before);
     desk.shell.end_drag(desk.now);
@@ -1177,7 +1366,7 @@ fn use_at_random(preview: bool) {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(21), any) {
+        match (random(22), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1225,6 +1414,7 @@ fn use_at_random(preview: bool) {
                 0 => desk.shell.hover(id),
                 _ => desk.shell.show(id),
             },
+            (21, _) => desk.shell.toggle_split(),
             _ => desk.wait(0.05),
         }
 

@@ -3,8 +3,9 @@
 //! A tile first clings to its slot, and stretches if it is soft. Pulled far enough
 //! it tears free. If the user wants a preview, the layout shows live from then on
 //! where it would land: the other windows make room under the cursor, or offer to
-//! share their slot. Otherwise they close the gap and wait. The spot it was torn out
-//! of stays reserved, so that changing your mind never scrambles the layout.
+//! share their slot. Otherwise they close the gap and wait. Where it was picked up the
+//! spot it was torn out of stays reserved, so changing your mind there never scrambles
+//! the layout.
 
 use super::{REACHABLE, Shell, Tabs, Trail, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
@@ -29,7 +30,8 @@ pub(super) struct Target {
 #[derive(Debug)]
 struct Hole {
     target: Target,
-    rect: Rect,
+    /// Where the cursor was when it took hold of the tile.
+    grabbed_at: Vec2,
 }
 
 #[derive(Debug)]
@@ -185,7 +187,10 @@ impl Shell {
         window.tabs.clear();
         drag.carried = true;
         drag.target = Some(target.clone());
-        drag.hole = Some(Hole { target, rect });
+        drag.hole = Some(Hole {
+            target,
+            grabbed_at: drag.start,
+        });
 
         let (id, pull) = (drag.id, drag.cursor - drag.start);
         if let Some(body) = self.world.body_mut(id) {
@@ -206,6 +211,7 @@ impl Shell {
         Tabs {
             height: self.border + self.tab_height,
             offered,
+            home: None,
         }
     }
 
@@ -221,8 +227,8 @@ impl Shell {
         self.previewed()?.place.companion()
     }
 
-    /// Where a tile dropped at `point` would go. It splits another one, unless
-    /// it may share a slot, which takes `tabs`.
+    /// Where a tile dropped at `point` would go. It divides another one, unless there
+    /// are tabs it may join, which takes `tabs`.
     fn target_at(
         &self,
         point: Vec2,
@@ -232,6 +238,11 @@ impl Shell {
         let screen = self.screen_at(point)?;
         let workspace = self.screens[screen].workspace;
         let hole = hole.filter(|hole| hole.target.workspace == workspace);
+        // As close as it was when it still clung to its slot.
+        let reach = self.world.params().hold.tear_distance;
+        if let Some(hole) = hole.filter(|hole| (point - hole.grabbed_at).length() <= reach) {
+            return Some(hole.target.clone());
+        }
         let area = self.tiling_area(screen);
         let point = vec2(
             point.x.clamp(area.x, area.max().x),
@@ -240,12 +251,10 @@ impl Shell {
         let tree = &self.workspaces[workspace].tree;
         let target = |place| Some(Target { workspace, place });
         let companion = hole.and_then(|hole| hole.target.place.companion());
-        if let Some(hole) = hole
-            && companion.is_none()
-            && hole.rect.contains(point)
-        {
-            return Some(hole.target.clone());
-        }
+        let tabs = tabs.map(|tabs| Tabs {
+            home: companion,
+            ..tabs
+        });
         if let Some(tabs) = tabs
             && let Some(place) = tree.place_among_tabs_at(point, area, self.gap, tabs)
         {

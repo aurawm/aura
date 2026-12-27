@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use crate::config::{Config, FullscreenKind, WORKSPACES};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::layout::{self, Side, Tabs, Tree};
+use crate::layout::{self, Place, Side, Tabs, Tree};
 use crate::physics::surface::Nodes;
 use crate::physics::{Body, Event, Impact, World};
 
@@ -243,6 +243,8 @@ pub struct Shell {
     workspaces: Vec<Workspace>,
     screens: Vec<Screen>,
     active_screen: usize,
+    /// Where the pointer is, once somebody has moved it.
+    pointer: Option<Vec2>,
     /// What the last screen covered, for as long as there is none.
     dark: Rect,
     world: World<WindowId>,
@@ -264,6 +266,7 @@ impl Shell {
             workspaces: (0..WORKSPACES).map(|_| Workspace::default()).collect(),
             screens: Vec::new(),
             active_screen: 0,
+            pointer: None,
             dark: Rect::new(0.0, 0.0, 1280.0, 720.0),
             world: World::new(config.physics.clone()),
             drag: None,
@@ -538,8 +541,10 @@ impl Shell {
         })
     }
 
-    /// New windows and workspaces appear on the screen the pointer is on.
+    /// New windows and workspaces appear on the screen the pointer is on, and tiles on
+    /// its side of the one they divide.
     pub fn pointer_moved(&mut self, point: Vec2) {
+        self.pointer = Some(point);
         if let Some(screen) = self.screen_at(point) {
             self.active_screen = screen;
         }
@@ -638,15 +643,25 @@ impl Shell {
 
     // --- opening and closing -----------------------------------------------
 
+    /// Where a new tile goes on a workspace whose tiles share `area`: next to the one
+    /// the user works in, or to the pointer if that is somewhere else.
+    fn place_for_new(&self, index: usize, area: Rect) -> Place<WindowId> {
+        let workspace = &self.workspaces[index];
+        let focused = workspace.focus.last().copied();
+        let beside = focused
+            .filter(|id| index == self.active_workspace() && self.windows[id].floating.is_none());
+        let point = self.pointer.unwrap_or(area.max());
+        (workspace.tree).place_for_new(beside, point, area, self.gap)
+    }
+
     /// The slot a new tile will get on a workspace, and whether it will be a tab
     /// there.
-    fn slot_for_new(&self, workspace: usize) -> Option<(Rect, bool)> {
-        let workspace = &self.workspaces[workspace];
+    fn slot_for_new(&self, index: usize) -> Option<(Rect, bool)> {
+        let workspace = &self.workspaces[index];
         self.screens.get(workspace.screen)?;
         let area = self.tiling_area(workspace.screen);
         let mut tree = workspace.tree.clone();
-        let place = tree.place_for_new(workspace.focus.last().copied(), area, self.gap);
-        tree.insert(LANDING_SPOT, &place);
+        tree.insert(LANDING_SPOT, &self.place_for_new(index, area));
         tree.arrange(area, self.gap)
             .into_iter()
             .find(|(ids, _)| ids.contains(&LANDING_SPOT))
@@ -668,10 +683,9 @@ impl Shell {
                 .round()
                 .moved_inside(usable)
         });
+        let place = (floating.is_none()).then(|| self.place_for_new(index, area));
         let workspace = &mut self.workspaces[index];
-        if floating.is_none() {
-            let beside = workspace.focus.last().copied();
-            let place = workspace.tree.place_for_new(beside, area, self.gap);
+        if let Some(place) = place {
             workspace.tree.insert(id, &place);
         }
         workspace.fullscreen = None;
@@ -820,9 +834,9 @@ impl Shell {
 
     // --- rearranging -------------------------------------------------------
 
-    /// Moves the focused window: a tab leaves its slot, and other tiles trade
-    /// places with their neighbour. At the edge of a screen they go on to the
-    /// next one, and where there is none they take up that whole side.
+    /// Moves the focused window: a tab leaves its slot, and other tiles go past their
+    /// neighbour or divide it, as [`Tree::shift`] says. At the edge of a screen they go
+    /// on to the next one.
     pub fn move_side(&mut self, side: Side) {
         let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
             return;
@@ -839,18 +853,36 @@ impl Shell {
             if let Some(place) = tree.remove(id) {
                 tree.insert(id, &place.outside(side));
             }
-        } else if let Some(other) = layout::neighbor(&self.tiles(index), id, side) {
-            self.workspaces[index].tree.swap(id, other);
-        } else if let Some(screen) = self.screen_beside(self.workspaces[index].screen, side) {
-            self.detach(id);
-            self.attach(id, self.screens[screen].workspace);
         } else {
-            let tree = &mut self.workspaces[index].tree;
-            tree.remove(id);
-            let place = tree.place_along(side);
-            tree.insert(id, &place);
+            let tiles = self.tiles(index);
+            let Some((_, tile)) = tiles.iter().find(|(other, _)| *other == id) else {
+                return;
+            };
+            let screen = self.workspaces[index].screen;
+            let is_last = layout::neighbor(&tiles, id, side).is_none();
+            match self.screen_beside(screen, side).filter(|_| is_last) {
+                Some(next) => {
+                    self.detach(id);
+                    self.attach(id, self.screens[next].workspace, Some(tile.center()));
+                }
+                None => {
+                    let area = self.tiling_area(screen);
+                    self.workspaces[index].tree.shift(id, side, area, self.gap);
+                }
+            }
         }
         self.focus(id);
+        self.arrange();
+    }
+
+    /// Puts the focused tile and what it shares a split with above each other if they
+    /// are side by side, and the other way round.
+    pub fn toggle_split(&mut self) {
+        // Nobody would see it behind a fullscreen window.
+        let Some(id) = self.focused().filter(|id| !self.is_fullscreen(*id)) else {
+            return;
+        };
+        self.workspaces[self.windows[&id].workspace].tree.turn(id);
         self.arrange();
     }
 
@@ -893,7 +925,8 @@ impl Shell {
         let tree = &mut self.workspaces[index].tree;
         let floating = match window.floating {
             Some(rect) => {
-                let place = tree.place_at(rect.center(), area, self.gap, None);
+                let point = self.pointer.unwrap_or(rect.center());
+                let place = tree.place_at(point, area, self.gap, None);
                 tree.insert(id, &place);
                 None
             }
@@ -1024,26 +1057,29 @@ impl Shell {
             return;
         }
         self.detach(id);
-        self.attach(id, index);
+        self.attach(id, index, None);
         self.arrange();
     }
 
-    /// Puts a detached window onto another workspace.
-    fn attach(&mut self, id: WindowId, index: usize) {
+    /// Puts a detached window onto another workspace. A tile that comes `from` the next
+    /// screen divides what is closest to it there.
+    fn attach(&mut self, id: WindowId, index: usize, from: Option<Vec2>) {
         let to = self.workspaces[index].screen;
         let Some(screen) = self.screens.get(to) else {
             return;
         };
         let area = self.tiling_area(to);
-        let from = self.area_around(self.windows[&id].workspace);
+        let place = match from {
+            Some(point) => (self.workspaces[index].tree).place_at(point, area, self.gap, None),
+            None => self.place_for_new(index, area),
+        };
+        let old_area = self.area_around(self.windows[&id].workspace);
         let window = self.windows.get_mut(&id).expect("caller checked");
         window.workspace = index;
         let workspace = &mut self.workspaces[index];
         if window.is_floating() {
-            window.take_over(screen, from);
+            window.take_over(screen, old_area);
         } else {
-            let beside = workspace.focus.last().copied();
-            let place = workspace.tree.place_for_new(beside, area, self.gap);
             workspace.tree.insert(id, &place);
         }
         let joined = workspace.tree.tabs(id);

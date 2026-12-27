@@ -2,24 +2,15 @@
 
 use super::{KEY_STEP, Shell, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::layout::{Path, Side};
+use crate::layout::{Edge, Side};
 
 /// A floating window cannot be made smaller than this, in px.
 const MIN_FLOATING: f64 = 80.0;
 
-/// The boundary between two tiles, and where it was when the resize started.
-#[derive(Debug)]
-struct Boundary {
-    path: Path,
-    ratio: f64,
-    /// Length in px that `ratio` divides.
-    length: f64,
-}
-
 #[derive(Debug)]
 enum Kind {
     /// The boundaries that follow the cursor horizontally and vertically.
-    Tiled([Option<Boundary>; 2]),
+    Tiled([Option<Edge>; 2]),
     /// The original rectangle, and which of its edges follow the cursor.
     Floating(Rect, [Side; 2]),
 }
@@ -57,7 +48,7 @@ impl Shell {
                 }
                 Kind::Floating(rect, sides)
             }
-            None => Kind::Tiled(sides.map(|side| self.boundary(id, side))),
+            None => Kind::Tiled(sides.map(|side| self.edge(id, side))),
         };
         self.resize = Some(Resize {
             id,
@@ -70,21 +61,25 @@ impl Shell {
     pub fn resize_to(&mut self, cursor: Vec2) {
         let Some(resize) = &self.resize else { return };
         let moved = cursor - resize.start;
-        let window = self
-            .windows
-            .get_mut(&resize.id)
-            .expect("resized windows exist");
+        let index = self.windows[&resize.id].workspace;
         match &resize.kind {
-            Kind::Tiled(boundaries) => {
-                let tree = &mut self.workspaces[window.workspace].tree;
-                for (boundary, moved) in boundaries.iter().zip([moved.x, moved.y]) {
-                    if let Some(b) = boundary {
-                        tree.set_ratio(&b.path, b.ratio + moved / b.length);
+            Kind::Tiled(edges) => {
+                let screen = self.workspaces[index].screen;
+                if self.screens.get(screen).is_none() {
+                    return;
+                }
+                let area = self.tiling_area(screen);
+                let tree = &mut self.workspaces[index].tree;
+                for (edge, moved) in edges.iter().zip([moved.x, moved.y]) {
+                    if let Some(edge) = edge {
+                        tree.move_edge(edge, moved, area, self.gap);
                     }
                 }
             }
             Kind::Floating(rect, sides) => {
-                window.floating = Some(stretched(*rect, *sides, moved).round());
+                let window = self.windows.get_mut(&resize.id);
+                window.expect("resized windows exist").floating =
+                    Some(stretched(*rect, *sides, moved).round());
             }
         }
         self.arrange();
@@ -102,34 +97,22 @@ impl Shell {
         if let Some(rect) = window.floating {
             let resized = stretched(rect, [Side::Right, Side::Bottom], step);
             window.floating = Some(resized.round());
-        } else if let Some(boundary) = self.boundary(id, side) {
+        } else if let Some(edge) = self.edge(id, side) {
             let index = self.windows[&id].workspace;
-            let ratio = boundary.ratio + (step.x + step.y) / boundary.length;
-            self.workspaces[index].tree.set_ratio(&boundary.path, ratio);
+            let area = self.tiling_area(self.workspaces[index].screen);
+            let tree = &mut self.workspaces[index].tree;
+            tree.move_edge(&edge, step.x + step.y, area, self.gap);
         }
         self.arrange();
     }
 
-    /// The boundary on the given side of a tile. A tile at the edge of the
-    /// screen has none there, so its opposite one stands in.
-    fn boundary(&self, id: WindowId, side: Side) -> Option<Boundary> {
+    /// The boundary on the given side of a tile, or the opposite one at the edge of the
+    /// screen.
+    fn edge(&self, id: WindowId, side: Side) -> Option<Edge> {
         let workspace = &self.workspaces[self.windows[&id].workspace];
         self.screens.get(workspace.screen)?;
-        let opposite = match side {
-            Side::Left => Side::Right,
-            Side::Right => Side::Left,
-            Side::Top => Side::Bottom,
-            Side::Bottom => Side::Top,
-        };
-        let path = (workspace.tree.boundary(id, side))
-            .or_else(|| workspace.tree.boundary(id, opposite))?;
         let area = self.tiling_area(workspace.screen);
-        let (ratio, length) = workspace.tree.split_at(&path, area, self.gap)?;
-        Some(Boundary {
-            path,
-            ratio,
-            length: length.max(1.0),
-        })
+        workspace.tree.edge(id, side, area, self.gap)
     }
 }
 

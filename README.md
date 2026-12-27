@@ -76,7 +76,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 |---|---|
 | `mod` + left drag | grab a window to carry, drop or throw it |
 | three fingers on a touchpad | the same, without a key |
-| … onto the middle of a window | share its slot, as tabs |
+| … onto the middle of a window with tabs | become one of them |
 | click a tab, or drag it | show it, or pull it out |
 | `mod` + right drag | resize |
 | `mod+return`, `mod+d` | open a terminal, a launcher |
@@ -85,6 +85,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | … with `ctrl+shift` | make it a tab of the window on that side |
 | `mod+tab` | show the next tab, with `shift` the previous one |
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge |
+| `mod+v` | put two tiles above each other instead of side by side, or back |
 | `mod+space`, `mod+q` | float, close |
 | `mod+f` | fill the screen, but keep bars, margin and border |
 | `mod+shift+f` | give the window the whole screen |
@@ -115,6 +116,11 @@ The file explains every option. `[physics]` is about how windows feel, and
 - Programs that go fullscreen, such as a browser with a video, leave bars and the
   margin visible as well. `mod+shift+f` gives them the whole screen, and
   `fullscreen = "real"` under `[layout]` in the configuration always does.
+- Tiles are divided as in Hyprland's dwindle layout with `preserve_split`. A new window
+  takes half of the focused one, across its longer side: the half on the side of the
+  cursor. One that you drop takes half of the tile under the cursor in the same way, and
+  goes back to where it was if you let go close to where you picked it up. One that you
+  move with a key goes past its neighbour, or takes half of what is next to it there.
 - A new window opens as a tab if the focused one is a tab. `mod+shift` and a
   direction takes it out again.
 - `wallpaper = "~/Pictures/hills.jpg"` under `[theme]` in the configuration puts a
