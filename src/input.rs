@@ -102,6 +102,28 @@ pub struct HeldKey {
     timer: RegistrationToken,
 }
 
+/// Keys that belong to the computer and not to what is on the screen. Their commands run
+/// while it is locked as well.
+const DEVICE_KEYS: &[Keysym] = &[
+    Keysym::XF86_AudioMute,
+    Keysym::XF86_AudioMicMute,
+    Keysym::XF86_AudioPlay,
+    Keysym::XF86_AudioPause,
+    Keysym::XF86_AudioStop,
+    Keysym::XF86_AudioNext,
+    Keysym::XF86_AudioPrev,
+    Keysym::XF86_KbdLightOnOff,
+];
+/// Those that make something a little more or less, so one holds them.
+const LEVEL_KEYS: &[Keysym] = &[
+    Keysym::XF86_AudioRaiseVolume,
+    Keysym::XF86_AudioLowerVolume,
+    Keysym::XF86_MonBrightnessUp,
+    Keysym::XF86_MonBrightnessDown,
+    Keysym::XF86_KbdBrightnessUp,
+    Keysym::XF86_KbdBrightnessDown,
+];
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     /// Together with the key, in case it repeats.
@@ -187,7 +209,7 @@ impl Aura {
         );
         match command.flatten() {
             Some(Intercepted::Action(action, symbol)) => {
-                if self.repeats(&action) {
+                if self.repeats(&action, symbol) {
                     self.hold_key(event.key_code(), symbol, action.clone());
                 }
                 self.act(action, KEY_STEP);
@@ -230,22 +252,25 @@ impl Aura {
     /// What a key is bound to, if that may happen now.
     fn action_for(&self, modifiers: &ModifiersState, symbol: Keysym) -> Option<&Action> {
         let action = (self.config.binds).action(symbol, modifiers, self.modifier())?;
-        // All that is left to do while the screen is locked is to put somebody
-        // in charge of the lock again.
-        let is_allowed =
-            (self.lock.as_ref()).is_none_or(|lock| lock.is_abandoned() && *action == Action::Lock);
+        let is_allowed = self.lock.as_ref().is_none_or(|lock| match action {
+            // Somebody has to be in charge of the lock again.
+            Action::Lock => lock.is_abandoned(),
+            Action::Spawn(_) => DEVICE_KEYS.contains(&symbol) || LEVEL_KEYS.contains(&symbol),
+            _ => false,
+        });
         is_allowed.then_some(action)
     }
 
     /// Whether something happens again and again while its key is held: what goes on in
     /// small steps does.
-    fn repeats(&self, action: &Action) -> bool {
+    fn repeats(&self, action: &Action, symbol: Keysym) -> bool {
         match action {
             Action::Resize(_) => true,
             // A tile goes past a whole window each time.
             Action::Move(_) => (self.shell.focused())
                 .and_then(|id| self.shell.window(id))
                 .is_some_and(|window| window.is_floating()),
+            Action::Spawn(_) => LEVEL_KEYS.contains(&symbol),
             _ => false,
         }
     }
@@ -265,7 +290,7 @@ impl Aura {
             // Other keys, the lock or a new configuration may have changed what it does.
             let goes_on = state.keyboard.pressed_keys().contains(&code)
                 && state.action_for(&state.keyboard.modifier_state(), symbol) == Some(&action)
-                && state.repeats(&action);
+                && state.repeats(&action, symbol);
             if !goes_on {
                 state.held_key = None;
                 return TimeoutAction::Drop;

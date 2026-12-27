@@ -307,8 +307,11 @@ bounce = 0.0
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
 #
-# While the screen is locked no binding works, with one exception: if the program
-# that locked it has crashed, "lock" starts it again.
+# While the screen is locked no binding works, with two exceptions: if the program
+# that locked it has crashed, "lock" starts it again. And the keys for the volume, the
+# brightness and players, whose names begin with XF86Audio, XF86MonBrightness and XF86Kbd,
+# still "spawn" what they are bound to. Those that make something more or less repeat
+# while they are held.
 [binds]
 "mod+return" = "terminal"
 "mod+d" = "launcher"
@@ -384,3 +387,15 @@ bounce = 0.0
 "mod+shift+escape" = "lock"
 "mod+shift+r" = "reload"
 "mod+shift+e" = "quit"
+
+# These need wpctl, which comes with WirePlumber, brightnessctl and playerctl.
+"XF86AudioRaiseVolume" = "spawn wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"
+"XF86AudioLowerVolume" = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+"XF86AudioMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+"XF86AudioMicMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+"XF86MonBrightnessUp" = "spawn brightnessctl set 5%+"
+"XF86MonBrightnessDown" = "spawn brightnessctl set 5%-"
+"XF86AudioPlay" = "spawn playerctl play-pause"
+"XF86AudioPause" = "spawn playerctl play-pause"
+"XF86AudioNext" = "spawn playerctl next"
+"XF86AudioPrev" = "spawn playerctl previous"

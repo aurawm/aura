@@ -864,6 +864,29 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_for_volume_and_brightness_do_what_they_say() {
+        let none = pressed(false, false, false, false);
+        let command = |binds: &Binds, key| match binds.action(key, &none, Modifier::Super) {
+            Some(Action::Spawn(command)) => command.clone(),
+            other => panic!("{key:?} is bound to {other:?}"),
+        };
+        let binds = Binds::default();
+        for (key, expected) in [
+            (Keysym::XF86_AudioRaiseVolume, "5%+"),
+            (Keysym::XF86_AudioLowerVolume, "5%-"),
+            (Keysym::XF86_MonBrightnessDown, "brightnessctl set 5%-"),
+            (Keysym::XF86_AudioMicMute, "AUDIO_SOURCE@ toggle"),
+            (Keysym::XF86_AudioPlay, "play-pause"),
+        ] {
+            assert!(command(&binds, key).ends_with(expected), "{key:?}");
+        }
+        let own = "[binds]\nXF86AudioRaiseVolume = \"spawn louder\"";
+        let binds = Config::parse(own).unwrap().binds;
+        assert_eq!(command(&binds, Keysym::XF86_AudioRaiseVolume), "louder");
+        assert!(command(&binds, Keysym::XF86_AudioLowerVolume).starts_with("wpctl"));
+    }
+
+    #[test]
     fn mistakes_are_reported_and_not_ignored() {
         for (text, expected) in [
             ("[physics.jelly]\nfrequncy = 3", "frequncy"),

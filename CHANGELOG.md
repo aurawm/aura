@@ -111,6 +111,8 @@ headings that have no entries for a release.
   the cursor shows which way the edges can go.
 - The keys that resize, and those that move a floating window, go on for as long as they are
   held, with `repeat-rate` and `repeat-delay` of `[input.keyboard]`.
+- The keys for volume, brightness and players work without any setup, also while the screen
+  is locked, if `wpctl`, `brightnessctl` and `playerctl` are installed.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
   "real"` under `[layout]` makes that the default. A launcher comes up in front of either.

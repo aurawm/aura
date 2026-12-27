@@ -48,7 +48,8 @@ compositor. `convert` holds the conversions to Smithay's types.
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
   `grabs`, `bars` and `state` change it.
 - The shell does not know about the lock. Windows open, close and move behind it
-  as always. Whatever draws or passes on input has to ask `Aura::lock` first.
+  as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings
+  that may work meanwhile are chosen in `Aura::action_for`, and nowhere else.
 - `render` changes nothing but its own caches. It can be called for any output at
   any time.
 - `backend` decides when to draw, never what.

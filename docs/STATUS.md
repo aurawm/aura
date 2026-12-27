@@ -44,7 +44,10 @@ than people, and there is no release.
   A program that activated its window with a token could be seen, and got the keys.
 - **Resizing and held keys.** A test program named edges and corners, and only those
   moved; pictures show the cursor for them. Keys that resize and that move a floating window
-  went on while they were held and stopped when they came up.
+  went on while they were held and stopped when they came up. For the volume, brightness and
+  media keys stand-ins wrote down which commands ran, also while the screen was locked. In
+  the virtual machine a key that was held while the console switched did not go on, neither
+  there nor after coming back.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No
@@ -225,6 +228,7 @@ than people, and there is no release.
 - Games and video players in pseudo fullscreen.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
+- The volume, brightness and media keys of a real keyboard with the real programs.
 - What impacts sound like to somebody who listens, and on real speakers. Only
   measurements of them were looked at. PulseAudio itself, instead of PipeWire.
 - What real programs look like while they are carried between monitors of different scale.
