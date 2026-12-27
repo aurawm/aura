@@ -292,14 +292,12 @@ impl Aura {
 
         let location = Point::from(to);
         let under = self.under(location);
-        if !self.pointer.is_grabbed() && under.window != self.hovered {
-            self.hovered = under.window;
-            if let Some(id) = under
-                .window
-                .filter(|_| self.config.input.focus_follows_mouse)
-            {
-                self.shell.hover(id);
-            }
+        // Not only when the cursor comes from another window: keys, menus, panels and new
+        // windows take the focus away from one that it never leaves.
+        let follows = self.config.input.focus_follows_mouse && !self.pointer.is_grabbed();
+        if let Some(id) = under.window.filter(|_| follows) {
+            self.shell.hover(id);
+            self.focused_layer = None;
         }
         self.point_at(location, &under, time);
         self.needs_redraw |=

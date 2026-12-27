@@ -60,6 +60,9 @@ headings that have no entries for a release.
   to take a window out.
 - Rules in the configuration for the windows of certain programs: the workspace
   they open on, and whether they float, where, and how large.
+- The window under the cursor gets the focus whenever the cursor moves, also after a key,
+  a menu, a panel or a new window has taken it away. `focus-follows-mouse = false` under
+  `[input]` leaves that to clicks and keys.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that

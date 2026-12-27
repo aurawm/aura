@@ -136,8 +136,6 @@ pub struct Aura {
     pub drag_icon: Option<WlSurface>,
     /// A panel that was clicked and wants to be typed into.
     pub focused_layer: Option<LayerSurface>,
-    /// The window the pointer was over when it last moved.
-    pub hovered: Option<WindowId>,
     pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// When fingers on a touchpad that carry a window moved last.
     pub carried_by_fingers: Option<f64>,
@@ -258,7 +256,6 @@ impl Aura {
             pointer,
             drag_icon: None,
             focused_layer: None,
-            hovered: None,
             pointer_focus: None,
             carried_by_fingers: None,
             captured_keys: HashSet::new(),
@@ -533,7 +530,6 @@ impl Aura {
         if self.pointer.is_grabbed() {
             return;
         }
-        self.hovered = under.window;
         if under.surface != self.pointer_focus {
             self.point_at(location, &under, self.milliseconds());
         }
