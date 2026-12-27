@@ -894,12 +894,33 @@ impl Shell {
         }
     }
 
-    /// Makes a window part of a cell where it can be seen. If it is a tile, it still needs
-    /// a place in the tree.
+    /// Makes a window part of a cell where it can be seen once it has the focus. If it is a
+    /// tile, it still needs a place in the tree.
     fn move_to_cell(&mut self, id: WindowId, index: CellId) {
         self.detach(id);
-        self.cells[index].fullscreen = None;
         self.known(id).cell = index;
+        self.make_way(id);
+    }
+
+    /// Ends the fullscreen of another window that would hide this one. One that floats can
+    /// be in front of it instead.
+    fn make_way(&mut self, id: WindowId) -> bool {
+        let window = &self.windows[&id];
+        let is_tile = window.floating.is_none();
+        let large = &mut self.cells[window.cell].fullscreen;
+        large.take_if(|large| is_tile && large.id != id).is_some()
+    }
+
+    /// Whether another window of the same cell is fullscreen and in front of this one. Among
+    /// tabs it goes from one to the other, so none of them is behind it.
+    fn is_behind_fullscreen(&self, id: WindowId) -> bool {
+        let window = &self.windows[&id];
+        let place = |id| self.stack.iter().position(|other| *other == id);
+        let cell = &self.cells[window.cell];
+        cell.fullscreen.is_some_and(|large| match window.floating {
+            Some(_) => place(id) < place(large.id),
+            None => !cell.tree.tabs(id).contains(&large.id),
+        })
     }
 
     // --- focus -------------------------------------------------------------
@@ -908,9 +929,9 @@ impl Shell {
         self.cells[self.active_cell()].focus.last().copied()
     }
 
-    /// Focuses a window and brings it to the front.
+    /// Focuses a window and brings it to the front, even if another one is fullscreen.
     pub fn focus(&mut self, id: WindowId) {
-        self.hover(id);
+        self.give_focus(id);
         self.raise(id);
     }
 
@@ -921,17 +942,25 @@ impl Shell {
         }
     }
 
-    /// Focuses a window but leaves it where it is in the stack. If it is a tab
-    /// behind another one, it is shown now.
+    /// Focuses a window that is pointed at, but leaves it where it is in the stack. That
+    /// is not meant if only an edge of it looks out from behind a fullscreen one.
     pub fn hover(&mut self, id: WindowId) {
+        if self.windows.contains_key(&id) && !self.is_behind_fullscreen(id) {
+            self.give_focus(id);
+        }
+    }
+
+    /// If it is a tab behind another one, it is shown now.
+    fn give_focus(&mut self, id: WindowId) {
         let Some(window) = self.windows.get(&id).filter(|w| w.closing.is_none()) else {
             return;
         };
         let (index, covered) = (window.cell, window.covered);
         self.cells[index].promote(id);
         self.active_screen = self.workspaces[index.workspace].screen;
+        let was_hidden = self.make_way(id);
         // One in the hand does not know that another tab is shown in its place.
-        if covered || self.is_dragging(id) {
+        if covered || was_hidden || self.is_dragging(id) {
             self.arrange();
         }
         if self.is_overview {
@@ -994,13 +1023,12 @@ impl Shell {
     ) -> Option<WindowId> {
         // Whatever a fullscreen window covers cannot be seen. In the overview the other cells
         // can, but one after the other.
-        let hidden = |window: &Window| {
-            self.cells[window.cell].fullscreen.is_some()
-                || self.view(window.cell.workspace) != window.cell
+        let hidden = |id: WindowId, window: &Window| {
+            self.is_behind_fullscreen(id) || self.view(window.cell.workspace) != window.cell
         };
         let windows: Vec<_> = (self.windows.iter())
             .filter(|(id, w)| {
-                let seen = w.visible && w.closing.is_none() && !hidden(w);
+                let seen = w.visible && w.closing.is_none() && !hidden(**id, w);
                 **id == from || (seen && counts(**id))
             })
             .map(|(id, window)| (*id, window.slot))
@@ -1225,10 +1253,9 @@ impl Shell {
         let cell = &mut self.cells[window.cell];
         cell.fullscreen = next;
         if next.is_some() {
-            if window.covered {
-                cell.promote(id);
-            }
-            // Floating windows go below it, until somebody wants to see them.
+            // Nobody could see any more what else has the focus. Floating windows go below
+            // it, until somebody wants to see them.
+            cell.promote(id);
             self.raise(id);
         }
         self.arrange();
@@ -1340,11 +1367,9 @@ impl Shell {
         } else {
             cell.tree.insert(id, &place);
         }
-        let joined = cell.tree.tabs(id);
-        if (cell.fullscreen).is_some_and(|fullscreen| joined.contains(&fullscreen.id)) {
-            cell.fullscreen = None;
-        }
-        cell.promote(id);
+        self.make_way(id);
+        self.cells[index].promote(id);
+        self.raise(id);
         self.keep_in_place(id, before);
     }
 

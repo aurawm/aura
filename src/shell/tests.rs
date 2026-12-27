@@ -1760,6 +1760,21 @@ fn a_window_dropped_on_another_screen_leaves_no_fullscreen_behind() {
 }
 
 /// Whatever happens in whatever order, no window may get lost or overlap.
+/// Cells in which nobody can see what has the focus, because another window is fullscreen
+/// and in front of it once both have landed.
+fn blind_cells(shell: &Shell) -> Vec<CellId> {
+    let place = |id| shell.stack.iter().position(|other| *other == id);
+    let is_blind = |index: &CellId| {
+        let cell = &shell.cells[*index];
+        let (Some(large), Some(focused)) = (cell.fullscreen, cell.focus.last().copied()) else {
+            return false;
+        };
+        let floats = shell.windows[&focused].is_floating();
+        large.id != focused && !(floats && place(focused) > place(large.id))
+    };
+    CellId::all().filter(is_blind).collect()
+}
+
 #[test]
 fn random_use_keeps_the_shell_consistent() {
     use_at_random(false);
@@ -1895,6 +1910,11 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
         for (i, screen) in shell.screens.iter().enumerate() {
             assert_eq!(shell.workspaces[screen.workspace].screen, i, "step {step}");
         }
+        assert_eq!(
+            blind_cells(shell),
+            [],
+            "step {step}: the focus cannot be seen"
+        );
         let active = &shell.screens[shell.active_screen];
         let middle = shell.middle().expect("there is a screen");
         assert!(active.area.contains(middle), "step {step}: {middle:?}");
@@ -2678,4 +2698,58 @@ fn a_workspace_that_is_left_while_fingers_pull_at_it_still_goes_to_a_cell() {
     desk.wait(2.0);
     assert!(desk.shell.camera(0).is_plain());
     desk.assert_at_rest();
+}
+
+#[test]
+fn what_has_the_focus_is_not_behind_a_fullscreen_window() {
+    for kind in [Pseudo, Real] {
+        // A program that brings up a tile ends the fullscreen of another one.
+        let mut desk = Desk::new(2);
+        desk.shell.set_fullscreen(WindowId(1), Some(kind));
+        desk.shell.show(WindowId(2));
+        assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+        assert!(!desk.shell.is_fullscreen(WindowId(1)));
+        assert_eq!(desk.slots(), [LEFT, RIGHT]);
+
+        // One that floats comes to the front instead.
+        let floating = desk.open(Some(vec2(300.0, 200.0)));
+        desk.shell.set_fullscreen(WindowId(1), Some(kind));
+        assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+        assert_eq!(desk.shell.window_at(SCREEN.center()), Some(WindowId(1)));
+        desk.shell.show(floating);
+        assert_eq!(desk.shell.focused(), Some(floating));
+        assert_eq!(desk.shell.window_at(SCREEN.center()), Some(floating));
+        assert!(desk.shell.is_fullscreen(WindowId(1)));
+
+        // A program that covers everything gets the focus along with that.
+        desk.shell.set_fullscreen(WindowId(1), None);
+        desk.shell.focus(WindowId(2));
+        desk.shell.request_fullscreen(WindowId(1), Some(kind));
+        assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+
+        // Nobody means a window of which only the edge looks out behind it.
+        desk.shell.hover(floating);
+        desk.shell.hover(WindowId(2));
+        assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+        assert!(desk.shell.is_fullscreen(WindowId(1)));
+    }
+}
+
+#[test]
+fn a_window_sent_to_a_fullscreen_one_can_be_seen_there() {
+    let mut desk = Desk::new(1);
+    desk.shell.set_fullscreen(WindowId(1), Some(Pseudo));
+    desk.shell.switch_to(3);
+    let floating = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.send_to(0);
+    let tile = desk.open(None);
+    desk.shell.switch_to(0);
+    assert_eq!(desk.shell.focused(), Some(floating));
+    assert!(desk.shell.is_fullscreen(WindowId(1)));
+    desk.shell.switch_to(3);
+    desk.shell.focus(tile);
+    desk.shell.send_to(0);
+    desk.shell.switch_to(0);
+    assert_eq!(desk.shell.focused(), Some(tile));
+    assert!(!desk.shell.is_fullscreen(WindowId(1)));
 }

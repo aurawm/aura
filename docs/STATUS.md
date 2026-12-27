@@ -39,7 +39,8 @@ than people, and there is no release.
   default.
 - **Fullscreen**, both kinds, next to waybar. A test program wrote down its sizes and
   what it was told. Firefox kept its toolbar when a key made it larger, hid it when it
-  went fullscreen by itself, and went back to the size it had before.
+  went fullscreen by itself, and went back to the size it had before. A program that
+  activated its window with a token could be seen, and got the keys.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No

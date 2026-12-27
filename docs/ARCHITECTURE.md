@@ -163,7 +163,9 @@ would have as the only tile, with everything that comes with a slot. In real
 fullscreen it covers the screen and is drawn without a frame. The shell also keeps
 who wanted it, the user or the program. A program is told that it is fullscreen if it
 asked or has the whole screen. If only the user has made its window larger, it keeps
-its controls, and does not notice more than a new size.
+its controls, and does not notice more than a new size. What has the focus of a cell can
+always be seen: it is the fullscreen window or floats in front of it. `Shell::make_way`
+ends the fullscreen for any other window that gets the focus.
 
 **Resizing by hand.** The hand remembers the boundary it holds, and the layout it left
 behind when it moved last. If that is not what it finds, somebody else has changed it: a

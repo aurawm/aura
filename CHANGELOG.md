@@ -101,6 +101,9 @@ headings that have no entries for a release.
   move and resize them. An empty workspace opens on the monitor from which you send a
   window there. A floating window always stays within reach, whether you or its program
   change its size or place.
+- The focus never goes to a window that a fullscreen one hides. If a program brings up such
+  a tile, or you send one there, it ends the fullscreen. A floating window comes to the
+  front instead, also of a window that has the whole screen.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
   "real"` under `[layout]` makes that the default. A launcher comes up in front of either.

@@ -503,8 +503,12 @@ impl Director<'_> {
         if let Some(id) = fullscreen
             && shell.body(id).is_some_and(|body| !body.is_awake())
             && shell.camera_of(id).is_plain()
-            && self.fullscreen(id)
+            && let Some(root) = self.root_of(id)
         {
+            for front in grounded.iter().take_while(|other| **other != id) {
+                self.lone(*front, Behind::Everything);
+            }
+            self.fullscreen(&root);
             return self.scene.len();
         }
 
@@ -746,18 +750,20 @@ impl Director<'_> {
         self.scene.push(sheet.into());
     }
 
+    /// The surface of a window, and where its contents begin on that.
+    fn root_of(&self, id: WindowId) -> Option<(WlSurface, Vec2)> {
+        let window = self.apps.get(&id)?.window.as_ref()?;
+        Some((
+            window.wl_surface()?.into_owned(),
+            window.geometry().loc.into(),
+        ))
+    }
+
     /// Shows a window without anything of ours around it, which allows the
     /// hardware to put it on the screen without us copying it.
-    fn fullscreen(&mut self, id: WindowId) -> bool {
-        let window = self.apps.get(&id).and_then(|app| app.window.clone());
-        let Some(window) = window else { return false };
-        let Some(root) = window.wl_surface() else {
-            return false;
-        };
-        let at = self.screen.area.min() - window.geometry().loc.into();
-        self.surface(&root, at);
+    fn fullscreen(&mut self, (surface, contents): &(WlSurface, Vec2)) {
+        self.surface(surface, self.screen.area.min() - *contents);
         self.cover(self.stage.curtain.clone(), Color32F::BLACK);
-        true
     }
 
     /// How wide the border of a window is, in physical px.
