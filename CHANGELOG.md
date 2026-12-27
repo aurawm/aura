@@ -32,7 +32,7 @@ headings that have no entries for a release.
   says how much, and 0 turns it off.
 - Windows without the focus are more transparent and darker than the one with it.
   `focused-opacity`, `unfocused-opacity` and `unfocused-dim` under `[theme]` say how
-  much. Borders stay opaque.
+  much. Borders stay opaque, and a window in your hand looks focused on every monitor.
 - A new window fades in while it grows to its size.
 - A picture behind the windows, with `wallpaper` under `[theme]`, and one of its own for
   each screen. It covers the screen, fits into it, keeps its size or repeats.
