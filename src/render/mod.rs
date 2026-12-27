@@ -784,7 +784,10 @@ impl Director<'_> {
         let full_border = self.border();
         // Whoever pulls at an edge wants to see what comes of it, and not what was before.
         let gradual = !self.shell.is_resizing(id);
-        let Some(App { window, picture }) = self.apps.get_mut(&id) else {
+        let Some(App {
+            window, picture, ..
+        }) = self.apps.get_mut(&id)
+        else {
             return;
         };
         let mut changed = Vec::new();

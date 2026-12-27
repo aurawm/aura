@@ -43,7 +43,7 @@ use crate::bars::Bar;
 use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
-use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
+use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
 use crate::lock::Lock;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
@@ -60,6 +60,8 @@ pub struct App {
     /// `None` once the client is gone and only the picture is left.
     pub window: Option<Window>,
     pub picture: Picture,
+    /// The output it was told to draw for, and the scale of that.
+    draws_for: Option<(Output, f64)>,
 }
 
 impl App {
@@ -317,6 +319,10 @@ impl Aura {
         info!("output {} is gone", output.name());
         self.shell.remove_screen(&output.name());
         self.outputs.retain(|other| other != output);
+        for panel in layer_map_for_output(output).layers() {
+            // Or a launcher would wait forever for keys that go elsewhere.
+            panel.layer_surface().send_close();
+        }
         if let Some(lock) = &mut self.lock {
             lock.remove_output(output);
         }
@@ -329,6 +335,11 @@ impl Aura {
     /// Has to be called when the mode, the scale or the position of an output changes.
     pub fn arrange_output(&mut self, output: &Output) {
         self.arrange_panels(output);
+        for panel in layer_map_for_output(output).layers() {
+            // Not every one of them gets another size and draws again because of that.
+            let surface = panel.wl_surface();
+            with_states(surface, |states| announce_scale(surface, states, output));
+        }
         if let Some(lock) = &self.lock {
             lock.arrange(output, area(output));
         }
@@ -413,6 +424,7 @@ impl Aura {
             App {
                 window: Some(window),
                 picture: Picture::default(),
+                draws_for: None,
             },
         );
         if self.shell.focused() == Some(id) {
@@ -704,11 +716,32 @@ impl Aura {
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 
+        self.announce_outputs();
         for (id, app) in &self.apps {
             self.describe(*id);
             if let Some(toplevel) = app.toplevel() {
                 toplevel.send_pending_configure();
             }
+        }
+    }
+
+    /// Tells windows that are on another output now, or at another scale, to draw for that.
+    /// One that keeps its size has no other reason to draw again.
+    fn announce_outputs(&mut self) {
+        let outdated = |(id, app): (&WindowId, &App)| {
+            let output = self.output_of(*id)?;
+            let now = (output.clone(), output.current_scale().fractional_scale());
+            (app.draws_for.as_ref() != Some(&now)).then_some((*id, now))
+        };
+        let outdated: Vec<_> = self.apps.iter().filter_map(outdated).collect();
+        for (id, now) in outdated {
+            let Some(app) = self.apps.get_mut(&id) else {
+                continue;
+            };
+            if let Some(window) = &app.window {
+                announce_output(window, &now.0, &self.outputs);
+            }
+            app.draws_for = Some(now);
         }
     }
 

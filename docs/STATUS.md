@@ -77,6 +77,12 @@ than people, and there is no release.
   closes, tiles that get another size, tabs, and a menu that closes. Notifications of
   dunst slid in and faded out, and slurp was left alone. In the virtual machine windows
   were carried across two monitors, one of which was unplugged, but no panels were tried.
+  Later a test program had panels on both: the one on the lost monitor was told to close,
+  and so was one that a program wanted to open there afterwards. wofi and rofi came up in
+  front of a window with the whole screen, and showed what was typed.
+- **Monitors of different scale**, in the virtual machine: a test program was told the new
+  scale when its window was carried from one to the other, and it and a panel when the
+  configuration was reloaded with another one.
 - **Windows that have not filled their new size**, with terminals one can see through, a
   bright one, and a program that keeps its size and changes its colour. Splitting, moving,
   opening and dropping were filmed, and what was missing had the colour of the window. In
@@ -206,7 +212,7 @@ than people, and there is no release.
   settings on real devices, and the lights of keyboards.
 - What impacts sound like to somebody who listens, and on real speakers. Only
   measurements of them were looked at. PulseAudio itself, instead of PipeWire.
-- Carrying a window between monitors of different scale.
+- What real programs look like while they are carried between monitors of different scale.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.
 - Locking the screen with gtklock or waylock, and before the computer sleeps.

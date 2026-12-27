@@ -760,10 +760,15 @@ impl WlrLayerShellHandler for Aura {
         _layer: Layer,
         namespace: String,
     ) {
-        let wanted = output.as_ref().and_then(Output::from_resource);
-        let Some(output) = wanted.or_else(|| self.active_output().cloned()) else {
-            surface.send_close();
-            return;
+        let output = match &output {
+            // It may have been unplugged in the meantime.
+            Some(output) => {
+                Output::from_resource(output).filter(|output| self.outputs.contains(output))
+            }
+            None => self.active_output().cloned(),
+        };
+        let Some(output) = output else {
+            return surface.send_close();
         };
         let panel = LayerSurface::new(surface, namespace);
         if let Err(err) = layer_map_for_output(&output).map_layer(&panel) {
