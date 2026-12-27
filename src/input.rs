@@ -18,7 +18,7 @@ use smithay::input::keyboard::{
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
     GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
-    GestureSwipeUpdateEvent, GrabStartData,
+    GestureSwipeUpdateEvent, GrabStartData, RelativeMotionEvent,
 };
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -153,9 +153,14 @@ impl Aura {
         match event {
             InputEvent::Keyboard { event } => self.on_key::<B>(&event),
             InputEvent::PointerMotion { event } => {
-                let to = self.pointer.current_location() + event.delta();
-                self.on_motion(to, event.time_msec());
+                let by = RelativeMotionEvent {
+                    delta: event.delta(),
+                    delta_unaccel: event.delta_unaccel(),
+                    utime: event.time(),
+                };
+                self.on_mouse(&by, event.time_msec());
             }
+            InputEvent::PointerMotionAbsolute { .. } if self.is_cursor_leashed() => {}
             InputEvent::PointerMotionAbsolute { event } => {
                 if let Some(screen) = self.shell.screens().first() {
                     let area = screen.area;
@@ -557,7 +562,7 @@ impl Aura {
 
     // --- pointer -----------------------------------------------------------
 
-    fn on_motion(&mut self, to: Point<f64, Logical>, time: u32) {
+    pub fn on_motion(&mut self, to: Point<f64, Logical>, time: u32) {
         let Some(screen) = self.shell.screen_at(to.into()) else {
             return;
         };

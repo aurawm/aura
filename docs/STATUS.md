@@ -195,6 +195,10 @@ than people, and there is no release.
   uses the shell at random does all of that as well, and passed with 200 more seeds.
 - **Lists of windows** with waybar 0.16.0 and rofi, by clicking and typing, and with a
   test program that asks for everything the protocol has.
+- **Locking the cursor**, in the virtual machine: a test program heard how the mouse moved
+  while the cursor stayed, also with a button held. Keys and the overview freed it, it was
+  locked again afterwards, and went on from where the program said. Kept inside a part of
+  a window, it got to the edges and along them.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -217,7 +221,8 @@ than people, and there is no release.
 - The windows of the scratchpad come and go together. None can be called by name.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
-- Games cannot lock the pointer.
+- Games cannot have the keys that aura uses, and in a window of another desktop they cannot
+  lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
   tablets do nothing.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -240,7 +245,7 @@ than people, and there is no release.
 - Whether text in unfocused windows is comfortable to read for hours, on bright
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.
-- Games and video players in pseudo fullscreen.
+- Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Docks other than the taskbar of waybar.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.

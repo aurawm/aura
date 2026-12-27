@@ -27,6 +27,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod layout;
+mod leash;
 mod lock;
 mod notices;
 mod panels;

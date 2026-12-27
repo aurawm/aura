@@ -42,6 +42,7 @@ use smithay::wayland::input_method::{
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::pointer_gestures::PointerGesturesState;
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::selection::data_device::{
@@ -53,6 +54,7 @@ use smithay::wayland::selection::primary_selection::{
     PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
 };
 use smithay::wayland::selection::wlr_data_control;
+use smithay::wayland::relative_pointer::RelativePointerManagerState;
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
@@ -115,6 +117,8 @@ impl Protocols {
         SinglePixelBufferState::new::<Aura>(display);
         CursorShapeManagerState::new::<Aura>(display);
         PointerGesturesState::new::<Aura>(display);
+        PointerConstraintsState::new::<Aura>(display);
+        RelativePointerManagerState::new::<Aura>(display);
         TextInputManagerState::new::<Aura>(display);
         InputMethodManagerState::new::<Aura, _>(display, |_| true);
         VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
@@ -944,6 +948,8 @@ smithay::delegate_layer_shell!(Aura);
 smithay::delegate_seat!(Aura);
 smithay::delegate_cursor_shape!(Aura);
 smithay::delegate_pointer_gestures!(Aura);
+smithay::delegate_pointer_constraints!(Aura);
+smithay::delegate_relative_pointer!(Aura);
 smithay::delegate_text_input_manager!(Aura);
 smithay::delegate_input_method_manager!(Aura);
 smithay::delegate_data_device!(Aura);

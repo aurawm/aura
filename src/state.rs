@@ -152,7 +152,8 @@ pub struct Aura {
     pub menu: Option<Menu>,
     /// A panel that was clicked and wants to be typed into.
     pub focused_layer: Option<LayerSurface>,
-    pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
+    /// The surface under the cursor, and where its corner is.
+    pub pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// When fingers on a touchpad that carry a window moved last.
     pub carried_by_fingers: Option<f64>,
     /// Whether a program hears of the fingers that move on a touchpad together.
@@ -695,6 +696,7 @@ impl Aura {
         self.check_menu();
         self.update_keyboard_focus();
         self.update_pointer_focus();
+        self.check_leash();
         if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {
             self.backend.queue_redraw();
         }
