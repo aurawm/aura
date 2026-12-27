@@ -348,6 +348,13 @@ impl Shell {
             || self.windows.values().any(|window| window.opening.is_some())
     }
 
+    /// Whether a hand can take hold of a window. A program that asks for it may be late,
+    /// and nobody would know what became of a window that has left the screen.
+    fn is_at_hand(&self, id: WindowId) -> bool {
+        (self.windows.get(&id))
+            .is_some_and(|w| w.closing.is_none() && self.workspace(w.workspace).is_shown)
+    }
+
     /// Whether there is one window that moves, and only one.
     pub fn is_one_moving(&self) -> bool {
         let bodies = self.windows.keys().filter_map(|id| self.world.body(*id));
@@ -931,7 +938,9 @@ impl Shell {
     /// neighbour or divide it, as [`Tree::shift`] says. At the edge of a screen they go
     /// on to the next one. Says whether there is a window to move.
     pub fn move_side(&mut self, side: Side) -> bool {
-        let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
+        // Nobody would see it behind a fullscreen window. Hyprland does not move one either.
+        let is_free = |id: &WindowId| !self.is_dragging(*id) && !self.is_fullscreen(*id);
+        let Some(id) = self.focused().filter(is_free) else {
             return false;
         };
         let index = self.windows[&id].workspace;
@@ -940,7 +949,7 @@ impl Shell {
             if let Some(screen) = self.screen_at(rect.center()) {
                 self.move_to_workspace(id, self.screens[screen].workspace);
             }
-            self.windows.get_mut(&id).expect("focused").floating = Some(rect);
+            self.float(id, rect);
         } else if self.workspaces[index].tree.tabs(id).len() > 1 {
             let tree = &mut self.workspaces[index].tree;
             if let Some(place) = tree.remove(id) {
@@ -1041,12 +1050,21 @@ impl Shell {
 
     /// Called when a floating client picks a new size for itself.
     pub fn resize_floating(&mut self, id: WindowId, size: Vec2) {
-        if let Some(rect) = self.windows.get_mut(&id).and_then(|w| w.floating.as_mut())
+        if let Some(rect) = self.windows.get(&id).and_then(|window| window.floating)
             && rect.size() != size
         {
-            *rect = Rect::from_min_size(rect.min(), size);
+            self.float(id, Rect::from_min_size(rect.min(), size));
             self.arrange();
         }
+    }
+
+    /// Gives a floating window its place on the screen it is on, or the closest one where
+    /// enough of it can be seen to take hold of it. Says which one that is.
+    fn float(&mut self, id: WindowId, rect: Rect) -> Rect {
+        let screen = self.screen_of(id).and_then(|index| self.screens.get(index));
+        let rect = screen.map_or(rect, |screen| reachable(rect, screen.usable));
+        self.windows.get_mut(&id).expect("caller checked").floating = Some(rect);
+        rect
     }
 
     /// What the user wants, which is also what happens.
@@ -1398,6 +1416,20 @@ impl Shell {
         }
         Outcome { closed, impacts }
     }
+}
+
+/// Moves a window so far that enough of it stays on screen to grab it again.
+fn reachable(rect: Rect, screen: Rect) -> Rect {
+    let keep = vec2(REACHABLE.min(rect.w), REACHABLE.min(rect.h));
+    let min = screen.min() - rect.size() + keep;
+    let max = screen.max() - keep;
+    Rect::from_min_size(
+        vec2(
+            rect.x.clamp(min.x, max.x.max(min.x)),
+            rect.y.clamp(min.y, max.y.max(min.y)),
+        ),
+        rect.size(),
+    )
 }
 
 /// Recent cursor positions, to know how fast it was moving when a button was

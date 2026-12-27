@@ -163,6 +163,12 @@ who wanted it, the user or the program. A program is told that it is fullscreen 
 asked or has the whole screen. If only the user has made its window larger, it keeps
 its controls, and does not notice more than a new size.
 
+**Resizing by hand.** The hand remembers the boundary it holds, and the layout it left
+behind when it moved last. If that is not what it finds, somebody else has changed it: a
+key, or a program that opened or closed a window. Then it takes hold again where
+the window is now, because the boundary may be another one. A window that nobody can see
+any more slips out of the hand.
+
 **A sound.** While a window is in the hand or in the air, a thread keeps a
 connection to the sound server open and plays silence, so that the sound card is
 awake when something hits. A second after the last of it the thread hangs up. The

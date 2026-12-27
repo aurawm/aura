@@ -1206,6 +1206,151 @@ fn a_resize_moves_only_the_edge_in_the_hand() {
     desk.assert_at_rest();
 }
 
+/// Programs open and close windows, and keys move them, while one is held at a corner.
+#[test]
+fn a_resize_goes_on_from_where_the_windows_are_by_then() {
+    let changes: [fn(&mut Shell); 9] = [
+        |shell| _ = shell.open(0, None),
+        |shell| shell.close(WindowId(1)),
+        |shell| shell.close(WindowId(3)),
+        |shell| _ = shell.move_side(Side::Left),
+        |shell| _ = shell.move_side(Side::Top),
+        |shell| _ = shell.join_side(Side::Left),
+        |shell| shell.toggle_split(),
+        |shell| shell.toggle_floating(WindowId(2)),
+        |shell| shell.resize_side(Side::Left),
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        for (corner, floats) in [(0.1, false), (0.9, false), (0.1, true), (0.9, true)] {
+            let mut desk = Desk::new(4);
+            if floats {
+                desk.shell.toggle_floating(WindowId(2));
+            }
+            let start = desk.slot(2).at(vec2(corner, corner));
+            let cursor = start + vec2(120.0, 90.0);
+            desk.shell.begin_resize(WindowId(2), start);
+            desk.shell.resize_to(cursor);
+            change(&mut desk.shell);
+            let before = desk.slots();
+            desk.shell.resize_to(cursor);
+            assert_eq!(desk.slots(), before, "{index}: the cursor has not moved");
+
+            desk.shell.resize_to(cursor + vec2(5.0, 5.0));
+            let window = desk.shell.window(WindowId(2)).unwrap();
+            let tree = &desk.shell.workspaces[0].tree;
+            assert_eq!(tree.contains(WindowId(2)), !window.is_floating());
+            for (before, after) in before.iter().zip(desk.slots()) {
+                let by = (after.min() - before.min()).length();
+                let by = by.max((after.max() - before.max()).length());
+                assert!(by < 10.0, "{index}: {before:?} became {after:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_that_nobody_sees_slips_out_of_the_hand() {
+    let changes: [fn(&mut Shell); 3] = [
+        |shell| shell.send_to(3),
+        |shell| _ = shell.switch_to(3),
+        |shell| shell.set_fullscreen(WindowId(2), Some(Pseudo)),
+    ];
+    for change in changes {
+        let mut desk = Desk::new(3);
+        let start = desk.slot(2).at(vec2(0.1, 0.9));
+        desk.shell.begin_resize(WindowId(2), start);
+        change(&mut desk.shell);
+        let before = desk.slots();
+        desk.shell.resize_to(start + vec2(200.0, -200.0));
+        assert_eq!(desk.slots(), before);
+        assert!(!desk.shell.is_resizing(WindowId(2)));
+    }
+}
+
+#[test]
+fn nobody_takes_hold_of_a_window_that_has_left_the_screen() {
+    // A program may ask for it, and be late.
+    for floating in [None, Some(vec2(300.0, 200.0))] {
+        for by_edge in [false, true] {
+            let mut desk = Desk::new(2);
+            let id = desk.open(floating);
+            desk.wait(1.0);
+            let point = desk.slot(id.0).at(vec2(0.4, 0.4));
+            desk.shell.switch_to(1);
+            desk.wait(FRAME);
+            match by_edge {
+                false => desk.shell.begin_drag(id, point, desk.now),
+                true => desk.shell.begin_resize(id, point),
+            }
+            assert!(!desk.shell.is_dragging(id) && !desk.shell.is_resizing(id));
+            desk.shell.end_drag(desk.now);
+            desk.shell.end_resize();
+            desk.wait(2.0);
+            desk.assert_at_rest();
+        }
+    }
+}
+
+#[test]
+fn a_floating_window_stays_within_reach() {
+    let changes: [fn(&mut Desk, WindowId); 3] = [
+        |desk, _| {
+            for _ in 0..20 {
+                desk.shell.resize_side(Side::Left);
+                desk.shell.resize_side(Side::Top);
+            }
+        },
+        |desk, id| {
+            // All that one can see of it is pushed back to the edge of the screen.
+            let slot = desk.slot(id.0);
+            desk.shell.begin_resize(id, slot.nearest(SCREEN.center()));
+            desk.shell.resize_to(SCREEN.nearest(slot.center()));
+            desk.shell.end_resize();
+        },
+        |desk, id| desk.shell.resize_floating(id, vec2(90.0, 90.0)),
+    ];
+    for side in [Side::Left, Side::Right, Side::Top, Side::Bottom] {
+        for change in changes {
+            let mut desk = Desk::new(1);
+            let id = desk.open(Some(vec2(400.0, 300.0)));
+            for _ in 0..60 {
+                desk.shell.move_side(side);
+            }
+            assert!(!SCREEN.contains(desk.slot(id.0).center()), "{side:?}");
+            for _ in 0..2 {
+                let slot = desk.slot(id.0);
+                let (min, max) = (slot.min(), slot.max());
+                let w = max.x.min(SCREEN.max().x) - min.x.max(SCREEN.x);
+                let h = max.y.min(SCREEN.max().y) - min.y.max(SCREEN.y);
+                assert!(w.min(h) >= REACHABLE, "{side:?}: {slot:?}");
+                change(&mut desk, id);
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_change_nothing_behind_a_fullscreen_window() {
+    for kind in [Pseudo, Real] {
+        for floats in [false, true] {
+            let mut desk = Desk::new(3);
+            if floats {
+                desk.shell.toggle_floating(WindowId(1));
+            }
+            desk.shell.focus(WindowId(1));
+            let before = desk.slots();
+            desk.shell.set_fullscreen(WindowId(1), Some(kind));
+            desk.shell.resize_side(Side::Right);
+            desk.shell.toggle_split();
+            assert!(!desk.shell.move_side(Side::Right), "there is nowhere to go");
+            assert!(desk.shell.is_fullscreen(WindowId(1)));
+            desk.shell.set_fullscreen(WindowId(1), None);
+            assert_eq!(desk.slots(), before);
+        }
+    }
+}
+
+/// aura draws only as long as something is going on, and nothing happens without that.
 /// Two windows in one slot that fills the screen. The second one is shown.
 fn desk_with_tabs() -> Desk {
     let mut desk = Desk::with_preview(true, 2);

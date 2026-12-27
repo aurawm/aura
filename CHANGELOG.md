@@ -69,7 +69,8 @@ headings that have no entries for a release.
   under it, across its longer side. `move` takes a tile past its neighbour or into what
   is next to it. At the edge of the screen it takes a tile past what is beside it, or
   above or below it, up to the whole width or height. Resizing moves only the edge in
-  your hand, and `mod+v` puts two tiles above each other or side by side.
+  your hand, and `mod+v` puts two tiles above each other or side by side. If windows open,
+  close or change places while you pull at an edge, it goes on from where it is by then.
 - While a tile is carried the others close the gap and wait until it is dropped. With
   `drop-preview = true` under `[layout]` they make room under the cursor instead, and
   an outline shows where it would land.
@@ -97,10 +98,12 @@ headings that have no entries for a release.
 - The cursor moves along with its monitor when monitors are rearranged, and goes to the
   focused window when its monitor is unplugged.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
-  move and resize them.
+  move and resize them. A floating window always stays within reach, whether you or its
+  program change its size or place.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
-  "real"` under `[layout]` makes that the default.
+  "real"` under `[layout]` makes that the default. Keys do not move or resize a fullscreen
+  window, nor the tiles that it hides.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and
   position can be configured.
 - Notifications, screen sharing and other services that D-Bus or systemd start find

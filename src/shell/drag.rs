@@ -8,7 +8,7 @@
 //! spot it was torn out of stays reserved, so changing your mind there never scrambles
 //! the layout.
 
-use super::{REACHABLE, Shell, Tabs, Trail, WindowId};
+use super::{Shell, Tabs, Trail, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::Place;
 use crate::physics::Impact;
@@ -80,17 +80,15 @@ impl Shell {
     }
 
     pub fn begin_drag(&mut self, id: WindowId, cursor: Vec2, now: f64) {
-        self.set_fullscreen(id, None);
-        if self.drag.is_none() {
-            // A tab has to be shown before it can be held.
-            self.focus(id);
+        if self.drag.is_some() || !self.is_at_hand(id) {
+            return;
         }
+        self.set_fullscreen(id, None);
+        // A tab has to be shown before it can be held.
+        self.focus(id);
         let (Some(window), Some(body)) = (self.windows.get(&id), self.world.body(id)) else {
             return;
         };
-        if window.closing.is_some() || self.drag.is_some() {
-            return;
-        }
         let hold = &self.world.params().hold;
         let uv = body.upright_rect().uv_of(cursor);
         let floating = window.is_floating();
@@ -183,9 +181,8 @@ impl Shell {
             body.glide(usable);
         }
         self.move_to_workspace(id, workspace);
-        let window = self.windows.get_mut(&id).expect("caller checked");
-        window.slot = reachable(rect, usable);
-        window.floating = Some(window.slot);
+        let slot = self.float(id, rect);
+        self.windows.get_mut(&id).expect("caller checked").slot = slot;
     }
 
     fn tear_out(&mut self) {
@@ -346,18 +343,4 @@ impl Shell {
             (_, target) => drag.candidate = target.map(|target| (target, now)),
         }
     }
-}
-
-/// Moves a window so far that enough of it stays on screen to grab it again.
-fn reachable(rect: Rect, screen: Rect) -> Rect {
-    let keep = vec2(REACHABLE.min(rect.w), REACHABLE.min(rect.h));
-    let min = screen.min() - rect.size() + keep;
-    let max = screen.max() - keep;
-    Rect::from_min_size(
-        vec2(
-            rect.x.clamp(min.x, max.x.max(min.x)),
-            rect.y.clamp(min.y, max.y.max(min.y)),
-        ),
-        rect.size(),
-    )
 }
