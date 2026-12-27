@@ -21,10 +21,13 @@ use crate::physics::{MAX_SPEED, Travel};
 pub const GRID: usize = 3;
 /// All cells of a workspace.
 pub const CELLS: usize = GRID * GRID;
-/// Space between neighbouring cells and workspaces, in px.
-pub(super) const CELL_GAP: f64 = 80.0;
-/// How much of the screen the cells take up in the overview.
-const OVERVIEW_SHARE: f64 = 0.94;
+/// Space between neighbouring cells, and around all of them in the overview, in px of a
+/// cell that has the screen to itself.
+const CELL_GAP: f64 = 24.0;
+/// Space between neighbouring workspaces, in px.
+const WORKSPACE_GAP: f64 = 80.0;
+/// How far the shadow of a window reaches beyond it, in px.
+const SHADOW: f64 = 40.0;
 /// How far fingers have to scroll for one screen to the side, in what a touchpad calls px.
 /// Following them exactly would take the whole touchpad for less than that.
 pub(super) const SWIPE: f64 = 400.0;
@@ -181,11 +184,6 @@ pub(super) struct Scroll {
     trail: Trail,
 }
 
-/// From one cell to the next on a screen that covers `area`.
-fn pitch(area: Rect) -> Vec2 {
-    area.size() + vec2(CELL_GAP, CELL_GAP)
-}
-
 /// Where a workspace is that fingers have pulled to `at`: it resists beyond its last cell.
 fn resisted(at: Vec2) -> Vec2 {
     let resist = |at: f64| {
@@ -238,17 +236,30 @@ impl Shell {
         // Hidden workspaces wait next to the screen, in order.
         let shown = self.screens.get(workspace.screen).map(|s| s.workspace);
         let side = shown.map_or(Ordering::Equal, |shown| cell.workspace.cmp(&shown));
-        let all = (GRID + 1) as f64;
-        way.x = match (side, self.is_overview) {
-            (Ordering::Equal, _) => way.x,
-            // In the overview they have a longer way to go, or some would still be seen.
-            (Ordering::Less, true) => way.x - all,
-            (Ordering::Greater, true) => way.x + all,
+        let beside = self.area_around(cell.workspace).w + WORKSPACE_GAP;
+        // In the overview they have a longer way to go, or some would still be seen.
+        let all = GRID as f64;
+        let (cells, further) = match (side, self.is_overview) {
+            (Ordering::Equal, _) => (way.x, 0.0),
+            (Ordering::Less, true) => (way.x - all, -beside),
+            (Ordering::Greater, true) => (way.x + all, beside),
             // One that was only passing by must not go to where the screen is.
-            (Ordering::Less, false) => way.x.min(0.0) - 1.0,
-            (Ordering::Greater, false) => way.x.max(0.0) + 1.0,
+            (Ordering::Less, false) => (way.x.min(0.0), -beside),
+            (Ordering::Greater, false) => (way.x.max(0.0), beside),
         };
-        way.scale(pitch(self.area_around(cell.workspace)))
+        way.x = cells;
+        way.scale(self.pitch(cell.workspace)) + vec2(further, 0.0)
+    }
+
+    /// From one cell of a workspace to the next. What a bar takes up counts as space between
+    /// them.
+    pub(super) fn pitch(&self, workspace: usize) -> Vec2 {
+        let screen = self.screens.get(self.workspaces[workspace].screen);
+        let (area, usable) = screen.map_or((self.dark, self.dark), |s| (s.area, s.usable));
+        vec2(
+            area.w.max(usable.w + CELL_GAP),
+            area.h.max(usable.h + CELL_GAP),
+        )
     }
 
     /// The area that a window covers if it has the whole screen to itself.
@@ -271,7 +282,7 @@ impl Shell {
         let mut cell = self.view(workspace);
         let found = self.lies_at(workspace).find(point);
         if self.is_overview {
-            let (way, pitch) = (found - area.center(), pitch(area));
+            let (way, pitch) = (found - area.center(), self.pitch(workspace));
             let place = cell.place() + vec2(way.x / pitch.x, way.y / pitch.y);
             cell = CellId::closest(workspace, place);
         }
@@ -303,7 +314,7 @@ impl Shell {
         let Some(screen) = self.screens.get(self.workspaces[workspace].screen) else {
             return Camera::PLAIN;
         };
-        let pitch = pitch(screen.area);
+        let pitch = self.pitch(workspace);
         // From here on everything is relative to the first cell, in px.
         let view = self.view(workspace).place().scale(pitch);
         let looks_at = looks_at.scale(pitch);
@@ -314,9 +325,9 @@ impl Shell {
             };
         }
         let (corner, usable) = (screen.area.min(), screen.usable.size());
-        let all = usable + pitch * (GRID - 1) as f64;
-        let fits = (usable.x / all.x).min(usable.y / all.y);
-        let least = (fits * OVERVIEW_SHARE).max(0.01);
+        let around = vec2(CELL_GAP, CELL_GAP) * 2.0;
+        let all = usable + pitch * (GRID - 1) as f64 + around;
+        let least = (usable.x / all.x).min(usable.y / all.y).max(0.01);
         let middle = screen.usable.center() - corner;
         let middle_of_all = middle + pitch * ((GRID - 1) as f64 * 0.5);
         // One point can be seen in the same place all the way, so the cell grows out of
@@ -361,32 +372,31 @@ impl Shell {
     /// for shadows.
     pub(super) fn in_view(&self, workspace: usize) -> Rect {
         let area = self.area_around(workspace);
-        self.camera(workspace)
-            .find_rect(area)
-            .inset(-CELL_GAP * 0.5)
+        self.camera(workspace).find_rect(area).inset(-SHADOW)
     }
 
-    /// Where the cells of a screen can be seen in the overview, and whether it is the one
-    /// that will have the screen to itself, or that a window in the hand would go to. The
-    /// last number is how far away they are, from 0 to 1.
-    pub fn cells_seen(&self, screen: usize) -> Option<([(Rect, bool); CELLS], f64)> {
-        let screen = self.screens.get(screen)?;
-        let far = self.zoom.value();
-        if far <= 0.0 {
-            return None;
-        }
+    /// How far away everything is, from 0 for a single cell to 1 in the overview.
+    pub fn far(&self) -> f64 {
+        self.zoom.value().clamp(0.0, 1.0)
+    }
+
+    /// Where the cells of a screen can be seen in the overview, and whether to mark it: a
+    /// window in the hand would go there, or the user, and no window in it says so.
+    pub fn cells_seen(&self, screen: usize) -> Option<[(Rect, bool); CELLS]> {
+        let screen = self.screens.get(screen).filter(|_| self.far() > 0.0)?;
         let camera = self.camera(screen.workspace);
         let carried = self.drag.as_ref().filter(|_| self.is_overview);
         let chosen = match carried.and_then(|drag| self.locate(drag.cursor())) {
             Some((_, cell, _)) => cell,
             None => self.view(screen.workspace),
         };
+        let is_marked = carried.is_some() || self.cells[chosen].focus.is_empty();
         let mut cells = [(Rect::default(), false); CELLS];
         for (seen, cell) in cells.iter_mut().zip(CellId::of(screen.workspace)) {
             let place = screen.usable.translated(self.offset(cell));
-            *seen = (camera.show_rect(place), cell == chosen);
+            *seen = (camera.show_rect(place), is_marked && cell == chosen);
         }
-        Some((cells, far.min(1.0)))
+        Some(cells)
     }
 
     // --- looking around ----------------------------------------------------
@@ -422,7 +432,7 @@ impl Shell {
         }
         self.workspaces[index].view = cell;
         if is_shown {
-            let way = (last.place() - cell.place()).scale(pitch(self.area_around(index)));
+            let way = (last.place() - cell.place()).scale(self.pitch(index));
             let ids = |(id, window): (&WindowId, &Window)| {
                 (window.cell.workspace == index).then_some(*id)
             };
@@ -448,7 +458,7 @@ impl Shell {
     pub(super) fn look_on(&mut self, dt: f64) {
         let params = self.world.params();
         for index in 0..WORKSPACES {
-            let pitch = pitch(self.area_around(index));
+            let pitch = self.pitch(index);
             let [x, y] = &mut self.workspaces[index].look;
             x.advance(dt, MAX_SPEED / pitch.x, params);
             y.advance(dt, MAX_SPEED / pitch.y, params);
@@ -483,7 +493,7 @@ impl Shell {
                 trail,
             });
         }
-        let pitch = pitch(self.area_around(index));
+        let pitch = self.pitch(index);
         let Some(scroll) = &mut self.scroll else {
             return;
         };

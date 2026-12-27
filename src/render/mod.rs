@@ -72,8 +72,8 @@ const FRAME_FADE: f64 = 32.0;
 /// Strength of the outline and of the inside of the landing spot.
 const SPOT_BORDER: f32 = 0.6;
 const SPOT_FILL: f32 = 0.09;
-/// How dark the cells are in the overview, and how much lighter the one is that the user
-/// would go to.
+/// How well the cells can be seen in the overview, and how much lighter the one is that the
+/// user would go to. Nothing else marks them.
 const CELL_FILL: f32 = 0.4;
 const CELL_CHOSEN: f32 = 0.14;
 /// Dark, but nobody mistakes it for a screen that is off: the screen is locked,
@@ -102,6 +102,8 @@ pub struct Picture {
     strip: Strip,
     contents: Memory,
     shadow: Memory,
+    /// What marks it in the overview.
+    outline: Memory,
     /// What is behind the window, if it has that for itself.
     pane: Pane,
     /// 0 if it looks like an unfocused window, 1 if it looks like a focused one.
@@ -905,9 +907,12 @@ impl Director<'_> {
         let dim = theme.unfocused_dim * (1.0 - picture.focus);
         let dim = dim + (INVITING_DIM - dim).max(0.0) * picture.inviting;
         let flash = fade(theme.border_impact, pose.glow as f32);
+        // In the overview only the window that is pointed at has a border, as wide as ever.
+        let far = self.shell.far();
         let border_color = |i: usize| {
             let (off, on) = (theme.border_unfocused[i], theme.border_focused[i]);
-            over(flash, mix(off, on, picture.focus as f32))
+            let color = over(flash, mix(off, on, picture.focus as f32));
+            fade(color, (1.0 - far) as f32)
         };
         let style = Style {
             size: pose.size,
@@ -934,6 +939,20 @@ impl Director<'_> {
             changed,
             opaque,
         });
+        if picture.focus * far > 0.0 {
+            let zoom = self.shell.camera_of(id).zoom;
+            let outline = Pose::plain(pose.nodes, pose.size * zoom);
+            let style = Style {
+                size: outline.size,
+                radius: pose.radius * zoom,
+                border: full_border,
+                colors: theme.border_focused,
+                alpha: alpha * picture.focus * far,
+                ..Style::default()
+            };
+            let outline = (picture.outline).sheet(painter, Layer::Fill, outline.mesh(0.0), style);
+            self.scene.push(outline.into());
+        }
         let sheet = picture.contents.sheet(painter, contents, mesh, style);
         let roams = is_frosted && pose.flat.is_none() && self.shell.is_one_moving();
         self.glass(Owner::Window(id), sheet, behind, roams);
@@ -951,14 +970,22 @@ impl Director<'_> {
         if !self.is_in_sight(&mesh) {
             return;
         }
-        let alpha = self.presence(id) * (1.0 - 0.25 * pose.lift);
+        // In the overview only what is in front of something has one.
+        let near = 1.0 - self.shell.far();
+        let is_in_front = self.shell.is_airborne(id)
+            || (self.shell.window(id)).is_some_and(|window| window.is_floating());
+        let there = if is_in_front { 1.0 } else { near };
+        let alpha = self.presence(id) * (1.0 - 0.25 * pose.lift) * there;
+        if alpha <= 0.0 {
+            return;
+        }
         let Some(App { picture, .. }) = self.apps.get_mut(&id) else {
             return;
         };
         // The border shines on it if it has the focus or has just been hit. A window that
         // covers the screen has none.
         let theme = self.theme;
-        let shine = |strength: f64| (strength * theme.glow * pose.framed) as f32;
+        let shine = |strength: f64| (strength * theme.glow * pose.framed * near) as f32;
         let color = |i: usize| {
             let lit = mix(theme.shadow, theme.border_focused[i], shine(picture.focus));
             over(fade(theme.border_impact, shine(pose.glow)), lit)
@@ -979,35 +1006,28 @@ impl Director<'_> {
 
     /// Shows where the cells of the workspace are, and which one the user would go to.
     fn cells(&mut self) {
-        let Some((cells, far)) = self.shell.cells_seen(self.index) else {
+        let Some(cells) = self.shell.cells_seen(self.index) else {
             self.stage.cells.remove(&self.output.name());
             return;
         };
-        let (theme, border) = (self.theme, self.border());
-        let radius = f64::from(theme.corner_radius) * self.scale;
+        let theme = self.theme;
+        let zoom = self.shell.camera(self.screen.workspace).zoom;
+        let radius = f64::from(theme.corner_radius) * self.scale * zoom;
         let memories = self.stage.cells.entry(self.output.name()).or_default();
-        for ((place, is_chosen), memory) in cells.into_iter().zip(memories) {
+        for ((place, is_marked), memory) in cells.into_iter().zip(memories) {
             let corner = (place.min() - self.screen.area.min()) * self.scale;
             let place = Rect::from_min_size(corner, place.size() * self.scale);
             let mesh = Pose::plain(surface::flat(place), place.size()).mesh(0.0);
             if !mesh.bounds().overlaps(Rectangle::from_size(self.pixels)) {
                 continue;
             }
-            let fill = fade(theme.background, CELL_FILL);
-            let (colors, fill) = match is_chosen {
-                true => {
-                    let light = fade(theme.border_focused[0], CELL_CHOSEN);
-                    (theme.border_focused, over(light, fill))
-                }
-                false => (theme.border_unfocused, fill),
-            };
+            let light = if is_marked { CELL_CHOSEN } else { 0.0 };
+            let light = fade(theme.border_focused[0], light);
             let style = Style {
                 size: place.size(),
                 radius,
-                border,
-                colors,
-                fill,
-                alpha: far,
+                fill: over(light, fade(theme.border_unfocused[0], CELL_FILL)),
+                alpha: self.shell.far(),
                 ..Style::default()
             };
             let sheet = memory.sheet(&self.stage.painter, Layer::Fill, mesh, style);

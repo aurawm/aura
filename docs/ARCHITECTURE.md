@@ -189,8 +189,9 @@ time is the `Camera`: it is that much off at first, so that nothing jumps, and
 travels to the new cell like a tile to its slot. Fingers that scroll hold on to the
 camera, and the workspace always belongs to the cell that is closest to it. In the overview
 the camera steps back until all nine cells fit. The bodies do not notice any of this:
-nobody is told another size, and nothing tilts. A window in the hand is where the hand is
-on the screen, and gets a place in a workspace again when it is let go.
+nobody is told another size, and nothing tilts. Borders keep their place but fade away, and
+the focused window gets an outline that is not made smaller with it. A window in the hand
+is where the hand is on the screen, and gets a place in a workspace again when it is let go.
 
 **A window that leaves.** If its workspace is not shown any more, it goes on until it is
 out of sight, even if the next switch comes before that. Then it waits next to the screen,

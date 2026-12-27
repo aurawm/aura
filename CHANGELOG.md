@@ -117,7 +117,7 @@ headings that have no entries for a release.
   the next. So do the new action `look` with `mod+ctrl` and the arrow keys, and `focus`
   and `move` at the edge of a screen.
 - An overview shows all nine screens of a workspace, with `mod+o`. Click one to go there, or
-  drag a window from one to another.
+  drag a window from one to another. Only the window that is pointed at has a border there.
 - Bars such as waybar show the workspaces of each monitor and switch between them.
 - X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
   together with the first of them.

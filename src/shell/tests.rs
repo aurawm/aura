@@ -1402,8 +1402,10 @@ fn desk_with_tabs() -> Desk {
 }
 
 const WHOLE: Rect = Rect::new(10.0, 10.0, 1580.0, 880.0);
+/// From one cell to the next.
+const PITCH: f64 = 1624.0;
 /// How far fingers scroll for a px on the screen.
-const PULL: f64 = SWIPE / 1680.0;
+const PULL: f64 = SWIPE / PITCH;
 
 #[test]
 fn a_tile_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
@@ -2257,17 +2259,17 @@ fn looking_around_moves_everything_as_one() {
     desk.shell.look_side(Side::Left);
     assert_eq!(
         desk.slots(),
-        [LEFT, RIGHT, WHOLE.translated(vec2(1680.0, 0.0))]
+        [LEFT, RIGHT, WHOLE.translated(vec2(PITCH, 0.0))]
     );
     assert_eq!(desk.shown(), [1, 2], "clicks go by where windows belong");
-    let mut last = -1680.0;
+    let mut last = -PITCH;
     for frame in 0..60 {
         let x = on_screen(&desk, 1).x - LEFT.x;
         assert!(x >= last, "frame {frame}: {x} after {last}");
         assert!((on_screen(&desk, 2).x - RIGHT.x - x).abs() < 1e-6);
-        assert!((on_screen(&desk, 3).x - WHOLE.x - 1680.0 - x).abs() < 1e-6);
+        assert!((on_screen(&desk, 3).x - WHOLE.x - PITCH - x).abs() < 1e-6);
         if frame == 0 {
-            assert_eq!(x, -1680.0, "nothing jumps");
+            assert_eq!(x, -PITCH, "nothing jumps");
         }
         // What passes by has to be drawn.
         for id in 1..=3 {
@@ -2420,13 +2422,13 @@ fn the_overview_shows_all_cells_and_goes_to_the_one_that_is_picked() {
     assert_eq!(desk.shell.covering(0), None);
     desk.wait(2.0);
     assert!(!desk.shell.is_animating());
-    let (cells, far) = desk.shell.cells_seen(0).unwrap();
-    assert_eq!(far, 1.0);
-    for (i, (cell, is_chosen)) in cells.iter().enumerate() {
+    let cells = desk.shell.cells_seen(0).unwrap();
+    assert_eq!(desk.shell.far(), 1.0);
+    for (i, (cell, is_marked)) in cells.iter().enumerate() {
         assert_eq!(SCREEN.nearest(cell.min()), cell.min(), "{cell:?}");
         assert!(SCREEN.contains(cell.max()), "{cell:?}");
         assert!(!cells[..i].iter().any(|(other, _)| other.overlaps(*cell)));
-        assert_eq!(*is_chosen, i == 5);
+        assert!(!is_marked, "the window in it is");
     }
     // Every window can be seen in its cell, as it is but smaller.
     for (id, cell) in [(1, 4), (2, 4), (3, 5)] {
@@ -2440,7 +2442,7 @@ fn the_overview_shows_all_cells_and_goes_to_the_one_that_is_picked() {
 
     // Pointing at an empty cell chooses it, and at a window as well.
     desk.shell.point_out(cells[6].0.center());
-    assert!(desk.shell.cells_seen(0).unwrap().0[6].1);
+    assert!(desk.shell.cells_seen(0).unwrap()[6].1);
     assert_eq!(desk.shell.focused(), None);
     assert!(!desk.shell.is_animating(), "nothing has moved");
     desk.shell.focus(WindowId(1));
@@ -2461,8 +2463,16 @@ fn the_overview_leaves_room_for_bars() {
     desk.shell.update_screen("A", SCREEN, usable);
     desk.shell.toggle_overview();
     desk.wait(2.0);
-    for (cell, _) in desk.shell.cells_seen(0).unwrap().0 {
+    let cells = desk.shell.cells_seen(0).unwrap();
+    for (cell, _) in cells {
         assert!(usable.contains(cell.min()) && usable.contains(cell.max()));
+    }
+    // It is not added to the space between them, which is narrow everywhere.
+    let across = cells[1].0.x - cells[0].0.max().x;
+    let down = cells[3].0.y - cells[0].0.max().y;
+    let above = cells[0].0.y - usable.y;
+    for space in [across, down, above] {
+        assert!((5.0..14.0).contains(&space), "{across} {down} {above}");
     }
 }
 
@@ -2475,7 +2485,7 @@ fn a_window_is_carried_to_another_cell_in_the_overview() {
         }
         desk.shell.toggle_overview();
         desk.wait(2.0);
-        let (cells, _) = desk.shell.cells_seen(0).unwrap();
+        let cells = desk.shell.cells_seen(0).unwrap();
         desk.cursor = on_screen(&desk, 3).center();
         let before = on_screen(&desk, 3);
         desk.shell.begin_drag(WindowId(3), desk.cursor, desk.now);
@@ -2491,11 +2501,8 @@ fn a_window_is_carried_to_another_cell_in_the_overview() {
             carried.w < 500.0,
             "it is as small as the others: {carried:?}"
         );
-        assert!(
-            desk.shell.cells_seen(0).unwrap().0[1].1,
-            "it would go there"
-        );
-        assert!(!desk.shell.cells_seen(0).unwrap().0[5].1);
+        assert!(desk.shell.cells_seen(0).unwrap()[1].1, "it would go there");
+        assert!(!desk.shell.cells_seen(0).unwrap()[5].1);
         desk.shell.end_drag(desk.now);
         let dropped = on_screen(&desk, 3);
         assert!((carried.min() - dropped.min()).length() < 1e-6, "no jump");
@@ -2504,7 +2511,8 @@ fn a_window_is_carried_to_another_cell_in_the_overview() {
             cells[1].0.contains(on_screen(&desk, 3).center()),
             "{floats}"
         );
-        assert!(desk.shell.cells_seen(0).unwrap().0[1].1, "it is chosen now");
+        assert_eq!(Some(desk.shell.view(0)), CellId::of(0).nth(1));
+        assert!(!desk.shell.cells_seen(0).unwrap()[1].1);
         desk.shell.toggle_overview();
         desk.wait(2.0);
         assert_eq!(desk.shown(), [3]);
@@ -2613,7 +2621,7 @@ fn each_screen_looks_at_a_cell_of_its_own() {
     // In the overview each has its own, and a window goes from one to the other.
     desk.shell.toggle_overview();
     desk.wait(2.0);
-    let [here, over_there] = [0, 1].map(|screen| desk.shell.cells_seen(screen).unwrap().0);
+    let [here, over_there] = [0, 1].map(|screen| desk.shell.cells_seen(screen).unwrap());
     assert!(area.contains(on_screen(&desk, there.0).center()));
     desk.cursor = on_screen(&desk, 1).center();
     desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
