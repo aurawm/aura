@@ -31,6 +31,7 @@ use tracing::{info, warn};
 use crate::config::{Action, Modifier};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
+use crate::idle::is_touch;
 use crate::layout::Side;
 use crate::shell::{HELD_STEP, KEY_STEP};
 use crate::state::{App, Aura, Under};
@@ -156,8 +157,9 @@ enum Intercepted {
 
 impl Aura {
     pub fn process_input<B: InputBackend>(&mut self, event: InputEvent<B>) {
+        let was_dark = is_touch(&event) && self.on_touch();
         match event {
-            InputEvent::Keyboard { event } => self.on_key::<B>(&event),
+            InputEvent::Keyboard { event } => self.on_key::<B>(&event, was_dark),
             InputEvent::PointerMotion { event } => {
                 let by = RelativeMotionEvent {
                     delta: event.delta(),
@@ -245,7 +247,8 @@ impl Aura {
 
     // --- keyboard ----------------------------------------------------------
 
-    fn on_key<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent) {
+    /// `was_dark` says that whoever pressed it could not see anything.
+    fn on_key<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent, was_dark: bool) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.keyboard.clone();
         let is_pressed = event.state() == KeyState::Pressed;
@@ -261,6 +264,8 @@ impl Aura {
             // An input method can grab it at any time and would get the password.
             keyboard.unset_grab(self);
         }
+        // It only was to bring the screens back. A password is typed blindly by many.
+        let is_lost = was_dark && self.lock.is_none();
         let command = keyboard.input(
             self,
             event.key_code(),
@@ -269,6 +274,10 @@ impl Aura {
             event.time_msec(),
             |state, modifiers, key| match event.state() {
                 KeyState::Pressed => match state.command_for(modifiers, &key) {
+                    _ if is_lost && !key.modified_sym().is_modifier_key() => {
+                        state.captured_keys.insert(key.raw_code());
+                        FilterResult::Intercept(None)
+                    }
                     Some(command) => {
                         state.captured_keys.insert(key.raw_code());
                         FilterResult::Intercept(Some(command))
@@ -335,6 +344,7 @@ impl Aura {
         self.lock.as_ref().is_none_or(|lock| match action {
             // Somebody has to be in charge of the lock again.
             Action::Lock => lock.is_abandoned(),
+            Action::ScreensOff => true,
             _ => symbol.is_some_and(|symbol| is_of_device(action, symbol)),
         })
     }
@@ -489,6 +499,7 @@ impl Aura {
                     self.pick(id);
                 }
             }
+            Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),
             Action::None => {}

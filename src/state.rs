@@ -17,9 +17,9 @@ use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
     layer_map_for_output,
 };
-use smithay::input::SeatState;
 use smithay::input::keyboard::{KeyboardHandle, Keycode, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
+use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
@@ -45,6 +45,7 @@ use crate::config::{self, Config, FullscreenKind};
 use crate::docks::Dock;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
+use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::lock::Lock;
 use crate::notices::Notices;
@@ -144,7 +145,9 @@ pub struct Aura {
     pub docks: Vec<Dock>,
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
+    pub idle: Idle,
 
+    pub seat: Seat<Self>,
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
     pub cursor: Cursor,
@@ -260,6 +263,9 @@ impl Aura {
             .context("cannot load a keyboard layout")?;
         let pointer = seat.add_pointer();
         let protocols = Protocols::new(&handle, &mut backend, seat_state);
+        let clock = Clock::new();
+        let now = Duration::from(clock.now()).as_secs_f64();
+        let idle = Idle::new(&handle, events.clone(), now);
         let captures = Captures::new(&handle, &mut backend);
 
         let stage = Stage::new(backend.renderer())?;
@@ -272,7 +278,7 @@ impl Aura {
             stop: event_loop.get_signal(),
             socket,
             x11: None,
-            clock: Clock::new(),
+            clock,
             shell: Shell::new(&config),
             cursor: Cursor::new(&config.cursor),
             sound: Sound::default(),
@@ -292,6 +298,8 @@ impl Aura {
             bars: Vec::new(),
             docks: Vec::new(),
             watchers: Vec::new(),
+            idle,
+            seat,
             keyboard,
             pointer,
             drag_icon: None,
@@ -701,6 +709,7 @@ impl Aura {
         self.update_keyboard_focus();
         self.update_pointer_focus();
         self.check_leash();
+        self.check_idle();
         if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {
             self.backend.queue_redraw();
         }
@@ -900,6 +909,7 @@ impl Aura {
         if outputs_changed {
             backend::tty::connect(self);
         }
+        self.await_idleness();
         for output in self.outputs.clone() {
             self.choose_wallpaper(&output);
         }

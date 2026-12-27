@@ -154,5 +154,8 @@ headings that have no entries for a release.
   as many fingers as carry a window are left out.
 - `aura do` does from a terminal or a script what a key can do, `aura state` prints the
   screens, workspaces and windows as JSON, and `aura watch` does so whenever they change.
+- aura can lock the screen and switch the screens off when nobody has touched anything for a
+  while, with `lock-after` and `screens-off-after` under `[idle]`, unless a program shows a
+  video. `mod+shift+p` switches them off at once. swayidle and similar programs work, too.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.

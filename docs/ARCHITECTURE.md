@@ -35,6 +35,7 @@ simulation animates anything.
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
+| `idle` | How long nobody has touched anything, what follows from that, and what prevents it |
 | `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |

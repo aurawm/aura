@@ -25,6 +25,7 @@ mod docks;
 mod geom;
 mod grabs;
 mod handlers;
+mod idle;
 mod input;
 mod layout;
 mod leash;

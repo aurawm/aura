@@ -95,7 +95,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
 | `mod+o` | see all nine: click one to go there, drag a window to another |
 | `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
-| `mod+shift+escape` | lock the screen |
+| `mod+shift+escape`, `mod+shift+p` | lock the screen, switch the screens off until you touch something |
 | volume, brightness and media keys | what they say, also while the screen is locked |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
 
@@ -187,6 +187,10 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   locked, and `mod+shift+escape` starts it again.
 - If several such programs are installed, `locker` in the configuration says which
   one to use, for example `locker = "hyprlock"`.
+- `lock-after` and `screens-off-after` under `[idle]` in the configuration lock the screen
+  and switch it off when nobody has touched anything for so many seconds. Programs that
+  show a video prevent that. For some, such as Firefox, that takes the file
+  `resources/aura-portals.conf` from above. Programs such as swayidle work as well.
 - A lock is only as good as what is behind it. On a text console, start aura with
   `exec aura`, so that no shell is waiting there if aura ever crashes.
 - Screenshots are taken with programs like grim. This line under `[binds]` lets you

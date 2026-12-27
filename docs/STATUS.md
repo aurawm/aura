@@ -201,6 +201,11 @@ than people, and there is no release.
   a window, it got to the edges and along them.
 - **The command line**, in a window: every kind of request and of mistake, a request in two
   parts, nonsense without an end, and a program that asks to be told and then never reads.
+- **Nobody there**, in the virtual machine: the screen was locked with swaylock and switched
+  off at the right times, and a movement, a key or another console brought it back. A lock
+  in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
+  until then. A test program heard when it should, as swayidle would. Firefox kept the
+  screen on for a video with sound while that could be seen, also with D-Bus and portals.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -216,12 +221,12 @@ than people, and there is no release.
   `preserve_split` and `togglesplit` do.
 - Only whole monitors can be shared, not single windows, and nothing on the screen
   says that it is being shared.
-- Locking the screen needs a program for it. It never happens by itself, because
-  aura does not tell programs like swayidle that nobody is there.
+- Locking the screen needs a program for it. Nothing locks it before the computer goes to
+  sleep, unless a program such as swayidle does.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The windows of the scratchpad come and go together. None can be called by name.
-- Screens never turn off by themselves, and programs that would do that, dim the
-  colours at night or arrange monitors find no support for it.
+- All screens go dark together. Programs that switch them off themselves, dim the colours
+  at night or arrange monitors find no support for it.
 - Games cannot have the keys that aura uses, and in a window of another desktop they cannot
   lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
@@ -248,6 +253,7 @@ than people, and there is no release.
 - How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Docks other than the taskbar of waybar.
+- Switching real monitors off and on, and swayidle itself.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - The volume, brightness and media keys of a real keyboard with the real programs.

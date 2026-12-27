@@ -28,6 +28,7 @@ pub struct Config {
     pub terminal: String,
     pub launcher: String,
     pub locker: String,
+    pub idle: Idle,
     pub autostart: Vec<String>,
     pub layout: Layout,
     pub theme: Theme,
@@ -50,6 +51,7 @@ impl Default for Config {
             terminal: String::new(),
             launcher: String::new(),
             locker: String::new(),
+            idle: Idle::default(),
             autostart: Vec::new(),
             layout: Layout::default(),
             theme: Theme::default(),
@@ -62,6 +64,14 @@ impl Default for Config {
             binds: Binds::default(),
         }
     }
+}
+
+/// In seconds, 0 for never.
+#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Idle {
+    pub lock_after: u32,
+    pub screens_off_after: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -481,6 +491,7 @@ pub enum Action {
     Overview,
     /// By the number that programs hear.
     ShowWindow(u32),
+    ScreensOff,
     Reload,
     Quit,
     None,
@@ -543,6 +554,7 @@ impl FromStr for Action {
             "previous-tab" => Self::PreviousTab,
             "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
+            "screens-off" => Self::ScreensOff,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
             "none" => Self::None,

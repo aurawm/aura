@@ -63,6 +63,8 @@ pub struct Tty {
     // Dropped in this order: the screens need the device, and the device needs
     // the session to give the screens back.
     monitors: Vec<Monitor>,
+    /// Whether the screens are switched off for as long as nobody is there.
+    is_dark: bool,
     manager: Manager,
     scanner: DrmScanner,
     renderer: GlesRenderer,
@@ -136,6 +138,17 @@ impl Monitor {
             Frame::Shown { again: false } | Frame::Idle => Frame::Idle,
             Frame::Shown { again: true } | Frame::Due => Frame::Due,
         };
+    }
+
+    /// Switches the screen off. The next frame switches it on again.
+    fn darken(&mut self) {
+        match self
+            .surface
+            .with_compositor(|compositor| compositor.clear())
+        {
+            Ok(()) => self.shows_session = false,
+            Err(err) => warn!("cannot switch {} off: {err}", self.output.name()),
+        }
     }
 
     /// Returns whether there was anything new to show.
@@ -227,6 +240,7 @@ impl Tty {
         let tty = Self {
             watching: None,
             monitors: Vec::new(),
+            is_dark: false,
             manager,
             scanner: DrmScanner::new(),
             renderer,
@@ -317,6 +331,21 @@ impl Tty {
     pub fn show_leds(&mut self, leds: LedState) {
         for device in &mut self.devices {
             device.led_update(leds.into());
+        }
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.is_dark
+    }
+
+    pub fn set_dark(&mut self, is_dark: bool) {
+        self.is_dark = is_dark;
+        for monitor in &mut self.monitors {
+            match is_dark {
+                true => monitor.darken(),
+                // The screen may never have said that it got the last frame.
+                false => monitor.frame = Frame::Due,
+            }
         }
     }
 
@@ -609,6 +638,8 @@ fn resume(state: &mut Aura) {
         warn!("cannot get the screens back: {err}");
     }
     connect(state);
+    // Whoever has switched back is there.
+    state.on_touch();
     if let Some(tty) = state.backend.tty() {
         for monitor in &mut tty.monitors {
             monitor.frame = Frame::Due;
@@ -624,7 +655,7 @@ pub fn draw(state: &mut Aura) {
     let Some(tty) = state.backend.tty() else {
         return;
     };
-    if !tty.manager.device().is_active() {
+    if !tty.manager.device().is_active() || tty.is_dark {
         return;
     }
     let due: Vec<_> = (tty.monitors.iter())

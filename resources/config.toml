@@ -22,6 +22,14 @@ locker = ""
 # Commands to run once at startup, for example ["waybar", "dunst"].
 autostart = []
 
+[idle]
+# After how many seconds without a key, the mouse or the touchpad the "locker" locks the
+# screen, and after how many the screens go dark. The next key or movement brings them
+# back. 0 means never. A program that shows a video can prevent both. In a window of
+# another desktop neither happens.
+lock-after = 0
+screens-off-after = 0
+
 [layout]
 # Space between tiles, and between tiles and the screen edges, in px.
 gap = 10
@@ -287,8 +295,8 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# scratchpad, send-to scratchpad, overview, show-window <number>,
-# reload, quit, none. A side is left, right, up or down.
+# scratchpad, send-to scratchpad, overview, screens-off,
+# show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -314,6 +322,8 @@ bounce = 0.0
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
 #
+# "screens-off" makes the screens dark until you touch a key, the mouse or the touchpad.
+#
 # "spawn" runs its command in a shell. $AURA_OUTPUT is the name of the screen you are on,
 # and $AURA_WINDOW is where the contents of the focused window are, as "x,y WxH".
 #
@@ -323,11 +333,11 @@ bounce = 0.0
 # the same as the key for "workspace 3". "show-window" is for them. It goes to the window
 # with a number that "aura state" has printed.
 #
-# While the screen is locked no binding works, with two exceptions: if the program
-# that locked it has crashed, "lock" starts it again. And the keys for the volume, the
-# brightness and players, whose names begin with XF86Audio, XF86MonBrightness and XF86Kbd,
-# still "spawn" what they are bound to. Those that make something more or less repeat
-# while they are held.
+# While the screen is locked no binding works, with three exceptions: "screens-off" does. If
+# the program that locked it has crashed, "lock" starts it again. And the keys for the
+# volume, the brightness and players, whose names begin with XF86Audio, XF86MonBrightness
+# and XF86Kbd, still "spawn" what they are bound to. Those that make something more or less
+# repeat while they are held.
 [binds]
 "mod+return" = "terminal"
 "mod+d" = "launcher"
@@ -404,6 +414,7 @@ bounce = 0.0
 "mod+shift+s" = "send-to scratchpad"
 
 "mod+shift+escape" = "lock"
+"mod+shift+p" = "screens-off"
 "mod+shift+r" = "reload"
 "mod+shift+e" = "quit"
 

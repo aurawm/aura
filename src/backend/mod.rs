@@ -95,6 +95,20 @@ impl Backend {
         }
     }
 
+    /// Whether the screens show nothing at all, because nobody is there.
+    pub fn is_dark(&self) -> bool {
+        match self {
+            Self::Winit(_) => false,
+            Self::Tty(tty) => tty.is_dark(),
+        }
+    }
+
+    pub fn set_dark(&mut self, is_dark: bool) {
+        if let Some(tty) = self.tty() {
+            tty.set_dark(is_dark);
+        }
+    }
+
     pub fn switch_terminal(&mut self, number: i32) {
         if let Some(tty) = self.tty() {
             tty.switch_terminal(number);
