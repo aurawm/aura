@@ -479,6 +479,8 @@ pub enum Action {
     /// Shows the next cell of the workspace on that side.
     Look(Side),
     Overview,
+    /// By the number that programs hear.
+    ShowWindow(u32),
     Reload,
     Quit,
     None,
@@ -527,6 +529,10 @@ impl FromStr for Action {
             "send-to" if argument == Some("scratchpad") => return Ok(Self::Stow),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
             "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
+            "show-window" => match argument.and_then(|a| a.parse().ok()) {
+                Some(number) => return Ok(Self::ShowWindow(number)),
+                None => bail!("\"show-window\" needs the number of a window"),
+            },
             "terminal" => Self::Terminal,
             "launcher" => Self::Launcher,
             "lock" => Self::Lock,

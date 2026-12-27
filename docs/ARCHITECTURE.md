@@ -35,6 +35,7 @@ simulation animates anything.
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
+| `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window or a panel into one texture and keeps the last one while the two cross over, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, `backdrop` is the picture behind everything, and `notice` is a message in front of it |
@@ -49,10 +50,11 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `bars`, `docks`, `leash` and `state` change it.
+  `grabs`, `bars`, `docks`, `leash` and `state` change it. What `remote` is asked
+  for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings
-  that may work meanwhile are chosen in `Aura::action_for`, and nowhere else.
+  that may work meanwhile are chosen in `Aura::is_allowed`, and nowhere else.
 - `render` changes nothing but its own caches. It can be called for any output at
   any time.
 - `backend` decides when to draw, never what.

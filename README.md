@@ -110,6 +110,20 @@ The file explains every option. `[physics]` is about how windows feel. Changes a
 soon as you save the file, so you can tune it with a window in reach. If there is a
 mistake in it, a message at the top of the screen says where.
 
+### From scripts
+
+```sh
+aura do workspace 3     # what a key can do; the configuration lists all actions
+aura state              # screens, workspaces and windows, as JSON
+aura watch              # the same again whenever something changes
+```
+
+Title of the focused window, for a bar:
+
+```sh
+aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
+```
+
 ### Good to know
 
 - X11 programs run if

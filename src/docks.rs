@@ -188,7 +188,7 @@ impl Aura {
     /// Takes the user to a window that they have picked in a dock. The cursor stays there
     /// if that is where they have clicked. A launcher goes away, and then it would be over
     /// something else.
-    fn pick(&mut self, id: WindowId) {
+    pub fn pick(&mut self, id: WindowId) {
         let before = self.shell.focused();
         self.shell.show(id);
         self.focused_layer = None;

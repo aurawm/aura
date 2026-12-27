@@ -152,5 +152,7 @@ headings that have no entries for a release.
   of your own find the screen and the window in `$AURA_OUTPUT` and `$AURA_WINDOW`.
 - Programs hear of gestures on a touchpad, so one can pinch to zoom in a browser. Swipes with
   as many fingers as carry a window are left out.
+- `aura do` does from a terminal or a script what a key can do, `aura state` prints the
+  screens, workspaces and windows as JSON, and `aura watch` does so whenever they change.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.

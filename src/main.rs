@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Error, Result, bail};
+use anyhow::{Context, Error, Result, bail, ensure};
 use smithay::reexports::calloop::EventLoop;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -32,6 +32,7 @@ mod lock;
 mod notices;
 mod panels;
 mod physics;
+mod remote;
 mod render;
 mod rules;
 mod shell;
@@ -50,9 +51,17 @@ const HELP: &str = "\
 A tiling Wayland compositor where windows are physical objects.
 
 Usage: aura [options]
+       aura do <action>
+       aura state
+       aura watch
 
 Started from another desktop, aura runs in a window. Started from a text
 console, it takes over the screen.
+
+  do <action>       have the aura this runs in do what a key can do, for example
+                    \"workspace 3\". The configuration lists all actions
+  state             print what there is as JSON: screens, workspaces and windows
+  watch             print it again whenever it has changed
 
 Options:
   --config <file>   use this instead of ~/.config/aura/config.toml
@@ -72,6 +81,12 @@ fn main() -> Result<()> {
                     bail!("there is no file {}", config_path.display());
                 }
             }
+            Some("do") => {
+                let action: Vec<_> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+                ensure!(!action.is_empty(), "\"aura do\" needs an action");
+                return remote::ask(&format!("do {}", action.join(" ")));
+            }
+            Some(request @ ("state" | "watch")) => return remote::ask(request),
             Some("--default-config") => {
                 print!("{}", config::DEFAULT_CONFIG);
                 return Ok(());
@@ -128,6 +143,9 @@ fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<(
             config::explain(&mistake, state.config_path())
         )));
     }
+    // It has to stay for as long as aura runs.
+    let _listener = remote::listen(&mut state)
+        .inspect_err(|err| warn!("\"aura do\" and the like will not work: {err:#}"));
     x11::start(&mut state);
     if matches!(state.backend, Backend::Tty(_)) {
         introduce(&state);

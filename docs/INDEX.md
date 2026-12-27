@@ -26,3 +26,5 @@
   Hyprland's dwindle layout.
 - [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md) — a workspace is larger
   than the screen and seen through a camera.
+- [ADR-0009](adr/0009-aura-listens-to-its-own-command.md) — scripts and bars talk to aura
+  through its own command.

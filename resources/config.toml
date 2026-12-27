@@ -287,7 +287,8 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# scratchpad, send-to scratchpad, overview, reload, quit, none. A side is left, right, up or down.
+# scratchpad, send-to scratchpad, overview, show-window <number>,
+# reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -317,6 +318,10 @@ bounce = 0.0
 # and $AURA_WINDOW is where the contents of the focused window are, as "x,y WxH".
 #
 # "reload" reads this file again. That is only needed if aura has not seen it change.
+#
+# Programs and scripts can do all of this as well: "aura do workspace 3" in a terminal does
+# the same as the key for "workspace 3". "show-window" is for them. It goes to the window
+# with a number that "aura state" has printed.
 #
 # While the screen is locked no binding works, with two exceptions: if the program
 # that locked it has crashed, "lock" starts it again. And the keys for the volume, the

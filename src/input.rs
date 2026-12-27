@@ -139,6 +139,12 @@ const LEVEL_KEYS: &[Keysym] = &[
     Keysym::XF86_KbdBrightnessDown,
 ];
 
+/// Whether something belongs to the computer and not to what is on the screen.
+fn is_of_device(action: &Action, symbol: Keysym) -> bool {
+    let is_device_key = DEVICE_KEYS.contains(&symbol) || LEVEL_KEYS.contains(&symbol);
+    matches!(action, Action::Spawn(_)) && is_device_key
+}
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     /// Together with the key, in case it repeats.
@@ -280,7 +286,7 @@ impl Aura {
                 if self.repeats(&action, symbol) {
                     self.hold_key(event.key_code(), symbol, action.clone());
                 }
-                self.act(action, KEY_STEP);
+                self.perform(action);
             }
             Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
             Some(Intercepted::Quit) => self.stop.stop(),
@@ -320,13 +326,17 @@ impl Aura {
     /// What a key is bound to, if that may happen now.
     fn action_for(&self, modifiers: &ModifiersState, symbol: Keysym) -> Option<&Action> {
         let action = (self.config.binds).action(symbol, modifiers, self.modifier())?;
-        let is_allowed = self.lock.as_ref().is_none_or(|lock| match action {
+        self.is_allowed(action, Some(symbol)).then_some(action)
+    }
+
+    /// Whether something may happen now. Behind the lock hardly anything does. There is no
+    /// `symbol` if it was not a key that has asked for it.
+    pub fn is_allowed(&self, action: &Action, symbol: Option<Keysym>) -> bool {
+        self.lock.as_ref().is_none_or(|lock| match action {
             // Somebody has to be in charge of the lock again.
             Action::Lock => lock.is_abandoned(),
-            Action::Spawn(_) => DEVICE_KEYS.contains(&symbol) || LEVEL_KEYS.contains(&symbol),
-            _ => false,
-        });
-        is_allowed.then_some(action)
+            _ => symbol.is_some_and(|symbol| is_of_device(action, symbol)),
+        })
     }
 
     /// Whether something happens again and again while its key is held: what goes on in
@@ -405,6 +415,11 @@ impl Aura {
         Some(Intercepted::Action(action, symbol))
     }
 
+    /// Does what the key for it would.
+    pub fn perform(&mut self, action: Action) {
+        self.act(action, KEY_STEP);
+    }
+
     /// `step` is how far windows and edges move, in px, if they do not go to a place of
     /// their own.
     fn act(&mut self, action: Action, step: f64) {
@@ -466,6 +481,13 @@ impl Aura {
             Action::Overview => {
                 self.close_menu();
                 self.shell.toggle_overview();
+            }
+            // These know best themselves whether the cursor has to come along.
+            Action::ShowWindow(number) => {
+                let mut windows = self.apps.keys().copied();
+                if let Some(id) = windows.find(|id| id.number() == number) {
+                    self.pick(id);
+                }
             }
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),

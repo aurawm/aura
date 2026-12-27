@@ -50,6 +50,7 @@ use crate::lock::Lock;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
+use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
@@ -141,6 +142,8 @@ pub struct Aura {
     pub captures: Captures,
     pub bars: Vec<Bar>,
     pub docks: Vec<Dock>,
+    /// Programs that hear about every change.
+    pub watchers: Vec<Watcher>,
 
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
@@ -288,6 +291,7 @@ impl Aura {
             captures,
             bars: Vec::new(),
             docks: Vec::new(),
+            watchers: Vec::new(),
             keyboard,
             pointer,
             drag_icon: None,
@@ -703,6 +707,7 @@ impl Aura {
         backend::tty::draw(self);
         self.update_bars();
         self.update_docks();
+        self.update_watchers();
         if let Err(err) = self.display.flush_clients() {
             warn!("cannot reach the clients: {err}");
         }

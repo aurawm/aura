@@ -31,6 +31,13 @@ use view::{Cells, SCRATCHPAD, Scroll};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u32);
 
+impl WindowId {
+    /// What programs call it.
+    pub fn number(self) -> u32 {
+        self.0
+    }
+}
+
 /// The outline that marks where a carried window will land. It is a body like
 /// any window, so it moves like one.
 pub const LANDING_SPOT: WindowId = WindowId(0);

@@ -57,6 +57,11 @@ impl CellId {
         }
     }
 
+    /// The column and the row, counted from 1.
+    pub fn position(self) -> [usize; 2] {
+        [self.column + 1, self.row + 1]
+    }
+
     /// Those of the scratchpad included.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..=SCRATCHPAD).flat_map(Self::of)
@@ -237,6 +242,12 @@ impl Shell {
     pub fn is_around(&self, id: WindowId) -> bool {
         let is_near = |window: &Window| window.leaving || self.is_in_sight(window.cell);
         self.windows.get(&id).is_some_and(is_near)
+    }
+
+    /// Where a window belongs, border included, once its cell is shown.
+    pub fn place_in_cell(&self, id: WindowId) -> Rect {
+        let window = &self.windows[&id];
+        window.slot.translated(-self.offset(window.cell))
     }
 
     /// How far a cell is from the screen that its workspace is on or was on last.

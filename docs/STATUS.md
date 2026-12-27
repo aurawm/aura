@@ -199,6 +199,8 @@ than people, and there is no release.
   while the cursor stayed, also with a button held. Keys and the overview freed it, it was
   locked again afterwards, and went on from where the program said. Kept inside a part of
   a window, it got to the edges and along them.
+- **The command line**, in a window: every kind of request and of mistake, a request in two
+  parts, nonsense without an end, and a program that asks to be told and then never reads.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -216,8 +218,7 @@ than people, and there is no release.
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because
   aura does not tell programs like swayidle that nobody is there.
-- Programs cannot ask aura for anything from the command line, as `hyprctl` and `niri msg`
-  do, and bars made for those find no replacement.
+- Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The windows of the scratchpad come and go together. None can be called by name.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.

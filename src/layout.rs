@@ -1260,7 +1260,7 @@ mod tests {
         for id in 1..=3 {
             let mut changed = tree.clone();
             let place = changed.remove(id).unwrap();
-            assert_eq!(changed.tabs(id), []);
+            assert!(changed.tabs(id).is_empty());
             let mut next_to_it = changed.clone();
             changed.insert(id, &place);
             assert_eq!(changed, tree);

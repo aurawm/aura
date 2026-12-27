@@ -14,6 +14,7 @@ libc = "0.2"
 pangocairo = "0.21"
 pulseaudio = "0.3"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
 smithay-drm-extras = { version = "0.1", default-features = false }
 toml = "1"
 tracing = "0.1"

@@ -258,7 +258,7 @@ fn a_dropped_tile_divides_the_one_under_the_cursor() {
             desk.shell.end_drag(desk.now);
             let expected = Rect::from_min_size(corner, vec2(785.0, 435.0));
             assert_eq!(desk.slot(1), expected, "at {point:?}, preview {preview}");
-            assert_eq!(desk.tabs(1), []);
+            assert!(desk.tabs(1).is_empty());
             desk.wait(2.0);
             desk.assert_at_rest();
         }
@@ -1641,7 +1641,7 @@ fn a_tab_is_pulled_out_and_put_back() {
     desk.move_to(tab(1.0), 0.3);
     desk.wait(0.2);
     assert_eq!(desk.tabs(2), [2, LANDING_SPOT.0]);
-    assert_eq!(desk.tabs(1), [], "it is out");
+    assert!(desk.tabs(1).is_empty(), "it is out");
     desk.shell.end_drag(desk.now);
     assert_eq!(desk.tabs(1), [2, 1]);
 
@@ -1651,7 +1651,7 @@ fn a_tab_is_pulled_out_and_put_back() {
     desk.shell.begin_drag(WindowId(2), desk.cursor, desk.now);
     desk.move_to(vec2(1500.0, 450.0), 0.4);
     desk.wait(0.2);
-    assert_eq!(desk.tabs(1), []);
+    assert!(desk.tabs(1).is_empty());
     assert_eq!(desk.slot(1), LEFT);
     desk.move_to(SCREEN.center(), 0.4);
     desk.wait(0.2);
@@ -1705,7 +1705,7 @@ fn a_slot_shows_the_tab_used_last_when_one_goes_away() {
     assert!(desk.slot(3).y < desk.slot(2).y);
     desk.shell.toggle_floating(WindowId(3));
     desk.shell.join_side(Side::Bottom);
-    assert_eq!(desk.tabs(2), [], "only tiles have tabs");
+    assert!(desk.tabs(2).is_empty(), "only tiles have tabs");
     desk.wait(2.0);
     desk.assert_at_rest();
 }
