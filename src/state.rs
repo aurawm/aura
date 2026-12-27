@@ -53,6 +53,7 @@ use crate::render::{self, Picture, Stage};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sound::{Knock, Sound};
 use crate::wallpaper::{Painted, Wallpaper};
+use crate::watch::Watch;
 use crate::x11::X11;
 
 /// The client side of a window in the shell.
@@ -120,6 +121,7 @@ pub struct Aura {
 
     pub config: Config,
     config_path: PathBuf,
+    pub watch: Watch,
 
     pub shell: Shell,
     pub apps: BTreeMap<WindowId, App>,
@@ -266,6 +268,7 @@ impl Aura {
             sound: Sound::default(),
             config,
             config_path,
+            watch: Watch::default(),
             apps: BTreeMap::new(),
             unmapped: Vec::new(),
             panels,
@@ -843,7 +846,13 @@ impl Aura {
         self.config_path.parent().unwrap_or(Path::new(""))
     }
 
+    pub fn config_path(&self) -> &Path {
+        &self.config_path
+    }
+
     pub fn reload_config(&mut self) {
+        // Whatever is saved from here on is read once more.
+        self.watch_config();
         let config = match Config::load(&self.config_path) {
             Ok(config) => config,
             Err(err) => return warn!("keeping the old configuration: {err:#}"),

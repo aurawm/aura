@@ -182,6 +182,8 @@ than people, and there is no release.
   2.1 ms while tiles trade places (1.7), 2.3 to 2.7 ms for landings (1.7) and 2.6 ms while
   workspaces change (1.3). The slowest one took 12 ms. With `tiles = 0` the last three are
   what they were.
+- **The configuration while it is edited**, in a window: put in the place of the old one,
+  written over, as a link and behind one, removed and back again.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.

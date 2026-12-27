@@ -1,8 +1,8 @@
 # aura configuration.
 #
 # Copy this file to ~/.config/aura/config.toml and keep only what you change:
-# anything left out uses the value shown here. mod+shift+r applies changes
-# while aura is running, which is the easiest way to tune [physics].
+# anything left out uses the value shown here. Changes apply as soon as you save it,
+# which is the easiest way to tune [physics].
 #
 # If there is a mistake in it, or a number that makes no sense, aura uses none of it,
 # and the log says what is wrong.
@@ -306,6 +306,8 @@ bounce = 0.0
 # takes a tab out again and puts it on that side of the slot.
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
+#
+# "reload" reads this file again. That is only needed if aura has not seen it change.
 #
 # While the screen is locked no binding works, with two exceptions: if the program
 # that locked it has crashed, "lock" starts it again. And the keys for the volume, the

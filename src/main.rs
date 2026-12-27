@@ -35,6 +35,7 @@ mod shell;
 mod sound;
 mod state;
 mod wallpaper;
+mod watch;
 mod x11;
 
 /// What to log unless $AURA_LOG says otherwise. The DRM code of Smithay complains
@@ -114,6 +115,7 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
         state
     };
 
+    state.watch_config();
     x11::start(&mut state);
     if matches!(state.backend, Backend::Tty(_)) {
         introduce(&state);

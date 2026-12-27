@@ -104,8 +104,8 @@ mkdir -p ~/.config/aura
 aura --default-config > ~/.config/aura/config.toml
 ```
 
-The file explains every option. `[physics]` is about how windows feel, and
-`mod+shift+r` applies changes at once, so you can tune it with a window in reach.
+The file explains every option. `[physics]` is about how windows feel. Changes apply as
+soon as you save the file, so you can tune it with a window in reach.
 
 ### Good to know
 

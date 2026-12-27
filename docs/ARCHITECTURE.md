@@ -29,6 +29,7 @@ simulation animates anything.
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
+| `watch` | When the configuration file has been saved |
 | `lock` | Whether the session is hidden, and which client may show it again |
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
