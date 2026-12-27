@@ -27,6 +27,7 @@ mod grabs;
 mod handlers;
 mod idle;
 mod input;
+mod keys;
 mod layout;
 mod leash;
 mod lock;

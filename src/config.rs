@@ -5,6 +5,7 @@
 //! fields they belong to; a test keeps the file and the code in agreement.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -491,6 +492,8 @@ pub enum Action {
     Overview,
     /// By the number that programs hear.
     ShowWindow(u32),
+    /// Takes the keys from a program that has asked for all of them, or gives them back.
+    TakeKeys,
     ScreensOff,
     Reload,
     Quit,
@@ -554,6 +557,7 @@ impl FromStr for Action {
             "previous-tab" => Self::PreviousTab,
             "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
+            "take-keys" => Self::TakeKeys,
             "screens-off" => Self::ScreensOff,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
@@ -613,6 +617,28 @@ impl FromStr for Keys {
     }
 }
 
+/// How the configuration would write it.
+impl fmt::Display for Keys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (is_held, name) in [
+            (self.main, "mod"),
+            (self.logo, "super"),
+            (self.ctrl, "ctrl"),
+            (self.alt, "alt"),
+            (self.shift, "shift"),
+        ] {
+            if is_held {
+                write!(f, "{name}+")?;
+            }
+        }
+        write!(
+            f,
+            "{}",
+            xkb::keysym_get_name(self.key.into()).to_lowercase()
+        )
+    }
+}
+
 /// Key bindings: the defaults with the user's own on top.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Binds(BTreeMap<Keys, Action>);
@@ -638,6 +664,12 @@ impl Binds {
             })
             .map(|(_, action)| action)
             .filter(|action| **action != Action::None)
+    }
+
+    /// A key that does something, as the configuration calls it.
+    pub fn key_for(&self, wanted: &Action) -> Option<String> {
+        let mut keys = self.0.iter().filter(|(_, action)| *action == wanted);
+        keys.next().map(|(keys, _)| keys.to_string())
     }
 
     fn parse(table: &BTreeMap<String, String>) -> Result<BTreeMap<Keys, Action>> {
@@ -908,6 +940,15 @@ mod tests {
         let action = |key| binds.action(key, &held, Modifier::Super).cloned();
         assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));
         assert_eq!(action(Keysym::Right), Some(Action::Look(Side::Right)));
+    }
+
+    #[test]
+    fn keys_are_called_what_the_configuration_calls_them() {
+        let binds = Binds::default();
+        let key = |action| binds.key_for(&action).unwrap();
+        assert_eq!(key(Action::TakeKeys), "mod+escape");
+        assert_eq!(key(Action::Lock), "mod+shift+escape");
+        assert_eq!(binds.key_for(&Action::None), None);
     }
 
     #[test]

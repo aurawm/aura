@@ -266,6 +266,7 @@ impl Aura {
         }
         // It only was to bring the screens back. A password is typed blindly by many.
         let is_lost = was_dark && self.lock.is_none();
+        let gives_all_keys = self.gives_all_keys();
         let command = keyboard.input(
             self,
             event.key_code(),
@@ -273,7 +274,7 @@ impl Aura {
             serial,
             event.time_msec(),
             |state, modifiers, key| match event.state() {
-                KeyState::Pressed => match state.command_for(modifiers, &key) {
+                KeyState::Pressed => match state.command_for(modifiers, &key, gives_all_keys) {
                     _ if is_lost && !key.modified_sym().is_modifier_key() => {
                         state.captured_keys.insert(key.raw_code());
                         FilterResult::Intercept(None)
@@ -307,6 +308,7 @@ impl Aura {
         &self,
         modifiers: &ModifiersState,
         key: &KeysymHandle<'_>,
+        gives_all_keys: bool,
     ) -> Option<Intercepted> {
         if !self.backend.is_nested() {
             // Without these a bad configuration could lock somebody out.
@@ -329,7 +331,9 @@ impl Aura {
             return self.command_in_overview(modifiers, symbol);
         }
         let action = self.action_for(modifiers, symbol)?;
-        Some(Intercepted::Action(action.clone(), symbol))
+        let is_ours =
+            !gives_all_keys || *action == Action::TakeKeys || is_of_device(action, symbol);
+        is_ours.then(|| Intercepted::Action(action.clone(), symbol))
     }
 
     /// What a key is bound to, if that may happen now.
@@ -499,6 +503,7 @@ impl Aura {
                     self.pick(id);
                 }
             }
+            Action::TakeKeys => self.take_keys(),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),

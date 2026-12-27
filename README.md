@@ -96,6 +96,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+o` | see all nine: click one to go there, drag a window to another |
 | `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
 | `mod+shift+escape`, `mod+shift+p` | lock the screen, switch the screens off until you touch something |
+| `mod+escape` | take the keys back from a program that gets all of them, such as a remote desktop |
 | volume, brightness and media keys | what they say, also while the screen is locked |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
 

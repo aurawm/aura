@@ -206,6 +206,7 @@ than people, and there is no release.
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
   until then. A test program heard when it should, as swayidle would. Firefox kept the
   screen on for a video with sound while that could be seen, also with D-Bus and portals.
+- **Programs that get all keys**, in a window, with a test program.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -227,8 +228,7 @@ than people, and there is no release.
 - The windows of the scratchpad come and go together. None can be called by name.
 - All screens go dark together. Programs that switch them off themselves, dim the colours
   at night or arrange monitors find no support for it.
-- Games cannot have the keys that aura uses, and in a window of another desktop they cannot
-  lock the cursor.
+- In a window of another desktop games cannot lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
   tablets do nothing.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -254,6 +254,7 @@ than people, and there is no release.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
+- Real remote desktops, games and virtual machines that ask for all keys.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - The volume, brightness and media keys of a real keyboard with the real programs.

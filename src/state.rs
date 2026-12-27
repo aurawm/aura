@@ -32,6 +32,7 @@ use smithay::utils::{
     Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size,
 };
 use smithay::wayland::compositor::with_states;
+use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::Layer;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
@@ -47,6 +48,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
+use crate::keys::Keys;
 use crate::lock::Lock;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
@@ -146,6 +148,7 @@ pub struct Aura {
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
     pub idle: Idle,
+    pub keys: Keys,
 
     pub seat: Seat<Self>,
     pub keyboard: KeyboardHandle<Self>,
@@ -266,6 +269,7 @@ impl Aura {
         let clock = Clock::new();
         let now = Duration::from(clock.now()).as_secs_f64();
         let idle = Idle::new(&handle, events.clone(), now);
+        let keys = Keys::new(KeyboardShortcutsInhibitState::new::<Self>(&handle));
         let captures = Captures::new(&handle, &mut backend);
 
         let stage = Stage::new(backend.renderer())?;
@@ -299,6 +303,7 @@ impl Aura {
             docks: Vec::new(),
             watchers: Vec::new(),
             idle,
+            keys,
             seat,
             keyboard,
             pointer,

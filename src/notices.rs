@@ -41,6 +41,11 @@ impl Aura {
     /// Shows that something went wrong. The next thing takes its place.
     pub fn remark(&mut self, text: String) {
         warn!("{}", text.replace('\n', " "));
+        self.mention(text);
+    }
+
+    /// Shows something that is good to know for a while, in the same place.
+    pub fn mention(&mut self, text: String) {
         if let Some(expiry) = self.notices.expiry.take() {
             self.event_loop.remove(expiry);
         }

@@ -295,7 +295,7 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# scratchpad, send-to scratchpad, overview, screens-off,
+# scratchpad, send-to scratchpad, overview, take-keys, screens-off,
 # show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
@@ -321,6 +321,10 @@ bounce = 0.0
 # takes a tab out again and puts it on that side of the slot.
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
+#
+# "take-keys" is for programs that ask for all keys, such as games and remote desktops.
+# They get them, and no binding works meanwhile except this one, which takes the keys away
+# from the program and gives them back.
 #
 # "screens-off" makes the screens dark until you touch a key, the mouse or the touchpad.
 #
@@ -415,6 +419,7 @@ bounce = 0.0
 
 "mod+shift+escape" = "lock"
 "mod+shift+p" = "screens-off"
+"mod+escape" = "take-keys"
 "mod+shift+r" = "reload"
 "mod+shift+e" = "quit"
 
