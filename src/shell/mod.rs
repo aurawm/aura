@@ -52,9 +52,19 @@ const REACHABLE: f64 = 48.0;
 pub struct Floating {
     /// Border included.
     pub size: Vec2,
-    /// How much of the space it leaves is to the left of it and above it, from 0
-    /// to 1.
-    pub position: Vec2,
+    pub spot: Spot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Spot {
+    /// How much of the space it leaves is to the left of it and above it, from 0 to 1.
+    Share(Vec2),
+    /// In front of the middle of the window it belongs to.
+    Over(WindowId),
+}
+
+impl Spot {
+    pub const MIDDLE: Self = Self::Share(vec2(0.5, 0.5));
 }
 
 #[derive(Debug)]
@@ -800,19 +810,30 @@ impl Shell {
         let screen = self.workspaces[index.workspace].screen;
         let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
         let area = usable.inset(self.margin);
-        let floating = floating.map(|Floating { size, position }| {
-            let free = area.size() - size;
-            let corner = area.min() + vec2(free.x * position.x, free.y * position.y);
-            Rect::from_min_size(corner, size)
-                .round()
-                .moved_inside(usable)
+        let floating = floating.map(|Floating { size, spot }| {
+            let owner = match spot {
+                Spot::Over(owner) => self.windows.get(&owner),
+                Spot::Share(_) => None,
+            };
+            let rect = match (owner, spot) {
+                (Some(owner), _) => {
+                    let middle = owner.slot.center() - self.offset(owner.cell);
+                    Rect::from_center_size(middle, size)
+                }
+                (None, Spot::Share(share)) => {
+                    Rect::from_min_size(area.min() + (area.size() - size).scale(share), size)
+                }
+                (None, Spot::Over(_)) => Rect::from_center_size(area.center(), size),
+            };
+            rect.round().moved_inside(usable)
         });
         let place = (floating.is_none()).then(|| self.place_for_new(index, area));
         let cell = &mut self.cells[index];
         if let Some(place) = place {
             cell.tree.insert(id, &place);
+            // One that floats is in front of whatever is fullscreen.
+            cell.fullscreen = None;
         }
-        cell.fullscreen = None;
         cell.promote(id);
         self.windows.insert(
             id,

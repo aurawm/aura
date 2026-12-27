@@ -412,8 +412,8 @@ impl Aura {
         let size = plan.size.filter(|size| told != Some(*size));
         let size = size.unwrap_or_else(|| window.geometry().size);
         let size = self.shell.with_border(size.into());
-        let position = plan.position;
-        let floating = plan.floats.then_some(Floating { size, position });
+        let spot = plan.spot;
+        let floating = plan.floats.then_some(Floating { size, spot });
         let id = self.shell.open(plan.cell, floating);
         let kind = Some(self.config.layout.fullscreen);
         match (plan.fullscreen, plan.asks_for_fullscreen) {

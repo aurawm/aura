@@ -76,10 +76,10 @@ use tracing::warn;
 use crate::backend::Backend;
 use crate::bars;
 use crate::config::FullscreenKind;
-use crate::geom::{Rect, Vec2, vec2};
+use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::rules::Rule;
-use crate::shell::{CellId, WindowId};
+use crate::shell::{CellId, Spot, WindowId};
 use crate::state::{Aura, Description, Menu, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
@@ -247,8 +247,7 @@ pub struct Plan {
     /// The size its contents have to have while it floats, if it is not free to
     /// choose.
     pub size: Option<Size<i32, Logical>>,
-    /// See [`crate::shell::Floating`].
-    pub position: Vec2,
+    pub spot: Spot,
 }
 
 impl Aura {
@@ -267,8 +266,9 @@ impl Aura {
                 Rule::combined(&self.config.rule, &app_id, &title)
             }
         };
-        let parent = parent.and_then(|parent| self.shell.window(self.window_of(&parent)?));
-        let cell = (parent.map(|parent| parent.cell()))
+        let parent = parent.and_then(|parent| self.window_of(&parent));
+        let cell = (parent.and_then(|parent| self.shell.window(parent)))
+            .map(|parent| parent.cell())
             .or(rule.workspace.map(|workspace| self.shell.view(workspace)))
             .unwrap_or_else(|| self.shell.active_cell());
         let asks_for_fullscreen =
@@ -284,7 +284,11 @@ impl Aura {
                 let room = room.unwrap_or(vec2(w, h));
                 vec2(w.min(room.x), h.min(room.y)).into()
             }),
-            position: rule.position.map_or(vec2(0.5, 0.5), |[x, y]| vec2(x, y)),
+            spot: match (parent, rule.position) {
+                (Some(parent), _) => Spot::Over(parent),
+                (None, Some([x, y])) => Spot::Share(vec2(x, y)),
+                (None, None) => Spot::MIDDLE,
+            },
         }
     }
 

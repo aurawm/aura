@@ -61,7 +61,10 @@ impl Desk {
     /// Opens a window in front of the user, floating if it comes with a size.
     fn open(&mut self, size: Option<Vec2>) -> WindowId {
         let position = vec2(0.5, 0.5);
-        let floating = size.map(|size| Floating { size, position });
+        let floating = size.map(|size| Floating {
+            size,
+            spot: Spot::Share(position),
+        });
         self.shell.open(self.shell.active_cell(), floating)
     }
 
@@ -1816,7 +1819,10 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
-                let floating = (random(3) == 0).then_some(Floating { size, position });
+                let floating = (random(3) == 0).then_some(Floating {
+                    size,
+                    spot: Spot::Share(position),
+                });
                 let cell = match random(3) {
                     0 => desk.shell.active_cell(),
                     1 => desk.shell.view(random(4)),
@@ -1991,9 +1997,13 @@ fn a_window_can_open_out_of_sight() {
 
     let position = vec2(1.0, 0.0);
     let size = vec2(400.0, 300.0);
-    let floating = desk
-        .shell
-        .open(desk.shell.view(3), Some(Floating { size, position }));
+    let floating = desk.shell.open(
+        desk.shell.view(3),
+        Some(Floating {
+            size,
+            spot: Spot::Share(position),
+        }),
+    );
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     desk.shell.switch_to(3);
     assert_eq!(desk.shell.focused(), Some(floating));
@@ -2052,8 +2062,13 @@ fn a_floating_window_opens_on_the_screen_whatever_its_size() {
     for (size, at) in [(vec2(300.0, 200.0), 0.0), (vec2(4000.0, 2000.0), 1.0)] {
         let mut desk = Desk::new(0);
         let position = vec2(at, at);
-        desk.shell
-            .open(desk.shell.view(0), Some(Floating { size, position }));
+        desk.shell.open(
+            desk.shell.view(0),
+            Some(Floating {
+                size,
+                spot: Spot::Share(position),
+            }),
+        );
         assert!(SCREEN.contains(desk.slot(1).min()), "{size:?}");
     }
 }
@@ -2141,15 +2156,24 @@ fn a_dialog_gives_the_focus_back_to_where_it_came_from() {
     desk.shell.hover(WindowId(1));
     let size = vec2(300.0, 200.0);
     let position = vec2(0.9, 0.5);
-    let dialog = desk
-        .shell
-        .open(desk.shell.view(0), Some(Floating { size, position }));
+    let dialog = desk.shell.open(
+        desk.shell.view(0),
+        Some(Floating {
+            size,
+            spot: Spot::Share(position),
+        }),
+    );
     desk.shell.close(dialog);
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
 
     // Whoever sends it away goes on with what was behind it.
-    desk.shell
-        .open(desk.shell.view(0), Some(Floating { size, position }));
+    desk.shell.open(
+        desk.shell.view(0),
+        Some(Floating {
+            size,
+            spot: Spot::Share(position),
+        }),
+    );
     desk.shell.send_to(4);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
 }
@@ -2752,4 +2776,64 @@ fn a_window_sent_to_a_fullscreen_one_can_be_seen_there() {
     desk.shell.switch_to(0);
     assert_eq!(desk.shell.focused(), Some(tile));
     assert!(!desk.shell.is_fullscreen(WindowId(1)));
+}
+
+#[test]
+fn a_dialog_leaves_its_window_as_large_as_it_is() {
+    for kind in [Pseudo, Real] {
+        let mut desk = Desk::new(2);
+        desk.shell.set_fullscreen(WindowId(1), Some(kind));
+        let large = desk.slot(1);
+        let (size, spot) = (vec2(300.0, 200.0), Spot::Over(WindowId(1)));
+        let cell = desk.shell.active_cell();
+        let dialog = desk.shell.open(cell, Some(Floating { size, spot }));
+        desk.wait(1.0);
+        assert_eq!(desk.slot(1), large);
+        assert_eq!(desk.shell.focused(), Some(dialog));
+        assert_eq!(desk.shell.window_at(SCREEN.center()), Some(dialog));
+        assert_eq!(desk.slot(dialog.0).center(), large.center());
+
+        // Whoever moves it, with a key or by hand, has not asked for anything else.
+        desk.shell.move_side(Side::Left);
+        desk.grab(dialog.0, vec2(0.5, 0.5));
+        desk.move_to(vec2(400.0, 300.0), 0.3);
+        desk.shell.end_drag(desk.now);
+        assert!(desk.shell.is_fullscreen(WindowId(1)));
+        assert_eq!(desk.shell.window_at(vec2(400.0, 300.0)), Some(dialog));
+        desk.shell.close(dialog);
+        assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+        assert_eq!(desk.slot(1), large);
+    }
+}
+
+#[test]
+fn a_dialog_opens_in_front_of_its_window() {
+    let mut desk = Desk::new(2);
+    let open = |desk: &mut Desk, owner: u32, size| {
+        let spot = Spot::Over(WindowId(owner));
+        let cell = desk.shell.window(WindowId(owner)).unwrap().cell();
+        let id = desk.shell.open(cell, Some(Floating { size, spot }));
+        desk.slot(id.0)
+    };
+    let size = vec2(300.0, 200.0);
+    assert_eq!(open(&mut desk, 1, size).center(), LEFT.center().round());
+    assert_eq!(open(&mut desk, 2, size).center(), RIGHT.center().round());
+    // All of it is on the screen, even if it is wider than its window.
+    let wide = open(&mut desk, 1, vec2(1200.0, 200.0));
+    assert_eq!((wide.x, wide.center().y), (0.0, LEFT.center().y));
+
+    // The same in a cell that nobody is looking at.
+    desk.shell.look_side(Side::Right);
+    desk.wait(1.0);
+    let there = open(&mut desk, 2, size);
+    let off = there.center() - desk.slot(2).center();
+    assert!(off.length() < 1.0, "off by {off:?}");
+    desk.shell.look_side(Side::Left);
+    // And if its window is gone, in the middle.
+    desk.shell.close(WindowId(2));
+    desk.wait(1.0);
+    let spot = Spot::Over(WindowId(2));
+    let cell = desk.shell.active_cell();
+    let id = desk.shell.open(cell, Some(Floating { size, spot }));
+    assert_eq!(desk.slot(id.0).center(), SCREEN.center());
 }
