@@ -107,6 +107,8 @@ headings that have no entries for a release.
 - The focus never goes to a window that a fullscreen one hides. If a program brings up such
   a tile, or you send one there, it ends the fullscreen. A floating window comes to the
   front instead, also of a window that has the whole screen.
+- A program that lets you pull at an edge of its window moves that edge. While you resize,
+  the cursor shows which way the edges can go.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
   "real"` under `[layout]` makes that the default. A launcher comes up in front of either.

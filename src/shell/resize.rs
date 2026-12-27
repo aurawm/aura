@@ -7,6 +7,9 @@ use crate::layout::{Edge, Side, Tree};
 /// A floating window cannot be made smaller than this, in px.
 const MIN_FLOATING: f64 = 80.0;
 
+/// Which edges of a window move, to the side and up or down.
+pub type Edges = [Option<Side>; 2];
+
 /// What the hand holds on to, and what it had made of that when it moved last.
 #[derive(Debug)]
 enum Grip {
@@ -20,7 +23,7 @@ enum Grip {
 pub(super) struct Resize {
     pub id: WindowId,
     /// Which edges of the window follow the cursor.
-    sides: [Side; 2],
+    edges: Edges,
     start: Vec2,
     cursor: Vec2,
     grip: Grip,
@@ -31,38 +34,58 @@ impl Shell {
         self.resize.as_ref().is_some_and(|resize| resize.id == id)
     }
 
-    /// Starts resizing from the corner closest to the cursor.
-    pub fn begin_resize(&mut self, id: WindowId, cursor: Vec2) {
+    /// The edges in the hand, without those that cannot move because the screen ends there
+    /// and on the opposite side.
+    pub fn edges_in_hand(&self) -> Edges {
+        let Some(resize) = &self.resize else {
+            return [None, None];
+        };
+        match &resize.grip {
+            Grip::Tiled([across, down], _) => [
+                resize.edges[0].filter(|_| across.is_some()),
+                resize.edges[1].filter(|_| down.is_some()),
+            ],
+            Grip::Floating(..) => resize.edges,
+        }
+    }
+
+    /// Starts resizing. If nobody says which edges are meant, it is the corner closest to
+    /// the cursor.
+    pub fn begin_resize(&mut self, id: WindowId, cursor: Vec2, edges: Edges) {
         if self.drag.is_some() || self.is_overview || !self.is_at_hand(id) || self.is_fullscreen(id)
         {
             return;
         }
         let window = &self.windows[&id];
         let uv = window.slot.uv_of(cursor);
-        let sides = [
+        let closest = [
             if uv.x < 0.5 { Side::Left } else { Side::Right },
             if uv.y < 0.5 { Side::Top } else { Side::Bottom },
         ];
+        let edges = match edges {
+            [None, None] => closest.map(Some),
+            edges => edges,
+        };
         // Catches it, in case it was thrown.
         if let (Some(rect), Some(body)) = (window.floating, self.world.body_mut(id)) {
             body.send_to(rect);
         }
         self.resize = Some(Resize {
             id,
-            sides,
+            edges,
             start: cursor,
             cursor,
-            grip: self.grip(id, sides),
+            grip: self.grip(id, edges),
         });
         self.focus(id);
     }
 
-    fn grip(&self, id: WindowId, sides: [Side; 2]) -> Grip {
+    fn grip(&self, id: WindowId, edges: Edges) -> Grip {
         let window = &self.windows[&id];
         match window.floating {
             Some(rect) => Grip::Floating(rect, rect),
             None => Grip::Tiled(
-                sides.map(|side| self.edge(id, side)),
+                edges.map(|side| self.edge(id, side?)),
                 self.cells[window.cell].tree.clone(),
             ),
         }
@@ -87,7 +110,7 @@ impl Shell {
             // Keys and other windows can change the layout meanwhile. What was next to the
             // window may be somewhere else now, so the hand takes hold of it once more.
             resize.start = resize.cursor;
-            resize.grip = self.grip(id, resize.sides);
+            resize.grip = self.grip(id, resize.edges);
         }
         resize.cursor = cursor;
         let moved = cursor - resize.start;
@@ -102,7 +125,7 @@ impl Shell {
                 last.clone_from(tree);
             }
             Grip::Floating(rect, last) => {
-                *last = self.float(id, stretched(*rect, resize.sides, moved).round());
+                *last = self.float(id, stretched(*rect, resize.edges, moved).round());
             }
         }
         self.resize = Some(resize);
@@ -121,7 +144,8 @@ impl Shell {
         };
         let step = side.direction() * KEY_STEP;
         if let Some(rect) = self.windows[&id].floating {
-            let resized = stretched(rect, [Side::Right, Side::Bottom], step);
+            let edges = [Some(Side::Right), Some(Side::Bottom)];
+            let resized = stretched(rect, edges, step);
             self.float(id, resized.round());
         } else if let Some(edge) = self.edge(id, side)
             && let index = self.windows[&id].cell
@@ -142,17 +166,19 @@ impl Shell {
     }
 }
 
-/// Moves two edges of `rect` by `by`, leaving the opposite ones in place.
-fn stretched(rect: Rect, sides: [Side; 2], by: Vec2) -> Rect {
+/// Moves some edges of `rect` by `by`, leaving the others in place.
+fn stretched(rect: Rect, edges: Edges, by: Vec2) -> Rect {
     let (mut min, mut max) = (rect.min(), rect.max());
     let limit = vec2(MIN_FLOATING.min(rect.w), MIN_FLOATING.min(rect.h));
-    match sides[0] {
-        Side::Left => min.x = (min.x + by.x).min(max.x - limit.x),
-        _ => max.x = (max.x + by.x).max(min.x + limit.x),
+    match edges[0] {
+        Some(Side::Left) => min.x = (min.x + by.x).min(max.x - limit.x),
+        Some(_) => max.x = (max.x + by.x).max(min.x + limit.x),
+        None => {}
     }
-    match sides[1] {
-        Side::Top => min.y = (min.y + by.y).min(max.y - limit.y),
-        _ => max.y = (max.y + by.y).max(min.y + limit.y),
+    match edges[1] {
+        Some(Side::Top) => min.y = (min.y + by.y).min(max.y - limit.y),
+        Some(_) => max.y = (max.y + by.y).max(min.y + limit.y),
+        None => {}
     }
     Rect::from_min_size(min, max - min)
 }

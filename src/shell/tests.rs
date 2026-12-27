@@ -5,6 +5,8 @@ use crate::physics::surface;
 
 const SCREEN: Rect = Rect::new(0.0, 0.0, 1600.0, 900.0);
 const FRAME: f64 = 1.0 / 60.0;
+/// Whatever corner is closest.
+const CORNER: Edges = [None, None];
 
 /// A shell with a hand to move the mouse and a clock.
 struct Desk {
@@ -526,7 +528,7 @@ fn a_thrown_window_goes_where_it_is_told_to_in_mid_flight() {
 
     let mut desk = thrown();
     let caught = desk.slot(2);
-    desk.shell.begin_resize(id, caught.max());
+    desk.shell.begin_resize(id, caught.max(), CORNER);
     desk.shell.resize_to(caught.max() + vec2(50.0, 30.0));
     desk.shell.end_resize();
     desk.wait(3.0);
@@ -1174,7 +1176,8 @@ fn a_second_screen_is_reached_by_dragging_and_by_keyboard() {
 #[test]
 fn both_ways_of_resizing_move_the_same_boundary() {
     let mut desk = Desk::new(2);
-    desk.shell.begin_resize(WindowId(1), vec2(700.0, 400.0));
+    desk.shell
+        .begin_resize(WindowId(1), vec2(700.0, 400.0), CORNER);
     desk.shell.resize_to(vec2(800.0, 500.0));
     desk.shell.end_resize();
     assert_eq!((desk.slot(1).w, desk.slot(2).w), (885.0, 685.0));
@@ -1185,7 +1188,8 @@ fn both_ways_of_resizing_move_the_same_boundary() {
 
     let id = desk.open(Some(vec2(400.0, 300.0)));
     let before = desk.slot(id.0);
-    desk.shell.begin_resize(id, before.at(vec2(0.1, 0.9)));
+    desk.shell
+        .begin_resize(id, before.at(vec2(0.1, 0.9)), CORNER);
     desk.shell
         .resize_to(before.at(vec2(0.1, 0.9)) + vec2(-50.0, 20.0));
     let expected = Rect::new(before.x - 50.0, before.y, 450.0, 320.0);
@@ -1205,7 +1209,7 @@ fn a_resize_moves_only_the_edge_in_the_hand() {
     assert_eq!(before[0], Rect::new(10.0, 10.0, 388.0, 880.0));
 
     let corner = before[id as usize - 1].at(vec2(0.9, 0.9));
-    desk.shell.begin_resize(WindowId(id), corner);
+    desk.shell.begin_resize(WindowId(id), corner, CORNER);
     for by in [vec2(150.0, 0.0), vec2(-80.0, 20.0)] {
         desk.shell.resize_to(corner + by);
         assert_eq!(desk.slot(1), before[0]);
@@ -1240,7 +1244,7 @@ fn a_resize_goes_on_from_where_the_windows_are_by_then() {
             }
             let start = desk.slot(2).at(vec2(corner, corner));
             let cursor = start + vec2(120.0, 90.0);
-            desk.shell.begin_resize(WindowId(2), start);
+            desk.shell.begin_resize(WindowId(2), start, CORNER);
             desk.shell.resize_to(cursor);
             change(&mut desk.shell);
             let before = desk.slots();
@@ -1270,7 +1274,7 @@ fn a_window_that_nobody_sees_slips_out_of_the_hand() {
     for change in changes {
         let mut desk = Desk::new(3);
         let start = desk.slot(2).at(vec2(0.1, 0.9));
-        desk.shell.begin_resize(WindowId(2), start);
+        desk.shell.begin_resize(WindowId(2), start, CORNER);
         change(&mut desk.shell);
         let before = desk.slots();
         desk.shell.resize_to(start + vec2(200.0, -200.0));
@@ -1292,7 +1296,7 @@ fn nobody_takes_hold_of_a_window_that_has_left_the_screen() {
             desk.wait(FRAME);
             match by_edge {
                 false => desk.shell.begin_drag(id, point, desk.now),
-                true => desk.shell.begin_resize(id, point),
+                true => desk.shell.begin_resize(id, point, CORNER),
             }
             assert!(!desk.shell.is_dragging(id) && !desk.shell.is_resizing(id));
             desk.shell.end_drag(desk.now);
@@ -1335,7 +1339,8 @@ fn a_floating_window_stays_within_reach() {
         |desk, id| {
             // All that one can see of it is pushed back to the edge of the screen.
             let slot = desk.slot(id.0);
-            desk.shell.begin_resize(id, slot.nearest(SCREEN.center()));
+            desk.shell
+                .begin_resize(id, slot.nearest(SCREEN.center()), CORNER);
             desk.shell.resize_to(SCREEN.nearest(slot.center()));
             desk.shell.end_resize();
         },
@@ -1861,7 +1866,11 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (12 | 13, _) => desk.move_to(point, 0.05 * random(8) as f64),
             (14, _) => desk.shell.end_drag(desk.now),
             // Much can happen until it is let go.
-            (15, Some(id)) => desk.shell.begin_resize(id, point),
+            (15, Some(id)) => {
+                let across = [None, Some(Side::Left), Some(Side::Right)][random(3)];
+                let down = [None, Some(Side::Top), Some(Side::Bottom)][random(3)];
+                desk.shell.begin_resize(id, point, [across, down]);
+            }
             (22 | 23, _) => desk
                 .shell
                 .resize_to(point + vec2(random(300) as f64 - 150.0, 40.0)),
@@ -2861,4 +2870,51 @@ fn a_window_floats_again_where_it_did() {
     let there = desk.slot(2);
     assert_eq!(there, there.moved_inside(right));
     assert!(there.w <= right.w && there.h <= right.h);
+}
+
+#[test]
+fn a_program_can_say_which_edges_of_its_window_move() {
+    let (left, right) = (Some(Side::Left), Some(Side::Right));
+    let (top, bottom) = (Some(Side::Top), Some(Side::Bottom));
+    for (edges, expected) in [
+        ([None, right], [0.0, 0.0, 30.0, 0.0]),
+        ([bottom, None], [0.0, 0.0, 0.0, 20.0]),
+        ([top, left], [30.0, 20.0, 0.0, 0.0]),
+        ([bottom, right], [0.0, 0.0, 30.0, 20.0]),
+        // Nobody says so, and this is the lower left corner.
+        ([None, None], [30.0, 0.0, 0.0, 20.0]),
+    ] {
+        let [down, across] = edges;
+        let mut desk = Desk::new(0);
+        let id = desk.open(Some(vec2(400.0, 300.0)));
+        let before = desk.slot(id.0);
+        let start = before.at(vec2(0.1, 0.9));
+        desk.shell.begin_resize(id, start, [across, down]);
+        desk.shell.resize_to(start + vec2(30.0, 20.0));
+        let after = desk.slot(id.0);
+        let (min, max) = (after.min() - before.min(), after.max() - before.max());
+        assert_eq!([min.x, min.y, max.x, max.y], expected, "{edges:?}");
+    }
+}
+
+#[test]
+fn the_hand_knows_which_edges_can_move() {
+    // The only tile has nowhere to go.
+    let mut desk = Desk::new(1);
+    desk.shell
+        .begin_resize(WindowId(1), vec2(300.0, 200.0), CORNER);
+    assert_eq!(desk.shell.edges_in_hand(), [None, None]);
+    desk.shell.end_resize();
+    // Two side by side share an edge, whichever half of them is held.
+    desk.open(None);
+    for (x, side) in [(100.0, Side::Left), (700.0, Side::Right)] {
+        desk.shell.begin_resize(WindowId(1), vec2(x, 200.0), CORNER);
+        assert_eq!(desk.shell.edges_in_hand(), [Some(side), None]);
+        desk.shell.end_resize();
+    }
+    let id = desk.open(Some(vec2(400.0, 300.0)));
+    let corner = desk.slot(id.0).at(vec2(0.9, 0.1));
+    desk.shell.begin_resize(id, corner, CORNER);
+    let expected = [Some(Side::Right), Some(Side::Top)];
+    assert_eq!(desk.shell.edges_in_hand(), expected);
 }

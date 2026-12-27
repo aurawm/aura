@@ -22,6 +22,7 @@ mod tests;
 mod view;
 
 use drag::Drag;
+pub use resize::Edges;
 use resize::Resize;
 pub use view::{CELLS, Camera, CellId};
 use view::{Cells, Scroll};

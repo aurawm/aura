@@ -78,8 +78,9 @@ use crate::bars;
 use crate::config::FullscreenKind;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
+use crate::layout::Side;
 use crate::rules::Rule;
-use crate::shell::{CellId, Spot, WindowId};
+use crate::shell::{CellId, Edges, Spot, WindowId};
 use crate::state::{Aura, Description, Menu, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
@@ -636,9 +637,9 @@ impl XdgShellHandler for Aura {
         surface: ToplevelSurface,
         _seat: WlSeat,
         serial: Serial,
-        _edges: ResizeEdge,
+        edges: ResizeEdge,
     ) {
-        self.grab_for_client(&surface, serial, Purpose::Resize);
+        self.grab_for_client(&surface, serial, Purpose::Resize(sides_of(edges)));
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
@@ -663,6 +664,20 @@ impl XdgShellHandler for Aura {
             surface.send_configure();
         }
     }
+}
+
+fn sides_of(edges: ResizeEdge) -> Edges {
+    let across = match edges {
+        ResizeEdge::Left | ResizeEdge::TopLeft | ResizeEdge::BottomLeft => Some(Side::Left),
+        ResizeEdge::Right | ResizeEdge::TopRight | ResizeEdge::BottomRight => Some(Side::Right),
+        _ => None,
+    };
+    let down = match edges {
+        ResizeEdge::Top | ResizeEdge::TopLeft | ResizeEdge::TopRight => Some(Side::Top),
+        ResizeEdge::Bottom | ResizeEdge::BottomLeft | ResizeEdge::BottomRight => Some(Side::Bottom),
+        _ => None,
+    };
+    [across, down]
 }
 
 impl Aura {

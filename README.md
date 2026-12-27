@@ -79,7 +79,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | three fingers on a touchpad | the same, without a key |
 | … onto the middle of a window, and wait until it gets darker | share its place, with a tab for each |
 | click a tab, or drag it | show it, or pull it out |
-| `mod` + right drag | resize |
+| `mod` + right drag | resize, by the closest corner |
 | `mod+return`, `mod+d` | open a terminal, a launcher |
 | `mod+h` `j` `k` `l` or arrows | focus the window on that side |
 | … with `shift` | move the window to that side, out of its tabs if it has any |

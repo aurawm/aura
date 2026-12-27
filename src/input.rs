@@ -435,7 +435,7 @@ impl Aura {
             let purpose = match button {
                 // A tab is ours, so it takes no key to pull at it.
                 BUTTON_LEFT if held || under.tab.is_some() => Some(Purpose::Drag),
-                BUTTON_RIGHT if held => Some(Purpose::Resize),
+                BUTTON_RIGHT if held => Some(Purpose::Resize([None, None])),
                 _ => None,
             };
             let start = |focus| GrabStartData {

@@ -14,13 +14,15 @@ use smithay::utils::{Logical, Point, Serial};
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::geom::Vec2;
-use crate::shell::WindowId;
+use crate::layout::Side;
+use crate::shell::{Edges, WindowId};
 use crate::state::Aura;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     Drag,
-    Resize,
+    /// By these edges, or by the closest corner if there are none.
+    Resize(Edges),
     /// To show what was clicked in the overview, unless it turns out to be a drag.
     Show,
 }
@@ -52,7 +54,7 @@ impl Aura {
         let (cursor, now) = (start.location.into(), self.now());
         match purpose {
             Purpose::Drag => self.shell.begin_drag(id, cursor, now),
-            Purpose::Resize => self.shell.begin_resize(id, cursor),
+            Purpose::Resize(edges) => self.shell.begin_resize(id, cursor, edges),
             Purpose::Show => {}
         }
         self.hold(Some(id), purpose, start, serial);
@@ -116,13 +118,26 @@ impl Aura {
 }
 
 impl WindowGrab {
-    /// Lets the cursor say what the hand does with the window. That may be nothing: a
-    /// fullscreen window cannot be resized, and one that leaves the screen slips away.
+    /// Lets the cursor say what the hand does with the window, and where its edges can go.
+    /// That may be nothing: a fullscreen window cannot be resized, nor can the only tile, and
+    /// one that leaves the screen slips away.
     fn show(&self, state: &mut Aura) {
         let shell = &state.shell;
         let icon = match (self.purpose, self.id) {
             (Purpose::Drag, Some(id)) if shell.is_dragging(id) => Some(CursorIcon::Grabbing),
-            (Purpose::Resize, Some(id)) if shell.is_resizing(id) => Some(CursorIcon::AllScroll),
+            (Purpose::Resize(_), Some(id)) if shell.is_resizing(id) => {
+                match shell.edges_in_hand() {
+                    [Some(across), Some(down)] => {
+                        match (across == Side::Left) == (down == Side::Top) {
+                            true => Some(CursorIcon::NwseResize),
+                            false => Some(CursorIcon::NeswResize),
+                        }
+                    }
+                    [Some(_), None] => Some(CursorIcon::EwResize),
+                    [None, Some(_)] => Some(CursorIcon::NsResize),
+                    [None, None] => None,
+                }
+            }
             _ => None,
         };
         state.cursor.busy = icon;
@@ -147,7 +162,7 @@ impl WindowGrab {
         }
         match self.purpose {
             Purpose::Drag => state.shell.drag_to(cursor, now),
-            Purpose::Resize => state.shell.resize_to(cursor),
+            Purpose::Resize(_) => state.shell.resize_to(cursor),
             Purpose::Show => {}
         }
         self.show(state);
@@ -190,7 +205,7 @@ impl PointerGrab<Aura> for WindowGrab {
             match self.purpose {
                 Purpose::Drag => state.shell.end_drag(state.time_of(event.time)),
                 Purpose::Show => self.go_there(state, handle.current_location().into()),
-                Purpose::Resize => {}
+                Purpose::Resize(_) => {}
             }
             handle.unset_grab(self, state, event.serial, event.time, true);
         }
@@ -200,7 +215,7 @@ impl PointerGrab<Aura> for WindowGrab {
     fn unset(&mut self, state: &mut Aura) {
         match self.purpose {
             Purpose::Drag => state.shell.end_drag(state.now()),
-            Purpose::Resize => state.shell.end_resize(),
+            Purpose::Resize(_) => state.shell.end_resize(),
             Purpose::Show => {}
         }
         state.carried_by_fingers = None;

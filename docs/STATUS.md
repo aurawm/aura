@@ -42,6 +42,8 @@ than people, and there is no release.
   went fullscreen by itself, and went back to the size it had before. A GTK dialog opened
   over a window with either kind, which kept its size and had the focus again afterwards.
   A program that activated its window with a token could be seen, and got the keys.
+- **Resizing.** A test program named edges and corners, and only those moved; pictures
+  show the cursor for them.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No
