@@ -133,6 +133,8 @@ headings that have no entries for a release.
 - An overview shows all nine screens of a workspace, with `mod+o`. Click one to go there, or
   drag a window from one to another. Only the window that is pointed at has a border there.
 - Bars such as waybar show the workspaces of each monitor and switch between them.
+- Docks, bars and launchers can list the windows, bring one to the front, put it away or
+  close it. What they call minimized is in the scratchpad.
 - X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
   together with the first of them.
 - Locking the screen with swaylock and similar programs, on `mod+shift+escape`. If

@@ -193,6 +193,8 @@ than people, and there is no release.
 - **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
   another workspace, in front of a fullscreen window, and made a tile again. The test that
   uses the shell at random does all of that as well, and passed with 200 more seeds.
+- **Lists of windows** with waybar 0.16.0 and rofi, by clicking and typing, and with a
+  test program that asks for everything the protocol has.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -210,7 +212,8 @@ than people, and there is no release.
   says that it is being shared.
 - Locking the screen needs a program for it. It never happens by itself, because
   aura does not tell programs like swayidle that nobody is there.
-- Bars cannot show the open windows, because aura has no protocol to tell them.
+- Programs cannot ask aura for anything from the command line, as `hyprctl` and `niri msg`
+  do, and bars made for those find no replacement.
 - The windows of the scratchpad come and go together. None can be called by name.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
@@ -238,6 +241,7 @@ than people, and there is no release.
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen.
+- Docks other than the taskbar of waybar.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.
 - The volume, brightness and media keys of a real keyboard with the real programs.

@@ -42,6 +42,7 @@ use crate::backend::{self, Backend};
 use crate::bars::Bar;
 use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
+use crate::docks::Dock;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
 use crate::input::{HeldKey, Scrolling};
@@ -139,6 +140,7 @@ pub struct Aura {
     pub lock: Option<Lock>,
     pub captures: Captures,
     pub bars: Vec<Bar>,
+    pub docks: Vec<Dock>,
 
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
@@ -284,6 +286,7 @@ impl Aura {
             lock: None,
             captures,
             bars: Vec::new(),
+            docks: Vec::new(),
             keyboard,
             pointer,
             drag_icon: None,
@@ -697,6 +700,7 @@ impl Aura {
         }
         backend::tty::draw(self);
         self.update_bars();
+        self.update_docks();
         if let Err(err) = self.display.flush_clients() {
             warn!("cannot reach the clients: {err}");
         }

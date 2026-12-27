@@ -77,6 +77,7 @@ use tracing::warn;
 use crate::backend::Backend;
 use crate::bars;
 use crate::config::FullscreenKind;
+use crate::docks;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
@@ -118,6 +119,7 @@ impl Protocols {
         InputMethodManagerState::new::<Aura, _>(display, |_| true);
         VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
         bars::announce(display);
+        docks::announce(display);
 
         let mut dmabuf = DmabufState::new();
         backend.announce_dmabuf(&mut dmabuf, display);
@@ -547,6 +549,7 @@ impl FractionalScaleHandler for Aura {
 impl OutputHandler for Aura {
     fn output_bound(&mut self, output: Output, bound: WlOutput) {
         self.introduce_output(&output, &bound);
+        self.introduce_output_to_docks(&output, &bound);
     }
 }
 

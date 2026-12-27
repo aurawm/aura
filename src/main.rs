@@ -21,6 +21,7 @@ mod bars;
 mod capture;
 mod config;
 mod convert;
+mod docks;
 mod geom;
 mod grabs;
 mod handlers;
