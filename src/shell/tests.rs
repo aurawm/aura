@@ -2837,3 +2837,28 @@ fn a_dialog_opens_in_front_of_its_window() {
     let id = desk.shell.open(cell, Some(Floating { size, spot }));
     assert_eq!(desk.slot(id.0).center(), SCREEN.center());
 }
+
+#[test]
+fn a_window_floats_again_where_it_did() {
+    let mut desk = Desk::new(2);
+    let id = WindowId(2);
+    desk.shell.toggle_floating(id);
+    desk.shell.resize_side(Side::Left);
+    desk.shell.move_side(Side::Top);
+    let before = desk.slot(2);
+    desk.shell.toggle_floating(id);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    desk.shell.toggle_floating(id);
+    assert_eq!(desk.slot(2), before);
+
+    // Also on another screen, as far as that is large enough.
+    desk.shell.toggle_floating(id);
+    let right = Rect::new(1600.0, 0.0, 640.0, 480.0);
+    desk.shell.add_screen("B".into(), right);
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.shell.screen_of(id), Some(1));
+    desk.shell.toggle_floating(id);
+    let there = desk.slot(2);
+    assert_eq!(there, there.moved_inside(right));
+    assert!(there.w <= right.w && there.h <= right.h);
+}

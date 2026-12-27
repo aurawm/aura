@@ -73,6 +73,8 @@ pub struct Window {
     /// Outer rectangle, border included, as if its cell had the screen to itself. `None`
     /// while tiled.
     floating: Option<Rect>,
+    /// Where it was floating before it became a tile, relative to the screen.
+    floated: Option<Rect>,
     /// Where it was floating before it had to fit on a screen of another size.
     before: Option<Before>,
     slot: Rect,
@@ -840,6 +842,7 @@ impl Shell {
             Window {
                 cell: index,
                 floating,
+                floated: None,
                 before: None,
                 slot: floating.unwrap_or(usable),
                 tabs: Vec::new(),
@@ -1177,6 +1180,8 @@ impl Shell {
         layout::neighbor(&areas, screen, side)
     }
 
+    /// Makes a tile of a window that floats, and the other way round. It floats again where
+    /// it did the last time.
     pub fn toggle_floating(&mut self, id: WindowId) {
         let Some(window) = self.windows.get(&id) else {
             return;
@@ -1187,6 +1192,9 @@ impl Shell {
         };
         let pointer = self.pointer_in_cell();
         let slot = window.slot.translated(-self.offset(index));
+        let screen = &self.screens[self.workspaces[index.workspace].screen];
+        let (corner, usable) = (screen.area.min(), screen.usable);
+        let mut floated = window.floated;
         self.cells[index].fullscreen = None;
         let tree = &mut self.cells[index].tree;
         let floating = match window.floating {
@@ -1194,17 +1202,26 @@ impl Shell {
                 let point = pointer.unwrap_or(rect.center());
                 let place = tree.place_at(point, area, self.gap, None);
                 tree.insert(id, &place);
+                floated = Some(rect.translated(-corner));
                 None
             }
             None => {
                 tree.remove(id);
-                let size = slot.size();
-                let max = area.size() * 0.7;
-                let size = vec2(size.x.min(max.x), size.y.min(max.y));
-                Some(Rect::from_center_size(slot.center(), size).round())
+                let fit = |size: Vec2, max: Vec2| vec2(size.x.min(max.x), size.y.min(max.y));
+                Some(match floated {
+                    Some(last) => {
+                        let size = fit(last.size(), usable.size());
+                        Rect::from_min_size(corner + last.min(), size).moved_inside(usable)
+                    }
+                    None => {
+                        let size = fit(slot.size(), area.size() * 0.7);
+                        Rect::from_center_size(slot.center(), size).round()
+                    }
+                })
             }
         };
-        self.known(id).floating = floating;
+        let window = self.known(id);
+        (window.floating, window.floated) = (floating, floated);
         self.focus(id);
         self.arrange();
     }
