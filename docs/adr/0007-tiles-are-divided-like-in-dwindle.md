@@ -24,12 +24,13 @@ where a tile was picked up puts it back. Tabs take in what is dropped on their m
 A tile without tabs does so only once the cursor has rested there for a moment, and says
 so by getting darker, so nobody makes tabs who only wants to divide it.
 
-A key that moves a window up or down turns a split as well, if the window would otherwise
-divide a tile in the row it is already in. By the longer side alone, two windows side by
-side on a wide screen stay where they are. And at the edge of the screen, the first or
-last of several windows above each other goes above or below all that is beside them, one
-row at a time, until it has the whole width. In dwindle it stays, or loses half of its
-width. Left and right follow dwindle.
+A key that moves a window turns a split as well, if the window would otherwise divide a
+tile in the row it is already in, or in the same column for left and right. By the longer
+side alone, two windows side by side on a wide screen stay so, whatever key is pressed.
+And at the edge of the screen, the first or last of several windows above each other goes
+above or below all that is beside them, one row at a time, until it has the whole width.
+Left and right do the same with columns, up to the whole height, unless there is another
+screen on that side. In dwindle a window at the edge stays, or loses half of its size.
 
 ## Consequences
 

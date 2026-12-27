@@ -308,11 +308,11 @@ impl<Id: Copy + PartialEq> Tree<Id> {
     /// the slot it shares a split with, if that is where it goes. Otherwise it leaves,
     /// and divides whatever is next to where it was once the others have taken its room.
     ///
-    /// Up and down do more, or they would often do nothing on a wide screen, or move the
-    /// window sideways. If the slot it would divide is in the same row, it goes above or
-    /// below it, though that may not be across the longer side. And the first or last of
-    /// several above each other, with only the edge of the screen beyond, goes above or
-    /// below all that is beside them as well. It stays if there is nothing beside them.
+    /// At the edge of the screen it would often stay where it is, or go somewhere else than
+    /// towards `side`. So if the slot it would divide is in the same row, or the same
+    /// column for left and right, it goes to that side of it, though that may not be across
+    /// the longer side. And the first or last of several in a line towards the edge goes
+    /// past all that is beside that line as well. It stays if there is nothing beside it.
     pub fn shift(&mut self, id: Id, side: Side, area: Rect, gap: f64) {
         let slots = self.arrange(area, gap);
         let Some((_, slot)) = slots.into_iter().find(|(ids, _)| ids.contains(&id)) else {
@@ -323,19 +323,21 @@ impl<Id: Copy + PartialEq> Tree<Id> {
             Axis::Y => slot.h,
         } * 0.5;
         let beyond = slot.center() + side.direction() * (to_edge + gap + 1.0);
-        let upright = side.axis() == Axis::Y;
-        let at_end = upright && self.boundary(id, side).is_none();
-        // The closest split around it that has things side by side.
-        let row = [Side::Left, Side::Right]
-            .into_iter()
+        let at_edge = self.boundary(id, side).is_none();
+        // The closest split around it that is divided the other way.
+        let across = match side.axis() {
+            Axis::X => [Side::Top, Side::Bottom],
+            Axis::Y => [Side::Left, Side::Right],
+        };
+        let around = (across.into_iter())
             .filter_map(|side| self.boundary(id, side))
             .max_by_key(Vec::len);
-        if at_end && row.is_none() {
+        if at_edge && around.is_none() {
             return;
         }
         let Some(old) = self.remove(id) else { return };
-        let place = match row {
-            Some(beside) if at_end && old.side == side => Place {
+        let place = match around {
+            Some(beside) if at_edge && old.side == side => Place {
                 beside,
                 ..old.outside(side)
             },
@@ -344,11 +346,15 @@ impl<Id: Copy + PartialEq> Tree<Id> {
                 let trades =
                     old.side == side.opposite() && matches!(other, Some((Node::Slot(_), _)));
                 let place = self.place_at(beyond, area, gap, None);
-                let same_row = (self.follow(&place.beside, area, gap))
-                    .is_some_and(|(_, tile)| (tile.y, tile.h) == (slot.y, slot.h));
+                let in_line = (self.follow(&place.beside, area, gap)).is_some_and(|(_, tile)| {
+                    match side.axis() {
+                        Axis::X => (tile.x, tile.w) == (slot.x, slot.w),
+                        Axis::Y => (tile.y, tile.h) == (slot.y, slot.h),
+                    }
+                });
                 if trades {
                     old.outside(side)
-                } else if upright && same_row {
+                } else if in_line {
                     place.outside(side)
                 } else {
                     place
@@ -909,9 +915,10 @@ mod tests {
         // The others take its room first, and then make way where it has gone.
         assert_eq!(after(0, &[Right]), [vec![1, 0], vec![2]]);
         assert_eq!(after(0, &[Right, Bottom]), [vec![1], vec![2, 0]]);
-        // There is nothing beyond the edge, and it stays where it is.
-        assert_eq!(after(1, &[Right]), after(1, &[]));
-        assert_eq!(after(2, &[Right]), after(2, &[]));
+        // At the edge it goes beside what is above or below it, and then stays there.
+        assert_eq!(after(1, &[Right]), [[0, 2, 1]]);
+        assert_eq!(after(1, &[Right, Right]), [[0, 2, 1]]);
+        assert_eq!(after(2, &[Right]), [[0, 1, 2]]);
 
         let mut alone = grown(1);
         alone.shift(0, Left, AREA, GAP);
@@ -979,21 +986,30 @@ mod tests {
         assert_eq!(rect_of(&tree, 3).w, AREA.w);
         assert_eq!(rect_of(&tree, 3).max(), AREA.max());
 
-        // Left and right do not do this.
-        let mut tree = grown(2);
-        tree.turn(0);
-        let place = tree.place_at(AREA.min(), AREA, GAP, None);
-        tree.insert(2, &place);
-        assert_eq!(rows(&tree), [vec![2, 0], vec![1]]);
-        for (id, side) in [(2, Left), (0, Right)] {
-            let mut moved = tree.clone();
-            moved.shift(id, side, AREA, GAP);
-            assert_eq!(moved, tree);
+        // The same to the left and right: 2 next to 0 above, and 1 below.
+        let mut start = grown(2);
+        start.turn(0);
+        let place = start.place_at(AREA.min(), AREA, GAP, None);
+        start.insert(2, &place);
+        assert_eq!(rows(&start), [vec![2, 0], vec![1]]);
+        for (id, side, expected) in [
+            (2, Left, [vec![2, 0], vec![1]]),
+            (0, Right, [vec![2, 0], vec![1]]),
+        ] {
+            let mut tree = start.clone();
+            tree.shift(id, side, AREA, GAP);
+            assert_tiles(&tree);
+            assert_eq!(rows(&tree), expected, "{id} to {side:?}");
+            assert_eq!(rect_of(&tree, id).h, AREA.h);
+            assert_eq!(rect_of(&tree, 1).w, rect_of(&tree, 2 - id).w);
+            let done = tree.clone();
+            tree.shift(id, side, AREA, GAP);
+            assert_eq!(tree, done);
         }
     }
 
     #[test]
-    fn up_and_down_always_lead_to_the_edge_and_never_sideways() {
+    fn every_side_leads_to_the_edge_of_the_screen_without_detours() {
         /// Every way to divide the screen among `ids`, in this order.
         fn trees(ids: &[u32], ratio: f64) -> Vec<Node<u32>> {
             if let [id] = ids {
@@ -1022,28 +1038,36 @@ mod tests {
             for root in (2..=ids.len()).flat_map(|count| trees(&ids[..count], ratio)) {
                 let start = Tree { root: Some(root) };
                 let count = start.arrange(AREA, GAP).len();
-                for (id, side) in (ids[..count].iter())
-                    .flat_map(|id| [Side::Top, Side::Bottom].map(|side| (*id, side)))
+                let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom];
+                for (id, side) in (ids[..count].iter()).flat_map(|id| sides.map(|side| (*id, side)))
                 {
+                    // Where it is along the way it goes, and how large the other way.
+                    let measure = |rect: Rect| match side.axis() {
+                        Axis::X => ((rect.x, rect.max().x), rect.h),
+                        Axis::Y => ((rect.y, rect.max().y), rect.w),
+                    };
                     let mut tree = start.clone();
                     for press in 0.. {
-                        let (before, was) = (tree.clone(), rect_of(&tree, id));
+                        let (before, was) = (tree.clone(), measure(rect_of(&tree, id)));
                         tree.shift(id, side, AREA, GAP);
                         assert_tiles(&tree);
-                        let is = rect_of(&tree, id);
                         if tree == before {
                             break;
                         }
-                        let sideways = (is.y, is.h) == (was.y, was.h) && is.w <= was.w;
-                        assert!(!sideways, "{id} to {side:?} in {before:?}");
-                        assert!(press < count, "{id} to {side:?} in {start:?}");
+                        let is = measure(rect_of(&tree, id));
+                        assert!(
+                            is.0 != was.0 || is.1 > was.1,
+                            "{id} to {side:?} in {before:?}"
+                        );
+                        // It divides each of the others at most once, and then passes it.
+                        assert!(press < 2 * count, "{id} to {side:?} in {start:?}");
                     }
-                    let is = rect_of(&tree, id);
-                    let at_edge = match side {
-                        Side::Top => is.y == AREA.y,
-                        _ => is.max().y == AREA.max().y,
+                    let (is, all) = (measure(rect_of(&tree, id)), measure(AREA));
+                    let at_edge = match side.child() {
+                        0 => is.0.0 == all.0.0,
+                        _ => is.0.1 == all.0.1,
                     };
-                    assert!(at_edge && is.w == AREA.w, "{id} to {side:?} in {start:?}");
+                    assert!(at_edge && is.1 == all.1, "{id} to {side:?} in {start:?}");
                 }
             }
         }

@@ -793,9 +793,6 @@ fn keyboard_moves_go_past_the_neighbour_or_divide_it() {
     assert_eq!(desk.slot(2), RIGHT);
     assert_eq!(desk.slot(3), Rect::new(10.0, 10.0, 785.0, 435.0));
     assert_eq!(desk.slot(1), Rect::new(10.0, 455.0, 785.0, 435.0));
-    let before = desk.slots();
-    desk.shell.move_side(Side::Left);
-    assert_eq!(desk.slots(), before, "there is nothing beyond the edge");
     desk.shell.move_side(Side::Right);
     assert_eq!(desk.slots(), [LEFT, lower, upper]);
     assert_eq!(desk.shell.focused(), Some(WindowId(3)));
@@ -826,22 +823,42 @@ fn keyboard_moves_put_windows_above_each_other() {
 }
 
 #[test]
-fn keyboard_moves_take_a_window_out_of_its_stack() {
+fn keyboard_moves_at_the_edge_go_past_what_is_beside_a_window() {
+    use Side::{Bottom, Left, Right, Top};
     let upper = Rect::new(10.0, 10.0, 1580.0, 435.0);
     let lower = Rect::new(10.0, 455.0, 1580.0, 435.0);
+    let last = Rect::new(1203.0, 10.0, 387.0, 880.0);
     // 1 on the left; 2 above 3 on the right.
-    for (id, side, expected) in [(2, Side::Top, upper), (3, Side::Bottom, lower)] {
+    for (id, sides, expected) in [
+        (2, vec![Top], upper),
+        (3, vec![Bottom], lower),
+        // Beside the one it was above or below.
+        (2, vec![Right], last),
+        (3, vec![Right], last),
+    ] {
         let mut desk = Desk::new(3);
         desk.shell.focus(WindowId(id));
-        // The second time there is nothing beyond the edge.
-        for _ in 0..2 {
-            desk.shell.move_side(side);
-            assert_eq!(desk.slot(id), expected);
+        for side in &sides {
+            desk.shell.move_side(*side);
         }
+        assert_eq!(desk.slot(id), expected, "{id} to {sides:?}");
+        // There is nothing left to go past.
+        let before = desk.slots();
+        desk.shell.move_side(sides[sides.len() - 1]);
+        assert_eq!(desk.slots(), before, "{id} to {sides:?}");
         assert_eq!(desk.shell.focused(), Some(WindowId(id)));
         desk.wait(2.0);
         desk.assert_at_rest();
     }
+
+    // Out of a row that has another one below it, which makes room as well.
+    let mut desk = Desk::new(3);
+    desk.shell.move_side(Bottom);
+    assert_eq!(desk.slot(3), lower);
+    desk.shell.focus(WindowId(1));
+    desk.shell.move_side(Left);
+    assert_eq!(desk.slot(1), LEFT);
+    assert_eq!(desk.slot(3), Rect::new(805.0, 455.0, 785.0, 435.0));
 }
 
 #[test]
