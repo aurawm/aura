@@ -77,6 +77,11 @@ than people, and there is no release.
   closes, tiles that get another size, tabs, and a menu that closes. Notifications of
   dunst slid in and faded out, and slurp was left alone. In the virtual machine windows
   were carried across two monitors, one of which was unplugged, but no panels were tried.
+- **Windows that have not filled their new size**, with terminals one can see through, a
+  bright one, and a program that keeps its size and changes its colour. Splitting, moving,
+  opening and dropping were filmed, and what was missing had the colour of the window. In
+  some 1,400 frames nothing differed between drawing only what had changed and drawing all
+  of it, at a scale of 1 and 1.5.
 - **Rules for windows.** A test program wrote down what it was told, for each thing
   a rule can say: its first size was the right one already, and a window that opened
   elsewhere changed neither the focus nor a pixel. Among real programs, kitty,

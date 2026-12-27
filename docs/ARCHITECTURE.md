@@ -162,9 +162,9 @@ awake when something hits. A second after the last of it the thread hangs up. Th
 rest of aura only leaves orders for it and never waits.
 
 **A new size.** The body of a window changes its size at once and the client
-catches up. Until it has, the picture is made of what it drew last. Then the old contents
-turn into the new ones, unless somebody is pulling at an edge and wants to see what comes
-of it.
+catches up. Until it has, the picture is made of what it drew last, and what is missing
+looks like the right edge of that does on average. Then the old contents turn into the new
+ones, unless somebody is pulling at an edge and wants to see what comes of it.
 
 **A window that leaves.** If its workspace is not shown any more, it goes on until it is
 out of sight, even if the next switch comes before that. Then it waits next to the screen,

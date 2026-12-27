@@ -44,7 +44,9 @@ headings that have no entries for a release.
 - The border of the window with the focus shines on what is around it, and so does that of
   a window that is hit. `glow` under `[theme]` says how strongly, and 0 turns it off.
 - When a window gets another size or shows another tab, its old contents turn into the new
-  ones instead of being replaced from one frame to the next.
+  ones instead of being replaced from one frame to the next. Until the program has filled
+  the new size, the rest looks like the window does at its right edge, and one can see
+  through it as well.
 - Windows leave the screen all the way, even if you switch on to the next workspace before
   they are gone.
 - A picture behind the windows, with `wallpaper` under `[theme]`, and one of its own for

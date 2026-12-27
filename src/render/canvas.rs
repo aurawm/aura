@@ -118,7 +118,6 @@ impl Canvas {
         surface: &WlSurface,
         geometry: Rectangle<i32, Logical>,
         scale: f64,
-        backdrop: Color32F,
         gradual: bool,
     ) -> Result<Vec<Rectangle<i32, Physical>>> {
         if self.current && self.scale == scale {
@@ -144,7 +143,7 @@ impl Canvas {
         let past = self.as_past().filter(|_| crosses);
         if size.w > capacity.w || size.h > capacity.h || past.is_some() {
             let larger = Size::from((size.w.max(capacity.w), size.h.max(capacity.h)));
-            self.texture = Some(self.grown(renderer, larger, backdrop)?);
+            self.texture = Some(self.grown(renderer, larger)?);
             self.tracker = None;
         }
         // If the last change is not over yet, what came before that goes on fading instead
@@ -186,13 +185,9 @@ impl Canvas {
     }
 
     /// A larger texture that still shows everything the current one does. Until
-    /// the client fills the rest, its last pixels continue there.
-    fn grown(
-        &self,
-        renderer: &mut GlesRenderer,
-        size: Size<i32, Buffer>,
-        backdrop: Color32F,
-    ) -> Result<GlesTexture> {
+    /// the client fills the rest, its last pixels continue there. One can see through all
+    /// of it as before.
+    fn grown(&self, renderer: &mut GlesRenderer, size: Size<i32, Buffer>) -> Result<GlesTexture> {
         let mut texture: GlesTexture = renderer
             .create_buffer(Fourcc::Abgr8888, size)
             .context("cannot create a canvas")?;
@@ -200,7 +195,7 @@ impl Canvas {
         let everything = [Rectangle::from_size(size)];
         let mut target = renderer.bind(&mut texture)?;
         let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
-        frame.clear(backdrop, &everything)?;
+        frame.clear(Color32F::TRANSPARENT, &everything)?;
         if let Some(old) = &self.texture {
             // Start and length, first in the old texture and then in the new one.
             let spans = |old: i32, new: i32| {

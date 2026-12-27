@@ -603,8 +603,7 @@ impl Director<'_> {
         let mut changed = Vec::new();
         let canvas = &mut panel.picture.canvas;
         if let Some(surface) = surface {
-            let clear = Color32F::TRANSPARENT;
-            match canvas.update(self.renderer, &surface, bounds, self.scale, clear, false) {
+            match canvas.update(self.renderer, &surface, bounds, self.scale, false) {
                 Ok(damage) => changed = damage,
                 Err(err) => warn!("cannot draw a panel: {err:#}"),
             }
@@ -639,11 +638,8 @@ impl Director<'_> {
         let opaque = (opaque.into_iter())
             .filter_map(|rect| pose.pixels_within(rect, &mesh))
             .collect();
-        let clear = Color([0.0; 4]);
         let style = Style {
             size,
-            colors: [clear; 2],
-            fill: clear,
             alpha,
             behind,
             has_holes: true,
@@ -793,8 +789,7 @@ impl Director<'_> {
             && let Some(surface) = window.wl_surface()
         {
             let (canvas, geometry) = (&mut picture.canvas, window.geometry());
-            let (scale, backdrop) = (self.scale, self.theme.background.0.into());
-            match canvas.update(self.renderer, &surface, geometry, scale, backdrop, gradual) {
+            match canvas.update(self.renderer, &surface, geometry, self.scale, gradual) {
                 Ok(damage) => changed = damage,
                 Err(err) => warn!("cannot draw a window: {err:#}"),
             }
@@ -807,8 +802,16 @@ impl Director<'_> {
         let border = pose.border.round() as i32;
         let head = pose.head as i32;
         let mut opaque = Vec::new();
+        let mut inside = Size::from((
+            (pose.size.x as i32 - 2 * border).max(0),
+            (pose.size.y as i32 - 2 * border).max(0),
+        ));
         for rect in &mut changed {
             rect.loc += (border, border + head).into();
+        }
+        // What is beyond the contents takes after them.
+        if !changed.is_empty() && (size.w < inside.w || size.h + head < inside.h) {
+            changed.push(Rectangle::from_size(mesh.bounds().size));
         }
         if let Some(tabs) = tabs {
             // They are as wide as the slot already, and the client catches up.
@@ -838,10 +841,6 @@ impl Director<'_> {
         let is_frosted = behind != Behind::Clear;
         if alpha >= 1.0 && (is_frosted || opacity >= 1.0) {
             let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
-            let mut inside = Size::from((
-                (pose.size.x as i32 - 2 * border).max(0),
-                (pose.size.y as i32 - 2 * border).max(0),
-            ));
             if is_frosted {
                 opaque = vec![Rectangle::from_size(inside)];
             } else {
@@ -877,7 +876,6 @@ impl Director<'_> {
             radius: pose.radius,
             border: pose.border,
             colors: [border_color(0), border_color(1)],
-            fill: theme.background,
             alpha,
             opacity,
             dim: dim * pose.framed,

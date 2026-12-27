@@ -19,7 +19,6 @@ uniform float u_border;
 // The border is a gradient between these.
 uniform vec4 u_color;
 uniform vec4 u_color_end;
-uniform vec4 u_fill;
 uniform float u_alpha;
 
 // Signed distance to the edge of a box with rounded corners.
@@ -50,18 +49,38 @@ uniform vec2 u_past_size;
 uniform vec2 u_past_part;
 uniform float u_past_left;
 
+vec2 nearest(vec2 part, vec2 p) {
+    return clamp(p, vec2(0.5), max(part - 0.5, vec2(0.5)));
+}
+
+// What the right edge looks like on average, a little inside of it because programs draw
+// lines there. Below there are often tabs or something else that sticks out.
+vec4 side(sampler2D pixels, vec2 whole, vec2 part) {
+    float x = nearest(part, part - 3.5).x;
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        sum += texture2D(pixels, vec2(x, part.y * (float(i) + 0.5) / 4.0) / whole);
+    }
+    return sum / 4.0;
+}
+
 // A window that has not caught up with its new size yet, or refuses to, has
-// nothing to show beyond its last pixel. Let that one fade out.
+// nothing to show beyond its last pixel. Let that one fade into something that is as
+// bright as the window, and that one can see through as well as through the window.
 vec4 picture(sampler2D pixels, vec2 whole, vec2 part, vec2 p) {
-    vec2 nearest = clamp(p, vec2(0.5), max(part - 0.5, vec2(0.5)));
-    vec4 color = texture2D(pixels, nearest / whole);
-    return mix(color, u_fill, smoothstep(0.5, 72.0, distance(p, nearest)));
+    vec2 last = nearest(part, p);
+    vec4 color = texture2D(pixels, last / whole);
+    float beyond = distance(p, last);
+    if (beyond > 0.5) {
+        color = mix(color, side(pixels, whole, part), smoothstep(0.5, 72.0, beyond));
+    }
+    return color;
 }
 
 vec4 contents(vec2 p) {
     if (p.y < u_head) {
         p.y += u_strip_size.y - u_head;
-        return picture(u_strip, u_strip_size, u_strip_size, p);
+        return texture2D(u_strip, nearest(u_strip_size, p) / u_strip_size);
     }
     p.y -= u_head;
     vec4 color = picture(u_texture, u_texture_size, u_contents, p);
@@ -94,6 +113,10 @@ vec3 frost() {
     float noise = fract(52.9829189 * fract(dot(floor(v_place), vec2(0.06711056, 0.00583715))));
     return clamp(color + (noise - 0.5) / 255.0, 0.0, 1.0);
 }
+#endif
+
+#ifdef FILL
+uniform vec4 u_fill;
 #endif
 
 #ifdef SHADOW
