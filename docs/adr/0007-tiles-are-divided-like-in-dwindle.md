@@ -25,9 +25,11 @@ A tile without tabs does so only once the cursor has rested there for a moment, 
 so by getting darker, so nobody makes tabs who only wants to divide it.
 
 A key that moves a window up or down turns a split as well, if the window would otherwise
-divide the same tile again that it is already next to. By the longer side alone, two
-windows side by side on a wide screen stay where they are, and two above each other go
-back to being side by side at the edge of the screen. Left and right follow dwindle.
+divide a tile in the row it is already in. By the longer side alone, two windows side by
+side on a wide screen stay where they are. And at the edge of the screen, the first or
+last of several windows above each other goes above or below all that is beside them, one
+row at a time, until it has the whole width. In dwindle it stays, or loses half of its
+width. Left and right follow dwindle.
 
 ## Consequences
 

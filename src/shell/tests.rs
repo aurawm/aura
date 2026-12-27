@@ -826,6 +826,25 @@ fn keyboard_moves_put_windows_above_each_other() {
 }
 
 #[test]
+fn keyboard_moves_take_a_window_out_of_its_stack() {
+    let upper = Rect::new(10.0, 10.0, 1580.0, 435.0);
+    let lower = Rect::new(10.0, 455.0, 1580.0, 435.0);
+    // 1 on the left; 2 above 3 on the right.
+    for (id, side, expected) in [(2, Side::Top, upper), (3, Side::Bottom, lower)] {
+        let mut desk = Desk::new(3);
+        desk.shell.focus(WindowId(id));
+        // The second time there is nothing beyond the edge.
+        for _ in 0..2 {
+            desk.shell.move_side(side);
+            assert_eq!(desk.slot(id), expected);
+        }
+        assert_eq!(desk.shell.focused(), Some(WindowId(id)));
+        desk.wait(2.0);
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
 fn a_split_can_be_turned() {
     let mut desk = Desk::new(2);
     desk.shell.toggle_split();

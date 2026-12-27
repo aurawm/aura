@@ -121,7 +121,8 @@ The file explains every option. `[physics]` is about how windows feel, and
   cursor. One that you drop takes half of the tile under the cursor in the same way, and
   goes back to where it was if you let go close to where you picked it up. One that you
   move with a key goes past its neighbour, or takes half of what is next to it there.
-  `mod+shift+j` and `k` put a window below or above the one beside it.
+  `mod+shift+j` and `k` put a window below or above the one beside it. Press again at the
+  edge of the screen, and it goes past what is beside it there, up to the whole width.
 - A tile that you hold over the middle of another one for half a second makes that one
   darker: let go now, and both share the place, with a tab for each. If you let go
   earlier, or elsewhere, it is divided. Windows that have tabs already do not make you
