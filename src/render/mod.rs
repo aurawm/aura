@@ -459,12 +459,15 @@ impl Director<'_> {
             self.landing_spot();
         }
         for id in &tiled {
-            self.window(*id, Behind::Ground);
+            self.window(*id, Behind::Ground, self.presence(*id));
         }
         // A tab that is not in its slot yet lets another one be seen.
-        for id in (airborne.iter().chain(&tiled)).filter_map(|id| shell.tab_behind(*id)) {
-            if shell.screen_of(id) == Some(self.index) {
-                self.window(id, Behind::Ground);
+        for front in airborne.iter().chain(&tiled) {
+            if let Some(id) = shell.tab_behind(*front)
+                && shell.screen_of(id) == Some(self.index)
+            {
+                let alpha = solid(self.presence(id) * shell.opacity_behind(*front));
+                self.window(id, Behind::Ground, alpha);
             }
         }
         for id in &tiled {
@@ -544,7 +547,7 @@ impl Director<'_> {
 
     /// A window in front of others, and its shadow, which cannot be seen through it.
     fn lone(&mut self, id: WindowId, behind: Behind) {
-        self.window(id, behind);
+        self.window(id, behind, self.presence(id));
         self.shadow(id);
         if let Some(window) =
             (self.frosted.last_mut()).filter(|window| window.owner == Owner::Window(id))
@@ -768,14 +771,14 @@ impl Director<'_> {
         mesh.bounds().overlaps(screen)
     }
 
-    /// `behind` is what shows through it where it is not opaque.
-    fn window(&mut self, id: WindowId, behind: Behind) {
+    /// `behind` is what shows through it where it is not opaque, and `alpha` the opacity of
+    /// all of it.
+    fn window(&mut self, id: WindowId, behind: Behind, alpha: f64) {
         let Some(pose) = self.pose(id) else { return };
         let mesh = pose.mesh(0.0);
         if !self.is_in_sight(&mesh) {
             return;
         }
-        let alpha = self.presence(id);
         let tabs = self.tabs(id).filter(|tabs| !tabs.is_empty());
         let slot = self.shell.window(id).map_or(Rect::default(), |w| w.slot());
         let full_border = self.border();

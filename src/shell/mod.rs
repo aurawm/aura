@@ -37,6 +37,10 @@ const POP_SCALE: f64 = 0.82;
 /// How long a new window takes to appear, and a closed one to disappear, in seconds.
 const OPENING_TIME: f64 = 0.12;
 const CLOSING_TIME: f64 = 0.16;
+/// A window that is lifted higher than this is in the air. By the second one, there is all
+/// to see of the tab behind it.
+const AIRBORNE: f64 = 0.02;
+const IN_SIGHT: f64 = 0.2;
 /// Step of the move and resize key bindings, in px.
 const KEY_STEP: f64 = 48.0;
 /// Part of a floating window that has to stay on screen, in px.
@@ -390,7 +394,9 @@ impl Shell {
 
     /// Whether a window is in the hand, or still on its way down from there.
     pub fn is_airborne(&self, id: WindowId) -> bool {
-        self.world.body(id).is_some_and(|body| body.lift() > 0.02)
+        self.world
+            .body(id)
+            .is_some_and(|body| body.lift() > AIRBORNE)
     }
 
     /// Whether any window is, so that it may hit something soon.
@@ -428,6 +434,19 @@ impl Shell {
         (focus.iter().rev())
             .find(|other| **other != id && window.tabs.contains(other))
             .copied()
+    }
+
+    /// How much there is to see of the tab behind a window, from 0 to 1. One can look through
+    /// a window in the air at what else is in its slot, but not through a tile. If that tab
+    /// did not fade meanwhile, the window would get brighter all at once when it lands.
+    pub fn opacity_behind(&self, id: WindowId) -> f64 {
+        match self.world.body(id) {
+            Some(body) if self.is_dragging(id) || self.is_airborne(id) => {
+                let t = ((body.lift() - AIRBORNE) / (IN_SIGHT - AIRBORNE)).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            }
+            _ => 1.0,
+        }
     }
 
     /// Whether the layout shows that the window in the hand would become a tab.
@@ -1334,6 +1353,9 @@ impl Shell {
     pub fn tick(&mut self, dt: f64, now: f64) -> Outcome {
         self.retarget(now);
 
+        let in_the_air: Vec<_> = (self.windows.keys().copied())
+            .filter(|id| self.is_airborne(*id))
+            .collect();
         let mut impacts = Vec::new();
         for (id, event) in self.world.advance(dt) {
             let Some(window) = self.windows.get_mut(&id) else {
@@ -1360,8 +1382,10 @@ impl Shell {
             if grow_older(&mut window.opening, &mut window.closing, dt) {
                 closed.push(*id);
             }
-            let landed = || self.world.body(*id).is_none_or(Body::covers_slot);
-            window.arriving = window.arriving && !landed();
+            let landed = |body: &Body| {
+                body.covers_slot() || in_the_air.contains(id) && body.lift() <= AIRBORNE
+            };
+            window.arriving &= !self.world.body(*id).is_none_or(landed);
         }
 
         self.put_away();

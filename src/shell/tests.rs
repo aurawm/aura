@@ -1240,9 +1240,19 @@ fn a_tile_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
     desk.shell.end_drag(desk.now);
     assert_eq!(desk.tabs(2), [1, 2, 3]);
     assert_eq!(desk.shown(), [3]);
-    assert_eq!(desk.shell.tab_behind(WindowId(3)), Some(WindowId(2)));
+    // One can see the last tab through it, until there is nothing left of that.
+    let mut left = 1.0;
+    let mut steps = 0;
+    while desk.shell.tab_behind(WindowId(3)) == Some(WindowId(2)) {
+        let now = desk.shell.opacity_behind(WindowId(3));
+        assert!(now <= left && left - now < 0.3, "from {left} to {now}");
+        assert!(desk.shell.is_airborne(WindowId(3)), "it has landed");
+        left = now;
+        steps += 1;
+        desk.wait(1.0 / 60.0);
+    }
+    assert!(steps > 5 && left < 0.05, "{left} left after {steps} steps");
     desk.wait(2.0);
-    assert_eq!(desk.shell.tab_behind(WindowId(3)), None, "it has landed");
     assert_eq!(desk.slots(), [WHOLE; 3]);
     desk.assert_at_rest();
 }

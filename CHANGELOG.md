@@ -75,6 +75,8 @@ headings that have no entries for a release.
   together, and so does the mouse: hold a tile over the middle of another one until that
   gets darker, and let go. If there are tabs already, nobody has to wait. Pull at a tab
   to take a window out.
+- The tab that a window lands on fades while the window comes down, so nothing gets brighter
+  all at once.
 - Rules in the configuration for the windows of certain programs: the workspace
   they open on, and whether they float, where, and how large.
 - The window under the cursor gets the focus whenever the cursor moves, also after a key,
