@@ -64,6 +64,11 @@ impl Vec2 {
         vec2(self.x * other.x, self.y * other.y)
     }
 
+    /// Component-wise quotient.
+    pub fn unscale(self, other: Self) -> Self {
+        vec2(self.x / other.x, self.y / other.y)
+    }
+
     pub fn lerp(self, to: Self, t: f64) -> Self {
         self + (to - self) * t
     }

@@ -941,10 +941,10 @@ impl Director<'_> {
         });
         if picture.focus * far > 0.0 {
             let zoom = self.shell.camera_of(id).zoom;
-            let outline = Pose::plain(pose.nodes, pose.size * zoom);
+            let outline = Pose::plain(pose.nodes, pose.size.scale(zoom));
             let style = Style {
                 size: outline.size,
-                radius: pose.radius * zoom,
+                radius: pose.radius * zoom.y,
                 border: full_border,
                 colors: theme.border_focused,
                 alpha: alpha * picture.focus * far,
@@ -1012,7 +1012,7 @@ impl Director<'_> {
         };
         let theme = self.theme;
         let zoom = self.shell.camera(self.screen.workspace).zoom;
-        let radius = f64::from(theme.corner_radius) * self.scale * zoom;
+        let radius = f64::from(theme.corner_radius) * self.scale * zoom.y;
         let memories = self.stage.cells.entry(self.output.name()).or_default();
         for ((place, is_marked), memory) in cells.into_iter().zip(memories) {
             let corner = (place.min() - self.screen.area.min()) * self.scale;

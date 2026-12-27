@@ -133,22 +133,23 @@ impl IndexMut<CellId> for Cells {
 /// How the places of windows turn into what can be seen of them on the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Camera {
-    pub zoom: f64,
+    /// Across and down, which are not quite the same in the overview.
+    pub zoom: Vec2,
     shift: Vec2,
 }
 
 impl Camera {
     /// Everything can be seen where it is.
     pub const PLAIN: Self = Self {
-        zoom: 1.0,
+        zoom: vec2(1.0, 1.0),
         shift: Vec2::ZERO,
     };
 
     /// Shows everything smaller, or larger, around a point that stays where it is.
-    fn around(point: Vec2, zoom: f64) -> Self {
+    fn around(point: Vec2, zoom: Vec2) -> Self {
         Self {
             zoom,
-            shift: point * (1.0 - zoom),
+            shift: point - point.scale(zoom),
         }
     }
 
@@ -156,22 +157,27 @@ impl Camera {
         *self == Self::PLAIN
     }
 
+    /// Whether everything is as large as it is, wherever that can be seen.
+    pub fn is_life_size(&self) -> bool {
+        self.zoom == Self::PLAIN.zoom
+    }
+
     /// Where a point can be seen.
     pub fn show(&self, point: Vec2) -> Vec2 {
-        point * self.zoom + self.shift
+        point.scale(self.zoom) + self.shift
     }
 
     /// What can be seen at a point.
     pub fn find(&self, point: Vec2) -> Vec2 {
-        (point - self.shift) / self.zoom
+        (point - self.shift).unscale(self.zoom)
     }
 
     pub fn show_rect(&self, rect: Rect) -> Rect {
-        Rect::from_min_size(self.show(rect.min()), rect.size() * self.zoom)
+        Rect::from_min_size(self.show(rect.min()), rect.size().scale(self.zoom))
     }
 
     fn find_rect(&self, rect: Rect) -> Rect {
-        Rect::from_min_size(self.find(rect.min()), rect.size() / self.zoom)
+        Rect::from_min_size(self.find(rect.min()), rect.size().unscale(self.zoom))
     }
 }
 
@@ -252,14 +258,13 @@ impl Shell {
     }
 
     /// From one cell of a workspace to the next. What a bar takes up counts as space between
-    /// them.
+    /// them, which is the same across and down.
     pub(super) fn pitch(&self, workspace: usize) -> Vec2 {
         let screen = self.screens.get(self.workspaces[workspace].screen);
         let (area, usable) = screen.map_or((self.dark, self.dark), |s| (s.area, s.usable));
-        vec2(
-            area.w.max(usable.w + CELL_GAP),
-            area.h.max(usable.h + CELL_GAP),
-        )
+        let taken = area.size() - usable.size();
+        let gap = CELL_GAP.max(taken.x).max(taken.y);
+        usable.size() + vec2(gap, gap)
     }
 
     /// The area that a window covers if it has the whole screen to itself.
@@ -283,7 +288,7 @@ impl Shell {
         let found = self.lies_at(workspace).find(point);
         if self.is_overview {
             let (way, pitch) = (found - area.center(), self.pitch(workspace));
-            let place = cell.place() + vec2(way.x / pitch.x, way.y / pitch.y);
+            let place = cell.place() + way.unscale(pitch);
             cell = CellId::closest(workspace, place);
         }
         Some((screen, cell, found - self.offset(cell)))
@@ -320,23 +325,27 @@ impl Shell {
         let looks_at = looks_at.scale(pitch);
         if far == 0.0 {
             return Camera {
-                zoom: 1.0,
+                zoom: Camera::PLAIN.zoom,
                 shift: view - looks_at,
             };
         }
         let (corner, usable) = (screen.area.min(), screen.usable.size());
-        let around = vec2(CELL_GAP, CELL_GAP) * 2.0;
-        let all = usable + pitch * (GRID - 1) as f64 + around;
-        let least = (usable.x / all.x).min(usable.y / all.y).max(0.01);
+        // There is as much space around the cells as between them. They would have to have
+        // another shape than the screen to fill it then, so they get a little wider, or
+        // higher, which is less than anybody can see.
+        let all = pitch * GRID as f64 + (pitch - usable);
+        let fits = usable.unscale(all);
+        let least = vec2(fits.x.max(0.01), fits.y.max(0.01));
         let middle = screen.usable.center() - corner;
         let middle_of_all = middle + pitch * ((GRID - 1) as f64 * 0.5);
         // One point can be seen in the same place all the way, so the cell grows out of
         // where it is in the overview.
-        let still = (middle + looks_at - middle_of_all * least) / (1.0 - least);
-        let zoom = least.powf(far);
+        let still =
+            (middle + looks_at - middle_of_all.scale(least)).unscale(Camera::PLAIN.zoom - least);
+        let zoom = vec2(least.x.powf(far), least.y.powf(far));
         Camera {
             zoom,
-            shift: corner + still - looks_at - (corner + still - view) * zoom,
+            shift: corner + still - looks_at - (corner + still - view).scale(zoom),
         }
     }
 
@@ -355,8 +364,8 @@ impl Shell {
 
     pub(super) fn camera_in_hand(&self, cursor: Vec2) -> Camera {
         let screen = self.screen_at(cursor).map(|index| &self.screens[index]);
-        let zoom = screen.map_or(1.0, |screen| self.camera(screen.workspace).zoom);
-        Camera::around(cursor, zoom)
+        let camera = screen.map_or(Camera::PLAIN, |screen| self.camera(screen.workspace));
+        Camera::around(cursor, camera.zoom)
     }
 
     /// Has a window go on from where it was seen through another camera.

@@ -2430,13 +2430,15 @@ fn the_overview_shows_all_cells_and_goes_to_the_one_that_is_picked() {
         assert!(!cells[..i].iter().any(|(other, _)| other.overlaps(*cell)));
         assert!(!is_marked, "the window in it is");
     }
-    // Every window can be seen in its cell, as it is but smaller.
+    // Every window can be seen in its cell, as it is but smaller, as far as one can tell.
     for (id, cell) in [(1, 4), (2, 4), (3, 5)] {
         let seen = on_screen(&desk, id);
         assert!(cells[cell].0.inset(-0.1).contains(seen.min()), "{id}");
         assert!(cells[cell].0.inset(-0.1).contains(seen.max()), "{id}");
         assert_eq!(desk.shell.window_at(seen.center()), Some(WindowId(id)));
-        assert!((seen.w / seen.h - desk.slot(id).w / desk.slot(id).h).abs() < 1e-9);
+        let slot = desk.slot(id);
+        let stretch = (seen.w / slot.w) / (seen.h / slot.h);
+        assert!((1.0..1.02).contains(&stretch), "{stretch}");
     }
     assert_eq!(desk.shown(), [1, 2, 3]);
 
@@ -2457,23 +2459,46 @@ fn the_overview_shows_all_cells_and_goes_to_the_one_that_is_picked() {
 }
 
 #[test]
-fn the_overview_leaves_room_for_bars() {
+fn the_overview_has_the_same_space_everywhere() {
+    let upright = Rect::new(0.0, 0.0, 900.0, 1600.0);
+    for (area, usable) in [
+        (SCREEN, SCREEN),
+        (upright, upright),
+        // With a bar at the top, and one on the left.
+        (SCREEN, Rect::new(0.0, 40.0, 1600.0, 860.0)),
+        (SCREEN, Rect::new(50.0, 0.0, 1550.0, 900.0)),
+    ] {
+        let mut desk = Desk::new(1);
+        desk.shell.update_screen("A", area, usable);
+        desk.shell.toggle_overview();
+        desk.wait(2.0);
+        let cells = desk.shell.cells_seen(0).unwrap().map(|(cell, _)| cell);
+        let (first, last) = (cells[0], cells[CELLS - 1]);
+        let mut spaces = vec![first.x - usable.x, first.y - usable.y];
+        spaces.push(usable.max().x - last.max().x);
+        spaces.push(usable.max().y - last.max().y);
+        for i in 0..CELLS {
+            if i % GRID > 0 {
+                spaces.push(cells[i].x - cells[i - 1].max().x);
+            }
+            if i >= GRID {
+                spaces.push(cells[i].y - cells[i - GRID].max().y);
+            }
+        }
+        let least = spaces.iter().copied().fold(f64::MAX, f64::min);
+        let most = spaces.iter().copied().fold(0.0, f64::max);
+        assert!(least > 5.0 && most < 17.0, "{spaces:?}");
+        assert!(most - least < 0.5, "{spaces:?}");
+    }
+
+    // Bars that leave nothing are no reason to lose track of everything.
     let mut desk = Desk::new(1);
-    let usable = Rect::new(0.0, 40.0, 1600.0, 860.0);
-    desk.shell.update_screen("A", SCREEN, usable);
+    desk.shell
+        .update_screen("A", SCREEN, Rect::new(0.0, 900.0, 1600.0, 0.0));
     desk.shell.toggle_overview();
     desk.wait(2.0);
-    let cells = desk.shell.cells_seen(0).unwrap();
-    for (cell, _) in cells {
-        assert!(usable.contains(cell.min()) && usable.contains(cell.max()));
-    }
-    // It is not added to the space between them, which is narrow everywhere.
-    let across = cells[1].0.x - cells[0].0.max().x;
-    let down = cells[3].0.y - cells[0].0.max().y;
-    let above = cells[0].0.y - usable.y;
-    for space in [across, down, above] {
-        assert!((5.0..14.0).contains(&space), "{across} {down} {above}");
-    }
+    let (_, _, point) = desk.shell.locate(SCREEN.center()).unwrap();
+    assert!(point.is_finite());
 }
 
 #[test]

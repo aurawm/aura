@@ -165,10 +165,10 @@ impl Shell {
         let thrown = drag.carried && velocity.length() >= throw.min_speed;
         if let Some(body) = self.world.body_mut(id) {
             if thrown {
-                body.set_velocity(velocity / in_hand.zoom);
-            } else if in_hand.zoom != 1.0 {
+                body.set_velocity(velocity.unscale(in_hand.zoom));
+            } else if !in_hand.is_life_size() {
                 // The same speed is a longer way where everything is smaller.
-                body.set_velocity(body.velocity() / in_hand.zoom);
+                body.set_velocity(body.velocity().unscale(in_hand.zoom));
             }
         }
 
