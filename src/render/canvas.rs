@@ -13,13 +13,33 @@ use smithay::backend::renderer::element::surface::{
 use smithay::backend::renderer::element::{Element, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Bind, Color32F, Frame, Offscreen, Renderer, Texture};
-use smithay::desktop::Window;
-use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
-use smithay::wayland::seat::WaylandFocus;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform};
 
 /// Longest side of a canvas, in px. Every GPU this can run on manages this
 /// much, and clients can ask for any size they like.
 const MAX_SIDE: i32 = 8192;
+/// How long one picture takes to turn into the next one, in seconds.
+const CROSSING_TIME: f64 = 0.13;
+
+/// What was to be seen before the contents changed all at once. It fades away.
+#[derive(Debug, Clone)]
+pub struct Past {
+    pub texture: GlesTexture,
+    /// The part of the texture that showed something.
+    pub size: Size<i32, Physical>,
+    /// Whether nothing could be seen through that.
+    pub is_opaque: bool,
+    age: f64,
+}
+
+impl Past {
+    /// How much of it can still be seen, from 1 to 0.
+    pub fn left(&self) -> f64 {
+        let t = 1.0 - (self.age / CROSSING_TIME).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct Canvas {
@@ -33,6 +53,7 @@ pub struct Canvas {
     scale: f64,
     /// Whether the client has not changed anything since the last update.
     current: bool,
+    past: Option<Past>,
 }
 
 impl Canvas {
@@ -54,30 +75,64 @@ impl Canvas {
         &self.opaque
     }
 
-    /// Brings the canvas up to date and returns the parts that changed.
+    /// Whether nothing can be seen through any part of it.
+    pub fn is_opaque(&self) -> bool {
+        covers(&self.opaque, self.size)
+    }
+
+    /// What the contents are turning from, as long as they do.
+    pub fn past(&self) -> Option<&Past> {
+        self.past.as_ref()
+    }
+
+    /// Lets what was there before fade for `dt` seconds. Returns whether it still does.
+    pub fn fade(&mut self, dt: f64) -> bool {
+        if let Some(past) = &mut self.past {
+            past.age += dt;
+        }
+        self.past.take_if(|past| past.age >= CROSSING_TIME);
+        self.past.is_some()
+    }
+
+    /// Has the contents turn from something else into what they are.
+    pub fn emerge_from(&mut self, past: Option<Past>) {
+        self.past = past;
+    }
+
+    /// What there is to see now, for something else to emerge from.
+    pub fn as_past(&self) -> Option<Past> {
+        Some(Past {
+            texture: self.texture.clone()?,
+            size: self.size,
+            is_opaque: self.is_opaque(),
+            age: 0.0,
+        })
+    }
+
+    /// Brings the canvas up to date and returns the parts that changed. `geometry` is the
+    /// part of the surface that counts. If its size changes, the old contents turn into the
+    /// new ones if it is `gradual`.
     pub fn update(
         &mut self,
         renderer: &mut GlesRenderer,
-        window: &Window,
+        surface: &WlSurface,
+        geometry: Rectangle<i32, Logical>,
         scale: f64,
         backdrop: Color32F,
+        gradual: bool,
     ) -> Result<Vec<Rectangle<i32, Physical>>> {
         if self.current && self.scale == scale {
             return Ok(Vec::new());
         }
-        let Some(surface) = window.wl_surface() else {
-            return Ok(Vec::new());
-        };
         self.current = true;
 
-        let geometry = window.geometry();
         let size: Size<i32, Physical> = geometry.size.to_physical_precise_round(scale);
         let size = Size::from((size.w.clamp(1, MAX_SIDE), size.h.clamp(1, MAX_SIDE)));
         let origin = geometry.loc.to_physical_precise_round(scale);
         let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
             render_elements_from_surface_tree(
                 renderer,
-                &surface,
+                surface,
                 Point::default() - origin,
                 scale,
                 1.0,
@@ -85,10 +140,17 @@ impl Canvas {
             );
 
         let capacity = (self.texture.as_ref()).map_or((0, 0).into(), |texture| texture.size());
-        if size.w > capacity.w || size.h > capacity.h {
+        let crosses = gradual && self.size != size && self.scale == scale;
+        let past = self.as_past().filter(|_| crosses);
+        if size.w > capacity.w || size.h > capacity.h || past.is_some() {
             let larger = Size::from((size.w.max(capacity.w), size.h.max(capacity.h)));
             self.texture = Some(self.grown(renderer, larger, backdrop)?);
             self.tracker = None;
+        }
+        // If the last change is not over yet, what came before that goes on fading instead
+        // of coming back.
+        if self.past.is_none() {
+            self.past = past;
         }
         if self.size != size || self.scale != scale {
             self.tracker = None;
@@ -174,5 +236,27 @@ impl Canvas {
         let _ = frame.finish()?;
         drop(target);
         Ok(texture)
+    }
+}
+
+/// Whether `parts` leave nothing out of something with this size.
+fn covers(parts: &[Rectangle<i32, Physical>], size: Size<i32, Physical>) -> bool {
+    let whole = Rectangle::from_size(size);
+    whole.subtract_rects(parts.iter().copied()).is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_opaque_if_its_parts_leave_nothing_out() {
+        let part = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        let size = Size::from((100, 80));
+        assert!(!covers(&[], size));
+        assert!(covers(&[part(0, 0, 100, 80)], size));
+        assert!(covers(&[part(0, 0, 60, 80), part(50, 0, 50, 80)], size));
+        assert!(!covers(&[part(0, 0, 60, 80), part(61, 0, 39, 80)], size));
+        assert!(!covers(&[part(0, 0, 100, 79)], size));
     }
 }

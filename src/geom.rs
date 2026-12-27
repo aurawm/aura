@@ -169,6 +169,11 @@ impl Rect {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.w && p.y < self.y + self.h
     }
 
+    pub fn overlaps(self, other: Self) -> bool {
+        let (min, max) = (self.min(), self.max());
+        min.x < other.max().x && max.x > other.x && min.y < other.max().y && max.y > other.y
+    }
+
     /// The point at `uv`, where (0, 0) is the top left corner and (1, 1) the
     /// bottom right one.
     pub fn at(self, uv: Vec2) -> Vec2 {

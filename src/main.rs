@@ -27,6 +27,7 @@ mod handlers;
 mod input;
 mod layout;
 mod lock;
+mod panels;
 mod physics;
 mod render;
 mod rules;

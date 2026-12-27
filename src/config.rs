@@ -110,8 +110,12 @@ pub struct Theme {
     pub border_impact: Color,
     pub shadow: Color,
     pub shadow_size: u16,
+    /// How strongly the border shines on what is around the window, from 0 to 1.
+    pub glow: f64,
     /// How far what is behind a window gets smeared, in px, where one can see through it.
     pub blur: u16,
+    /// Whether that goes for bars, launchers, notifications and menus as well.
+    pub frosted_panels: bool,
     /// Opacity of what is in a window, from 0 to 1.
     pub focused_opacity: f64,
     pub unfocused_opacity: f64,
@@ -139,7 +143,9 @@ impl Default for Theme {
             border_impact: Color::rgba(0xff, 0xff, 0xff, 0xe0),
             shadow: Color::rgba(0, 0, 0, 0x99),
             shadow_size: 28,
+            glow: 0.6,
             blur: 24,
+            frosted_panels: true,
             focused_opacity: 1.0,
             unfocused_opacity: 0.75,
             carried_opacity: 0.93,
@@ -682,6 +688,7 @@ impl Config {
             ("theme.carried-opacity", theme.carried_opacity, 0.0, 1.0),
             ("theme.unfocused-dim", theme.unfocused_dim, 0.0, 1.0),
             ("theme.glare", theme.glare, 0.0, 1.0),
+            ("theme.glow", theme.glow, 0.0, 1.0),
             ("sound.volume", sound.volume, 0.0, 1.0),
             ("sound.pitch", sound.pitch, 20.0, 2_000.0),
             ("sound.length", sound.length, 0.02, 3.0),

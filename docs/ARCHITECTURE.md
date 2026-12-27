@@ -31,9 +31,10 @@ simulation animates anything.
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
 | `lock` | Whether the session is hidden, and which client may show it again |
 | `capture` | Who wants pictures of the screen, and what they have seen already |
+| `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
-| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, and `backdrop` is the picture behind everything |
+| `render` | Pictures: `canvas` flattens a window or a panel into one texture and keeps the last one while the two cross over, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, and `backdrop` is the picture behind everything |
 | `wallpaper` | Which picture each output has behind the windows, and the threads that read it ([ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md)) |
 | `sound` | What an impact sounds like, and the connection to the sound server ([ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md)) |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
@@ -95,17 +96,19 @@ work, because a mouse reports its position in uneven portions, and the accelerat
 that follows from them would shake the window. None of this feeds back into the plane,
 so slots, clicks and collisions do not know about it. `Body::seen` puts it into the
 positions that are drawn, in perspective, and keeps the held point under the cursor.
-Nothing but a hand tilts a window: tiles that make room stay flat, and one that is let
-go is level when it lands.
+A window that is let go is level when it lands. On its way to another slot only the air
+tilts a window, which does much less and neither stretches nor bends it. What counts is
+how fast it goes somewhere: the edge that moves less, so that a window which only gets
+another size stays flat.
 
 The tilt is also what the light goes by: `sheet.frag` shows a reflection that wanders
 across a tilted window, so there is none on one that lies flat.
 
 **What is hidden is not drawn.** An element says which of its pixels are opaque, and
-Smithay leaves out whatever is behind them. A window can say so while it moves as well,
-as long as it is upright and not bent, which is how hard windows move unless they are in
-the hand. The mesh of a shadow has a hole where the window is. That matters most when an
-impact shakes all windows at once.
+Smithay leaves out whatever is behind them. A window can say so while it moves as well.
+If it is tilted or bent, that goes for the largest upright rectangle that is certain to
+be inside of its outline. The mesh of a shadow has a hole where the window is. That
+matters most when an impact shakes all windows at once.
 
 **Frosted glass.** Where a window is not opaque, it shows what is behind it, blurred.
 That is a texture which `Director::frost` makes once the scene is complete, from back to
@@ -113,8 +116,19 @@ front, and only if something behind the window has changed. The sheet puts it un
 contents, so the window is opaque again to everybody else, and what it hides is left out
 as usual. All tiles share one picture of the background, because nothing else is behind
 a tile at rest. A window that floats or is carried has its own, with the windows behind
-it. Opacity and dimming follow the same value as the colour of the border, and only
+it. If it is the only one that moves, that picture covers the whole screen, because it
+stays the same then wherever the window goes. If several move, or something behind it
+changes all the time, it only covers what it has to. Opacity and dimming follow the same value as the colour of the border, and only
 concern the contents.
+
+**Bars, launchers, notifications and menus.** Other programs decide where they belong and
+when they are there. `Aura::advance` lists them for every frame and compares that with
+the last time. Each has a body in a small world of its own, in which there are no shock
+waves and nothing tilts: it is drawn into place from the edge of the screen it is attached to, or
+grows. When it is taken away its last picture goes the same way back. They are frosted
+glass where they are transparent, but not where there is hardly anything, such as in the
+shadow around a menu. What covers the whole screen is left alone, because it may be there
+to select a part of it, and so are panels below the windows.
 
 **A wallpaper.** A thread reads the file, brings the picture to the exact size of the
 output and hands it over. Until then the last one stays, or the background colour. There
@@ -124,7 +138,8 @@ something else in the meantime.
 **Tabs.** Windows that share a slot all belong there, but only the one that had
 focus last is shown. The others wait in the slot, unseen and at rest. When one of
 them is chosen it takes over the body of the last one, so that nothing moves
-([ADR-0003](adr/0003-tabs-are-a-part-of-the-window.md)). A window that comes from
+([ADR-0003](adr/0003-tabs-are-a-part-of-the-window.md)), and its contents emerge from
+those of the last one. A window that comes from
 elsewhere falls onto the one that was shown, which stays in sight until then.
 
 **An impact.** A window that is let go falls: it accelerates along a parabola that
@@ -147,7 +162,13 @@ awake when something hits. A second after the last of it the thread hangs up. Th
 rest of aura only leaves orders for it and never waits.
 
 **A new size.** The body of a window changes its size at once and the client
-catches up. Until it has, the picture is made of what it drew last.
+catches up. Until it has, the picture is made of what it drew last. Then the old contents
+turn into the new ones, unless somebody is pulling at an edge and wants to see what comes
+of it.
+
+**A window that leaves.** If its workspace is not shown any more, it goes on until it is
+out of sight, even if the next switch comes before that. Then it waits next to the screen,
+on the side it belongs to by now.
 
 **Locking.** A client asks for it, and from that moment `Aura::scene` consists of
 the surfaces of that client in front of an opaque background, and nobody else gets

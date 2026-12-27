@@ -23,6 +23,10 @@ const NARROW: f64 = 2.5;
 /// Textures for windows that change their size are larger than they have to be by up to
 /// this many px, so that not every frame needs a new one.
 const SPARE: i32 = 64;
+/// What it adds to the unrest of a picture to be drawn again. Each frame without that
+/// takes 1 away, so a blinking cursor does not count, but a video does.
+const REDRAWN: u32 = 8;
+const RESTLESS: u32 = 4 * REDRAWN;
 
 /// How far things are smeared.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,6 +114,8 @@ pub struct Pane {
     view: Option<View>,
     tracker: Option<OutputDamageTracker>,
     texture: Option<GlesTexture>,
+    /// How often it had to be drawn again lately, although it shows the same place.
+    unrest: u32,
 }
 
 /// What a window needs to show such a picture.
@@ -138,7 +144,8 @@ impl Pane {
             *self = Self::default();
             return Ok(Vec::new());
         };
-        if self.view.as_ref() != Some(&view) {
+        let is_same_place = self.view.as_ref() == Some(&view);
+        if !is_same_place {
             self.tracker = None;
         }
         let (area, smear) = (view.area, view.smear);
@@ -153,8 +160,12 @@ impl Pane {
         });
         let (changed, _) = tracker.damage_output(1, &elements)?;
         let Some(changed) = changed.cloned() else {
+            self.unrest = self.unrest.saturating_sub(1);
             return Ok(Vec::new());
         };
+        if is_same_place {
+            self.unrest = (self.unrest + REDRAWN).min(2 * RESTLESS);
+        }
         // Should this fail, all of it is drawn the next time.
         self.view = None;
         let sharp = lens.level(renderer, 0, (area.size.w, area.size.h).into())?;
@@ -170,6 +181,12 @@ impl Pane {
         Ok((changed.into_iter())
             .map(|rect| grown(moved(rect), smear.reach()))
             .collect())
+    }
+
+    /// Whether what is behind it changes all the time, so that a larger picture would only
+    /// be more work.
+    pub fn is_restless(&self) -> bool {
+        self.unrest >= RESTLESS
     }
 
     pub fn frost(&self) -> Option<Frost> {

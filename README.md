@@ -133,6 +133,9 @@ The file explains every option. `[physics]` is about how windows feel, and
 - Windows without the focus are a little transparent and darker, and what is behind them
   is blurred like behind frosted glass. `unfocused-opacity`, `unfocused-dim` and `blur`
   under `[theme]` in the configuration say how much, and `1.0`, `0` and `0` turn it off.
+- Bars, launchers, notifications and menus are frosted glass as well where they are
+  transparent, so give them a translucent background, such as `rgba(0, 0, 0, 0.3)` in the
+  style of waybar or wofi. `frosted-panels = false` leaves what is behind them sharp.
 - Programs can have a workspace of their own, or float in a corner. See `[[rule]]`
   in the configuration, and the log for how a program calls itself.
 - waybar shows the workspaces and switches between them with the module

@@ -33,7 +33,20 @@ headings that have no entries for a release.
 - Windows without the focus are more transparent and darker than the one with it.
   `focused-opacity`, `unfocused-opacity` and `unfocused-dim` under `[theme]` say how
   much. Borders stay opaque, and a window in your hand looks focused on every monitor.
-- A new window fades in while it grows to its size.
+- A new window fades in while it grows to its size, and one that is closed shrinks while
+  it fades out.
+- Bars, launchers, notifications and menus come and go like that, too: they slide in from
+  the edge of the screen they belong to, or grow if they are in the middle. Where they are
+  transparent they are frosted glass. `frosted-panels = false` under `[theme]` leaves what
+  is behind them sharp.
+- Tiles on their way to another place, and whole workspaces, lean a little in depth and
+  catch the light. `tiles` under `[physics.swing]` says how much, and 0 keeps them flat.
+- The border of the window with the focus shines on what is around it, and so does that of
+  a window that is hit. `glow` under `[theme]` says how strongly, and 0 turns it off.
+- When a window gets another size or shows another tab, its old contents turn into the new
+  ones instead of being replaced from one frame to the next.
+- Windows leave the screen all the way, even if you switch on to the next workspace before
+  they are gone.
 - A picture behind the windows, with `wallpaper` under `[theme]`, and one of its own for
   each screen. It covers the screen, fits into it, keeps its size or repeats.
 - Windows can be soft instead: an example in the configuration makes them stretch,

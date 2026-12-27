@@ -45,6 +45,7 @@ use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
 use crate::lock::Lock;
+use crate::panels::Panels;
 use crate::physics::Impact;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
@@ -120,6 +121,7 @@ pub struct Aura {
     pub shell: Shell,
     pub apps: BTreeMap<WindowId, App>,
     pub unmapped: Vec<Newcomer>,
+    pub panels: Panels,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
     /// By the name of the output, which may be gone before the thread that works for it.
@@ -244,6 +246,7 @@ impl Aura {
 
         let stage = Stage::new(backend.renderer())?;
         render::prepare_tabs(&config.theme);
+        let panels = Panels::new(config.physics.clone());
         info!("clients can connect to {}", socket.display());
         Ok(Self {
             display: handle,
@@ -259,6 +262,7 @@ impl Aura {
             config_path,
             apps: BTreeMap::new(),
             unmapped: Vec::new(),
+            panels,
             popups: PopupManager::default(),
             outputs: Vec::new(),
             wallpapers: BTreeMap::new(),
@@ -701,6 +705,8 @@ impl Aura {
             let is_focused = carried == Some(*id) || is_with(focused);
             moving |= (app.picture).animate(is_focused, is_with(inviting), step);
         }
+        self.cross_tabs();
+        moving |= self.animate_panels(step);
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 
@@ -709,6 +715,29 @@ impl Aura {
             if let Some(toplevel) = app.toplevel() {
                 toplevel.send_pending_configure();
             }
+        }
+    }
+
+    /// Where another tab is shown than before, its contents emerge from the last ones.
+    fn cross_tabs(&mut self) {
+        let was_shown = |id: &WindowId| self.apps.get(id).is_some_and(|a| a.picture.was_shown);
+        let mut crossing = Vec::new();
+        for id in self.apps.keys().filter(|id| !was_shown(id)) {
+            // One that comes from elsewhere covers the last one by itself.
+            let window = (self.shell.window(*id)).filter(|window| window.is_visible());
+            if let Some(window) = window.filter(|_| self.shell.tab_behind(*id).is_none())
+                && let Some(last) = window.tabs().iter().find(|tab| was_shown(tab))
+            {
+                crossing.push((*id, self.apps[last].picture.as_past()));
+            }
+        }
+        for (id, past) in crossing {
+            if let Some(app) = self.apps.get_mut(&id) {
+                app.picture.emerge_from(past);
+            }
+        }
+        for (id, app) in &mut self.apps {
+            app.picture.was_shown = self.shell.window(*id).is_some_and(|w| w.is_visible());
         }
     }
 
@@ -789,6 +818,7 @@ impl Aura {
         self.cursor.reconfigure(&config.cursor);
         self.backend.configure_devices(&config.input);
         self.shell.reconfigure(&config);
+        self.panels.reconfigure(config.physics.clone());
         let outputs_changed = config.output != self.config.output;
         self.config = config;
         if outputs_changed {

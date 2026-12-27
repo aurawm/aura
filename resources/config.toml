@@ -53,6 +53,9 @@ border-unfocused = ["#2f3348", "#2f3348"]
 border-impact = "#ffffffe0"
 shadow = "#00000099"
 shadow-size = 28
+# How strongly the border of the window you work in shines on what is around it, and that
+# of a window that something hits. From 0 to 1.
+glow = 0.6
 # Opacity of what is in a window, from 0 to 1, for the one you work in and for the
 # others. The border stays opaque. A window in your hand is this much more transparent.
 focused-opacity = 1.0
@@ -64,6 +67,9 @@ unfocused-dim = 0.1
 # frosted glass, over this many px, up to 100. That goes for programs that are
 # transparent by themselves as well. 0 leaves it sharp.
 blur = 24
+# Whether bars, launchers, notifications and menus are frosted glass as well, where their
+# programs draw them transparent.
+frosted-panels = true
 # How strongly a window reflects the light, like the glass it is made of, when it tilts
 # in your hand. From 0 to 1.
 glare = 0.3
@@ -224,6 +230,10 @@ bend = 0.15
 # How far away your eye is, in lengths of the window, from 1 on. The closer, the more
 # the near edge grows and the far one shrinks.
 distance = 1.2
+# How much of this the air alone does to windows that are on their way to another place,
+# or that a landing shakes, compared to one in your hand. From 0, which keeps them flat,
+# to 1.
+tiles = 0.3
 
 # The spring that pulls a window into its slot.
 [physics.tile]

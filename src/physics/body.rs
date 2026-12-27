@@ -220,6 +220,11 @@ pub struct Body {
     /// Weights that locate the point it was held at last. That one stays where it is
     /// while the rest swings.
     hinge: [f64; NODES],
+    /// Whether it was a hand that tilted it. The air alone neither stretches nor bends
+    /// a window.
+    pulled: bool,
+    /// Size it has in its slot, relative to that. Less than 1 if it is going away.
+    stature: f64,
     /// How hard the body was hit a moment ago, 0 to 1.
     glow: f64,
     /// For how long, in seconds, touching an edge again is still the same hit, to
@@ -242,7 +247,9 @@ impl Body {
             zoom: Follower::at(scale),
             lift: Follower::at(0.0),
             swing: Follower::at(Vec2::ZERO),
-            hinge: surface::weights(vec2(0.5, 0.5)),
+            hinge: middle(),
+            pulled: false,
+            stature: 1.0,
             glow: 0.0,
             touching: Vec2::ZERO,
             mode: Mode::Slot(slot),
@@ -275,7 +282,10 @@ impl Body {
         let (sin, cos) = angle.sin_cos();
         let size = self.extent.value * self.zoom.value;
         let length = size.x.max(size.y).max(1.0);
-        let load = (angle / params.swing.max_angle.to_radians()).min(1.0);
+        let load = match self.pulled {
+            true => (angle / params.swing.max_angle.to_radians()).min(1.0),
+            false => 0.0,
+        };
         let stretch = 1.0 + params.swing.stretch * load;
         let bend = params.swing.bend * load * length;
         let eye = length * params.swing.distance;
@@ -370,9 +380,32 @@ impl Body {
         self.zoom = Follower::at(1.0);
         self.lift = Follower::at(0.0);
         self.swing = Follower::at(Vec2::ZERO);
+        self.hinge = middle();
+        self.pulled = false;
+        self.stature = 1.0;
         self.glow = 0.0;
         self.mode = Mode::Slot(slot);
         self.awake = false;
+    }
+
+    /// Gives the body another slot as if that had been its slot all along: it has the new
+    /// size at once, and is still as far away as before.
+    pub fn refit(&mut self, slot: Rect) {
+        let Mode::Slot(old) = self.mode else {
+            return self.teleport(slot);
+        };
+        let center = slot.center() + (self.center() - old.center());
+        let size = slot.size() * self.zoom.value;
+        self.pos = surface::flat(Rect::from_center_size(center, size));
+        self.extent = Follower::at(slot.size());
+        self.mode = Mode::Slot(slot);
+    }
+
+    /// Has the body shrink to `scale` times the size of its slot, as if it went away from
+    /// the eye. It never comes to rest like that, so somebody has to take it away.
+    pub fn recede(&mut self, scale: f64) {
+        self.stature = scale;
+        self.awake = true;
     }
 
     /// Takes hold of the body at `cursor`. If `slot` is given the body keeps
@@ -388,6 +421,7 @@ impl Body {
         };
         let from = surface::blend(&self.pos, &at);
         self.hinge = at;
+        self.pulled = true;
         self.mode = Mode::Held(Grab {
             at,
             pull: at.map(|w| (1.0 - grip) * w / norm + grip),
@@ -460,7 +494,10 @@ impl Body {
         let mut drag = 0.0;
         let mut upright = None;
         match &mut self.mode {
-            Mode::Slot(rect) => slot = Some((surface::flat(*rect), tile)),
+            Mode::Slot(rect) => {
+                let place = Rect::from_center_size(rect.center(), rect.size() * self.stature);
+                slot = Some((surface::flat(place), tile));
+            }
             Mode::Falling(rect, fall) => {
                 let fall = fall
                     .get_or_insert_with(|| Fall::new(&pose, rect.center(), params.impact.pull, h));
@@ -542,6 +579,8 @@ impl Body {
                     return None;
                 }
                 self.mode = Mode::Slot(slot);
+                // It is level by now, and the hand is long gone.
+                self.pulled = false;
                 self.hit(slot, params.impact.transfer).map(Event::Impact)
             }
             Mode::Glide(bounds) => {
@@ -574,7 +613,7 @@ impl Body {
     /// so a window that merely changes size is never under tension.
     fn resize(&mut self, tile: Spring, h: f64) {
         let (extent, zoom, lift) = match &self.mode {
-            Mode::Slot(slot) | Mode::Falling(slot, _) => (slot.size(), 1.0, 0.0),
+            Mode::Slot(slot) | Mode::Falling(slot, _) => (slot.size(), self.stature, 0.0),
             Mode::Held(grab) if grab.slot.is_some() => (grab.size, 1.0, 0.35),
             Mode::Held(grab) => (grab.size, grab.zoom, 1.0),
             Mode::Glide(_) => (self.extent.value, 1.0, 1.0),
@@ -584,14 +623,20 @@ impl Body {
         self.lift.follow(lift, Spring::new(3.2, 1.0), h);
     }
 
-    /// Tilts the window in depth. It is the hand that does this: the window hangs
-    /// from it and is slow to follow, and the air holds it back. In free flight
-    /// nothing pulls at one side of it, so it levels out.
+    /// Tilts the window in depth. In the hand it hangs from that and is slow to follow,
+    /// and the air holds it back. On the way to another slot it is only the air, which
+    /// does less. In free flight nothing pulls at one side of it, so it levels out.
     fn swing(&mut self, progress: f64, params: &Params, h: f64) {
         let swing = &params.swing;
         let most = swing.max_angle.to_radians();
         let mut spring = Spring::new(swing.frequency, swing.damping);
-        // Where the window would hang if the hand went on like this.
+        // It resists more and more, so it nears the limit but never hits it.
+        let resisted = |load: Vec2| match most > 0.0 {
+            true => load.normalized() * (most * (load.length() / most).tanh()),
+            false => Vec2::ZERO,
+        };
+        let travel = self.travel();
+        // Where the window would hang if all of this went on.
         let mut balance = Vec2::ZERO;
         match &mut self.mode {
             Mode::Held(grab) => {
@@ -600,15 +645,14 @@ impl Body {
                 let faster = (speed - grab.speed) * (1.0 - (-h / SOFT_HAND).exp());
                 grab.hand = hand;
                 grab.speed += faster;
-                let load = (faster / h + grab.speed * swing.air_drag) / swing.weight;
-                // It resists more and more, so it nears the limit but never hits it.
-                if most > 0.0 {
-                    balance = load.normalized() * (most * (load.length() / most).tanh());
-                }
+                balance = resisted((faster / h + grab.speed * swing.air_drag) / swing.weight);
+            }
+            Mode::Slot(_) => {
+                balance = resisted(travel * (swing.air_drag / swing.weight)) * swing.tiles;
             }
             // It lands flat.
             Mode::Falling(_, Some(fall)) => spring = fall.upright,
-            Mode::Falling(_, None) | Mode::Slot(_) | Mode::Glide(_) => {}
+            Mode::Falling(_, None) | Mode::Glide(_) => {}
         }
         self.swing.follow(balance, spring, h);
 
@@ -619,6 +663,17 @@ impl Body {
             *value = away * most;
             *velocity -= away * velocity.dot(away).max(0.0);
         }
+    }
+
+    /// How fast the window goes somewhere, which is not the same as getting larger: what
+    /// counts for each direction is the edge that moves less.
+    fn travel(&self) -> Vec2 {
+        let (first, last) = (self.vel[0], self.vel[NODES - 1]);
+        let common = |a: f64, b: f64| match a * b > 0.0 {
+            true => a.abs().min(b.abs()) * a.signum(),
+            false => 0.0,
+        };
+        vec2(common(first.x, last.x), common(first.y, last.y))
     }
 
     /// If the body does not rotate its pose is always upright. Whatever would turn
@@ -794,6 +849,9 @@ impl Body {
     }
 
     fn is_settled(&self, slot: Rect) -> bool {
+        if self.stature != 1.0 {
+            return false;
+        }
         let home = surface::flat(slot);
         let still = |distance: f64, speed: f64| distance < REST_DISTANCE && speed < REST_SPEED;
         self.pos
@@ -837,6 +895,11 @@ fn bounce_axis(pos: &mut f64, vel: &mut f64, min: f64, max: f64, restitution: f6
     } else {
         0.0
     }
+}
+
+/// Weights that locate the middle of a sheet.
+fn middle() -> [f64; NODES] {
+    surface::weights(vec2(0.5, 0.5))
 }
 
 fn rest_offset(i: usize, size: Vec2) -> Vec2 {

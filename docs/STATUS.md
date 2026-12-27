@@ -63,6 +63,15 @@ than people, and there is no release.
   the background behind the glass kept changing. What is left out because it is hidden
   made a difference of 2 of 255 at most, as before. With all of it turned off the
   pictures are the same as before there was any, and reloading changes every option.
+- **Panels, leaning and crossing over.** waybar, wofi, menus, terminals and a program that
+  draws all the time came, went, moved and changed workspaces, at a scale of 1 and 1.5.
+  In some 2,000 frames nothing differed between drawing only what had changed and drawing
+  all of it, and in 1,700 what is left out because it is hidden, now also behind tilted
+  windows, made a difference of 2 of 255 at most. Pictures of each frame were looked at:
+  a launcher that opens, workspaces that change once and twice in a row, a window that
+  closes, tiles that get another size, tabs, and a menu that closes. Notifications of
+  dunst slid in and faded out, and slurp was left alone. In the virtual machine windows
+  were carried across two monitors, one of which was unplugged, but no panels were tried.
 - **Rules for windows.** A test program wrote down what it was told, for each thing
   a rule can say: its first size was the right one already, and a window that opened
   elsewhere changed neither the focus nor a pixel. Among real programs, kitty,
@@ -133,6 +142,12 @@ than people, and there is no release.
   1600×900: the GPU needs 2.7 ms instead of 1.5 ms while a window is carried and 2.4
   ms instead of 2.1 ms for a landing, the CPU another fiftieth of a core while a
   window swings, and there are 6 MB more to hold. The frames come as evenly as before.
+  Then tiles began to lean, and the blur behind a carried window was only drawn again when
+  something behind it changes. With five terminals and the configuration of one user, half
+  of the frames need less than 1.6 ms of the GPU while a window is carried (2.7 ms before),
+  2.1 ms while tiles trade places (1.7), 2.3 to 2.7 ms for landings (1.7) and 2.6 ms while
+  workspaces change (1.3). The slowest one took 12 ms. With `tiles = 0` the last three are
+  what they were.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -163,8 +178,7 @@ than people, and there is no release.
 - Key bindings do not repeat while they are held.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
-- Nothing is blurred behind bars, launchers, menus and notifications, and opacity cannot
-  be set for a single program.
+- Opacity cannot be set for a single program.
 
 ## Unverified
 
@@ -173,6 +187,7 @@ than people, and there is no release.
   AMD and NVIDIA.
 - Services that systemd starts. What aura tells it was only checked with a stand-in.
 - How hard windows and their swing feel in the hand of a person.
+- Whether leaning tiles, the glow and contents that cross over please anybody for long.
 - Whether text in unfocused windows is comfortable to read for hours, on bright
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.

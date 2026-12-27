@@ -44,21 +44,31 @@ uniform sampler2D u_strip;
 uniform vec2 u_strip_size;
 uniform float u_head;
 
+// What the contents were before they changed all at once, and how much of that is left.
+uniform sampler2D u_past;
+uniform vec2 u_past_size;
+uniform vec2 u_past_part;
+uniform float u_past_left;
+
 // A window that has not caught up with its new size yet, or refuses to, has
 // nothing to show beyond its last pixel. Let that one fade out.
+vec4 picture(sampler2D pixels, vec2 whole, vec2 part, vec2 p) {
+    vec2 nearest = clamp(p, vec2(0.5), max(part - 0.5, vec2(0.5)));
+    vec4 color = texture2D(pixels, nearest / whole);
+    return mix(color, u_fill, smoothstep(0.5, 72.0, distance(p, nearest)));
+}
+
 vec4 contents(vec2 p) {
-    vec4 color;
-    vec2 nearest;
     if (p.y < u_head) {
         p.y += u_strip_size.y - u_head;
-        nearest = clamp(p, vec2(0.5), max(u_strip_size - 0.5, vec2(0.5)));
-        color = texture2D(u_strip, nearest / u_strip_size);
-    } else {
-        p.y -= u_head;
-        nearest = clamp(p, vec2(0.5), max(u_contents - 0.5, vec2(0.5)));
-        color = texture2D(u_texture, nearest / u_texture_size);
+        return picture(u_strip, u_strip_size, u_strip_size, p);
     }
-    return mix(color, u_fill, smoothstep(0.5, 72.0, distance(p, nearest)));
+    p.y -= u_head;
+    vec4 color = picture(u_texture, u_texture_size, u_contents, p);
+    if (u_past_left > 0.0) {
+        color = mix(color, picture(u_past, u_past_size, u_past_part, p), u_past_left);
+    }
+    return color;
 }
 
 // How much of the contents can be seen, and how much darker all of it is.
@@ -73,6 +83,8 @@ uniform vec2 u_frost_size;
 uniform vec2 u_frost_part;
 uniform vec2 u_frost_start;
 uniform float u_frost_ratio;
+// Whether it only shows behind what is there, however faint, and not beside it.
+uniform float u_holes;
 
 vec3 frost() {
     vec2 p = (v_place - u_frost_start) / u_frost_ratio;
@@ -126,7 +138,8 @@ void main() {
 #ifdef SHADOW
     float d = box(v_local - u_offset, u_size, u_radius + u_spread * 0.25);
     float shade = 1.0 - smoothstep(-0.55 * u_spread, u_spread, d);
-    gl_FragColor = u_color * (shade * shade * (1.0 - outer) * u_alpha);
+    float along = clamp(dot(v_local / u_size, vec2(0.5)), 0.0, 1.0);
+    gl_FragColor = mix(u_color, u_color_end, along) * (shade * shade * (1.0 - outer) * u_alpha);
 #else
     vec2 p = v_local - u_border;
     float inner_radius = max(u_radius - u_border, 0.0);
@@ -144,7 +157,9 @@ void main() {
     }
     inside *= u_opacity;
     if (u_frosted > 0.5) {
-        inside += vec4(frost(), 1.0) * (1.0 - inside.a);
+        // The shadow around a menu is not a part of the pane, and much fainter than one.
+        float pane = mix(1.0, smoothstep(0.08, 0.24, inside.a), u_holes);
+        inside += vec4(frost(), 1.0) * ((1.0 - inside.a) * pane);
     }
     inside.rgb *= 1.0 - u_dim;
 #else

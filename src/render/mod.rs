@@ -11,7 +11,6 @@ use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::{Id, Kind, render_elements};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{Color32F, Texture};
-use smithay::desktop::{PopupManager, layer_map_for_output};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Physical, Point, Rectangle, Size};
@@ -22,6 +21,7 @@ use tracing::warn;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::lock::Lock;
+use crate::panels::{Host, Panels};
 use crate::physics::surface::{self, NODES, Nodes};
 use crate::shell::{Screen, Shell, Window, WindowId};
 use crate::state::{App, Aura, pixels};
@@ -34,7 +34,7 @@ mod sheet;
 mod strip;
 
 pub use backdrop::Backdrop;
-use canvas::Canvas;
+use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
 use sheet::{Behind, Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
 pub use strip::prepare as prepare_tabs;
@@ -54,6 +54,13 @@ render_elements! {
 const EDGE: f64 = 3.0;
 /// A sheet whose nodes are off by less than this, in px, is not bent.
 const STRAIGHT: f64 = 0.01;
+/// At how many places along an edge to look where a tilted window ends, and how many px
+/// it may go astray in between.
+const LOOKS: u32 = 16;
+const ASTRAY: f64 = 1.0;
+/// Down to this size, relative to the pixels of the screen, one look at the contents is
+/// enough for each of those.
+const LIFE_SIZE: f64 = 0.88;
 /// Nobody can tell a window that is more opaque than this from one that is opaque.
 const OPAQUE: f64 = 0.997;
 /// How fast a window that gets or loses the focus changes its looks, in 1/s.
@@ -69,6 +76,21 @@ const SPOT_FILL: f32 = 0.09;
 /// and the program that should unlock it is gone.
 const ALARM: Color32F = Color32F::new(0.2, 0.0, 0.0, 1.0);
 
+/// What the renderer remembers about a panel or a menu.
+#[derive(Debug, Default)]
+pub struct PanelPicture {
+    canvas: Canvas,
+    contents: Memory,
+    pane: Pane,
+}
+
+impl PanelPicture {
+    /// Has to be called when the client changes it.
+    pub fn invalidate(&mut self) {
+        self.canvas.invalidate();
+    }
+}
+
 /// What the renderer remembers about a window.
 #[derive(Debug, Default)]
 pub struct Picture {
@@ -82,6 +104,8 @@ pub struct Picture {
     focus: f64,
     /// 1 if it would share its slot with the window in the hand, 0 if not.
     inviting: f64,
+    /// Whether it could be seen in the last frame, and not another tab in its place.
+    pub was_shown: bool,
 }
 
 impl Picture {
@@ -101,7 +125,17 @@ impl Picture {
             }
             moves |= *value != target;
         }
-        moves
+        moves | self.canvas.fade(dt)
+    }
+
+    /// What there is to see now, for something else to emerge from.
+    pub fn as_past(&self) -> Option<Past> {
+        self.canvas.as_past()
+    }
+
+    /// Has the contents emerge from what was there before.
+    pub fn emerge_from(&mut self, past: Option<Past>) {
+        self.canvas.emerge_from(past);
     }
 }
 
@@ -168,6 +202,7 @@ impl Aura {
             stage: &mut self.stage,
             shell: &self.shell,
             apps: &mut self.apps,
+            panels: &mut self.panels,
             theme: &self.config.theme,
             backdrop: (self.wallpapers.get(&output.name())).and_then(|w| w.backdrop.as_ref()),
             output,
@@ -235,10 +270,17 @@ impl Pose {
         }
     }
 
-    /// Whether its pixels are as large as those of the screen.
+    /// Whether its pixels are about as large as those of the screen, or larger. That
+    /// includes windows that only lean a little.
     fn is_life_size(&self) -> bool {
-        let is_close = |rect: Rect| (rect.size() - self.size).length() < 0.5;
-        self.flat.is_some() || self.upright.is_some_and(is_close)
+        let corner = |i: usize| self.nodes[i];
+        let (right, down) = (surface::SIDE - 1, NODES - surface::SIDE);
+        let is_long = |from, to, length| (corner(to) - corner(from)).length() >= length * LIFE_SIZE;
+        self.flat.is_some()
+            || is_long(0, right, self.size.x)
+                && is_long(down, NODES - 1, self.size.x)
+                && is_long(0, down, self.size.y)
+                && is_long(right, NODES - 1, self.size.y)
     }
 
     /// The pixels on the output that show nothing but `part` of the window, relative
@@ -251,15 +293,43 @@ impl Pose {
         if self.flat.is_some() {
             return Some(part);
         }
-        let place = self.upright?;
-        let ratio = vec2(place.w / self.size.x, place.h / self.size.y);
         let (min, max) = (part.loc.to_f64(), (part.loc + part.size).to_f64());
-        let min = place.min() + vec2(min.x, min.y).scale(ratio);
-        let max = place.min() + vec2(max.x, max.y).scale(ratio);
+        let (min, max) = (vec2(min.x, min.y), vec2(max.x, max.y));
+        let (min, max) = match self.upright {
+            Some(place) => {
+                let ratio = vec2(place.w / self.size.x, place.h / self.size.y);
+                (
+                    place.min() + min.scale(ratio),
+                    place.min() + max.scale(ratio),
+                )
+            }
+            None => self.surely_within(min, max),
+        };
         let loc: Point<i32, Physical> = (min.x.ceil() as i32, min.y.ceil() as i32).into();
         let end: Point<i32, Physical> = (max.x.floor() as i32, max.y.floor() as i32).into();
-        let size = Size::from((end.x - loc.x, end.y - loc.y));
-        (size.w > 0 && size.h > 0).then(|| Rectangle::new(loc - mesh.bounds().loc, size))
+        (end.x > loc.x && end.y > loc.y)
+            .then(|| Rectangle::from_extremities(loc, end))
+            .map(|place| Rectangle::new(place.loc - mesh.bounds().loc, place.size))
+    }
+
+    /// The corners of a rectangle on the output that is covered by the part of the window
+    /// from `min` to `max`, however the window is tilted and bent: it begins where all of
+    /// the left edge is over, ends before any of the right one, and so on. If it is empty
+    /// they are the wrong way round.
+    fn surely_within(&self, min: Vec2, max: Vec2) -> (Vec2, Vec2) {
+        let at =
+            |x: f64, y: f64| surface::eval(&self.nodes, vec2(x / self.size.x, y / self.size.y));
+        let mut near = vec2(f64::MIN, f64::MIN);
+        let mut far = vec2(f64::MAX, f64::MAX);
+        for look in 0..=LOOKS {
+            let along = min.lerp(max, f64::from(look) / f64::from(LOOKS));
+            near.x = near.x.max(at(min.x, along.y).x);
+            near.y = near.y.max(at(along.x, min.y).y);
+            far.x = far.x.min(at(max.x, along.y).x);
+            far.y = far.y.min(at(along.x, max.y).y);
+        }
+        let astray = vec2(ASTRAY, ASTRAY);
+        (near + astray, far - astray)
     }
 }
 
@@ -272,13 +342,22 @@ fn upright(nodes: &Nodes) -> Option<Rect> {
     (is_straight && rect.w > 0.0 && rect.h > 0.0).then_some(rect)
 }
 
+/// What a sheet belongs to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Owner {
+    Window(WindowId),
+    Panel(u32),
+}
+
 /// A sheet in the scene that needs a picture of what is behind it.
 struct Frosted {
-    id: WindowId,
+    owner: Owner,
     sheet: usize,
     behind: Behind,
     /// Where the elements begin that are behind it.
     rest: usize,
+    /// Whether it is the only window that moves, so that all behind it lies still.
+    roams: bool,
 }
 
 /// Arranges the picture for one output, front to back.
@@ -287,6 +366,7 @@ struct Director<'a> {
     stage: &'a mut Stage,
     shell: &'a Shell,
     apps: &'a mut BTreeMap<WindowId, App>,
+    panels: &'a mut Panels,
     theme: &'a Theme,
     backdrop: Option<&'a Backdrop>,
     output: &'a Output,
@@ -436,17 +516,28 @@ impl Director<'_> {
         }
         for window in self.frosted.drain(..).rev() {
             let (front, rest) = self.scene.split_at_mut(window.rest);
-            let app = self.apps.get_mut(&window.id);
-            let (Some(SceneElement::Sheet(sheet)), Some(App { picture, .. })) =
-                (front.get_mut(window.sheet), app)
+            let picture = match window.owner {
+                Owner::Window(id) => (self.apps.get_mut(&id))
+                    .map(|app| (&mut app.picture.pane, &mut app.picture.contents)),
+                Owner::Panel(id) => (self.panels.get_mut(id))
+                    .map(|panel| (&mut panel.picture.pane, &mut panel.picture.contents)),
+            };
+            let (Some(SceneElement::Sheet(sheet)), Some((pane, contents))) =
+                (front.get_mut(window.sheet), picture)
             else {
                 continue;
             };
+            // If the picture covers all of the screen, it stays the same wherever the window
+            // goes. That is only worth it as long as nothing behind it moves.
+            let place = match window.roams && !pane.is_restless() {
+                true => Rectangle::from_size(size),
+                false => sheet.bounds(),
+            };
             let (changed, frost) = match window.behind {
-                Behind::Everything => &look(&mut picture.pane, sheet.bounds(), rest),
+                Behind::Everything => &look(pane, place, rest),
                 Behind::Ground | Behind::Clear => &shared,
             };
-            picture.contents.uncover(sheet, changed);
+            contents.uncover(sheet, changed);
             sheet.set_frost(frost.clone());
         }
     }
@@ -455,7 +546,9 @@ impl Director<'_> {
     fn lone(&mut self, id: WindowId, behind: Behind) {
         self.window(id, behind);
         self.shadow(id);
-        if let Some(window) = self.frosted.last_mut().filter(|window| window.id == id) {
+        if let Some(window) =
+            (self.frosted.last_mut()).filter(|window| window.owner == Owner::Window(id))
+        {
             window.rest = self.scene.len();
         }
     }
@@ -472,34 +565,119 @@ impl Director<'_> {
             ));
     }
 
-    /// Popups that belong to a surface whose geometry starts at `origin`.
-    fn popups(&mut self, root: &WlSurface, origin: Vec2) {
-        for (popup, offset) in PopupManager::popups_for_surface(root) {
-            let at = origin + (offset - popup.geometry().loc).into();
-            self.surface(popup.wl_surface(), at);
-        }
-    }
-
     fn layer(&mut self, layer: WlrLayer) {
-        let map = layer_map_for_output(self.output);
-        for surface in map.layers_on(layer).rev() {
-            if let Some(geometry) = map.layer_geometry(surface) {
-                let at = self.screen.area.min() + geometry.loc.into();
-                self.popups(surface.wl_surface(), at);
-                self.surface(surface.wl_surface(), at);
-            }
-        }
+        self.panels_on(&Host::Layer(self.output.name(), layer));
     }
 
     fn menus(&mut self, id: WindowId) {
-        let root = self.apps.get(&id).and_then(App::surface);
-        let root = root.map(|surface| surface.into_owned());
-        if let (Some(root), Some(body)) = (root, self.shell.body(id)) {
-            let slot = self.shell.window(id).map(|window| window.slot());
-            let frame = (self.shell.contents(id).zip(slot))
-                .map_or(Vec2::ZERO, |(contents, slot)| contents.min() - slot.min());
-            self.popups(&root, body.upright_rect().min() + frame);
+        self.panels_on(&Host::Window(id));
+    }
+
+    fn panels_on(&mut self, host: &Host) {
+        for id in self.panels.on(host) {
+            self.panel(id);
         }
+    }
+
+    /// A panel or a menu. The picture of it is what is left to see when it is taken away.
+    fn panel(&mut self, id: u32) {
+        let Some((nodes, is_still)) = self.panels.seen(id) else {
+            return;
+        };
+        let nodes = nodes.map(|node| self.place(node));
+        let has_glass = self.theme.blur > 0 && self.theme.frosted_panels;
+        let Some(panel) = self.panels.get_mut(id) else {
+            return;
+        };
+        let (bounds, alpha) = (panel.bounds(), solid(panel.opacity()));
+        let surface = panel.surface().cloned();
+        if panel.is_plain() {
+            panel.picture = PanelPicture::default();
+            if let Some(surface) = surface {
+                let corner = nodes[0] / self.scale + self.screen.area.min();
+                self.surface(&surface, corner - bounds.loc.into());
+            }
+            return;
+        }
+
+        let mut changed = Vec::new();
+        let canvas = &mut panel.picture.canvas;
+        if let Some(surface) = surface {
+            let clear = Color32F::TRANSPARENT;
+            match canvas.update(self.renderer, &surface, bounds, self.scale, clear, false) {
+                Ok(damage) => changed = damage,
+                Err(err) => warn!("cannot draw a panel: {err:#}"),
+            }
+        }
+        let Some(texture) = canvas.texture().cloned() else {
+            return;
+        };
+        let size = vec2(canvas.size().w.into(), canvas.size().h.into());
+        let pose = Pose {
+            flat: is_still.then(|| Rect::from_min_size(nodes[0].round(), size)),
+            upright: upright(&nodes),
+            nodes,
+            size,
+            tilt: Vec2::ZERO,
+            lift: 0.0,
+            glow: 0.0,
+            radius: 0.0,
+            border: 0.0,
+            tabs: 0.0,
+            head: 0.0,
+            framed: 1.0,
+        };
+        let mesh = pose.mesh(0.0);
+        let behind = match has_glass && !canvas.is_opaque() {
+            true => Behind::Everything,
+            false => Behind::Clear,
+        };
+        let opaque = match alpha >= 1.0 {
+            true => canvas.opaque().to_vec(),
+            false => Vec::new(),
+        };
+        let opaque = (opaque.into_iter())
+            .filter_map(|rect| pose.pixels_within(rect, &mesh))
+            .collect();
+        let clear = Color([0.0; 4]);
+        let style = Style {
+            size,
+            colors: [clear; 2],
+            fill: clear,
+            alpha,
+            behind,
+            has_holes: true,
+            contents: size,
+            supersample: !pose.is_life_size(),
+            ..Style::default()
+        };
+        let contents = Layer::Contents(Contents {
+            texture,
+            strip: None,
+            past: None,
+            changed,
+            opaque,
+        });
+        let bounds = mesh.bounds();
+        if !bounds.overlaps(Rectangle::from_size(
+            pixels(self.output).unwrap_or_default(),
+        )) {
+            return;
+        }
+        let painter = &self.stage.painter;
+        let sheet = panel.picture.contents.sheet(painter, contents, mesh, style);
+        if behind == Behind::Everything {
+            self.frosted.push(Frosted {
+                owner: Owner::Panel(id),
+                sheet: self.scene.len(),
+                behind,
+                rest: self.scene.len() + 1,
+                roams: false,
+            });
+        } else {
+            panel.picture.pane = Pane::default();
+        }
+        self.scene.push(sheet.into());
     }
 
     /// Shows a window without anything of ours around it, which allows the
@@ -605,13 +783,18 @@ impl Director<'_> {
         let tabs = self.tabs(id).filter(|tabs| !tabs.is_empty());
         let slot = self.shell.window(id).map_or(Rect::default(), |w| w.slot());
         let full_border = self.border();
+        // Whoever pulls at an edge wants to see what comes of it, and not what was before.
+        let gradual = !self.shell.is_resizing(id);
         let Some(App { window, picture }) = self.apps.get_mut(&id) else {
             return;
         };
         let mut changed = Vec::new();
-        if let Some(window) = window {
-            let backdrop = self.theme.background.0.into();
-            match (picture.canvas).update(self.renderer, window, self.scale, backdrop) {
+        if let Some(window) = window
+            && let Some(surface) = window.wl_surface()
+        {
+            let (canvas, geometry) = (&mut picture.canvas, window.geometry());
+            let (scale, backdrop) = (self.scale, self.theme.background.0.into());
+            match canvas.update(self.renderer, &surface, geometry, scale, backdrop, gradual) {
                 Ok(damage) => changed = damage,
                 Err(err) => warn!("cannot draw a window: {err:#}"),
             }
@@ -641,7 +824,9 @@ impl Director<'_> {
             }
         }
         let opacity = opacity(self.theme, picture.focus, &pose);
-        let is_opaque = opacity >= 1.0 && covers(picture.canvas.opaque(), size);
+        let past = picture.canvas.past();
+        let is_opaque =
+            opacity >= 1.0 && picture.canvas.is_opaque() && past.is_none_or(|past| past.is_opaque);
         let behind = match behind {
             _ if is_opaque || self.theme.blur == 0 => Behind::Clear,
             behind => behind,
@@ -651,7 +836,7 @@ impl Director<'_> {
         }
         // With frost behind it, all of the window is.
         let is_frosted = behind != Behind::Clear;
-        if pose.upright.is_some() && alpha >= 1.0 && (is_frosted || opacity >= 1.0) {
+        if alpha >= 1.0 && (is_frosted || opacity >= 1.0) {
             let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
             let mut inside = Size::from((
                 (pose.size.x as i32 - 2 * border).max(0),
@@ -697,28 +882,30 @@ impl Director<'_> {
             opacity,
             dim: dim * pose.framed,
             behind,
+            past: past.map_or(0.0, Past::left),
             contents: shown,
             head: pose.head,
             supersample: !pose.is_life_size(),
             tilt: pose.tilt,
             glare: theme.glare,
-            offset: Vec2::ZERO,
-            spread: 0.0,
+            ..Style::default()
         };
         let painter = &self.stage.painter;
         let contents = Layer::Contents(Contents {
             texture,
             strip: picture.strip.texture().cloned(),
+            past: past.cloned(),
             changed,
             opaque,
         });
         let sheet = picture.contents.sheet(painter, contents, mesh, style);
         if is_frosted {
             self.frosted.push(Frosted {
-                id,
+                owner: Owner::Window(id),
                 sheet: self.scene.len(),
                 behind,
                 rest: self.scene.len() + 1,
+                roams: pose.flat.is_none() && self.shell.is_one_moving(),
             });
         }
         self.scene.push(sheet.into());
@@ -736,26 +923,26 @@ impl Director<'_> {
         if !self.is_in_sight(&mesh) {
             return;
         }
+        let alpha = self.presence(id) * (1.0 - 0.25 * pose.lift);
+        let Some(App { picture, .. }) = self.apps.get_mut(&id) else {
+            return;
+        };
+        // The border shines on it if it has the focus or has just been hit. A window that
+        // covers the screen has none.
+        let theme = self.theme;
+        let shine = |strength: f64| (strength * theme.glow * pose.framed) as f32;
+        let color = |i: usize| {
+            let lit = mix(theme.shadow, theme.border_focused[i], shine(picture.focus));
+            over(fade(theme.border_impact, shine(pose.glow)), lit)
+        };
         let style = Style {
             size: pose.size,
             radius: pose.radius,
-            border: 0.0,
-            colors: [self.theme.shadow; 2],
-            fill: self.theme.shadow,
-            alpha: self.presence(id) * (1.0 - 0.25 * pose.lift),
-            opacity: 1.0,
-            dim: 0.0,
-            behind: Behind::Clear,
-            contents: Vec2::ZERO,
-            head: 0.0,
-            supersample: false,
-            tilt: Vec2::ZERO,
-            glare: 0.0,
+            colors: [color(0), color(1)],
+            alpha,
             offset: vec2(0.0, fall),
             spread,
-        };
-        let Some(App { picture, .. }) = self.apps.get_mut(&id) else {
-            return;
+            ..Style::default()
         };
         let painter = &self.stage.painter;
         let sheet = picture.shadow.sheet(painter, Layer::Shadow, mesh, style);
@@ -778,17 +965,7 @@ impl Director<'_> {
             border: pose.border,
             colors: colors.map(|color| fade(color, SPOT_BORDER)),
             fill: fade(mix(colors[0], colors[1], 0.5), SPOT_FILL),
-            alpha: 1.0,
-            opacity: 1.0,
-            dim: 0.0,
-            behind: Behind::Clear,
-            contents: Vec2::ZERO,
-            head: 0.0,
-            supersample: false,
-            tilt: Vec2::ZERO,
-            glare: 0.0,
-            offset: Vec2::ZERO,
-            spread: 0.0,
+            ..Style::default()
         };
         let Stage {
             painter,
@@ -810,12 +987,6 @@ fn opacity(theme: &Theme, focus: f64, pose: &Pose) -> f64 {
 
 fn solid(opacity: f64) -> f64 {
     if opacity > OPAQUE { 1.0 } else { opacity }
-}
-
-/// Whether `parts` leave nothing out of something with this size.
-fn covers(parts: &[Rectangle<i32, Physical>], size: Size<i32, Physical>) -> bool {
-    let whole = Rectangle::from_size(size);
-    whole.subtract_rects(parts.iter().copied()).is_empty()
 }
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -901,17 +1072,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_is_opaque_if_its_parts_leave_nothing_out() {
-        let part = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
-        let size = Size::from((100, 80));
-        assert!(!covers(&[], size));
-        assert!(covers(&[part(0, 0, 100, 80)], size));
-        assert!(covers(&[part(0, 0, 60, 80), part(50, 0, 50, 80)], size));
-        assert!(!covers(&[part(0, 0, 60, 80), part(61, 0, 39, 80)], size));
-        assert!(!covers(&[part(0, 0, 100, 79)], size));
-    }
-
-    #[test]
     fn a_window_that_moves_hides_only_the_pixels_it_covers() {
         let part = Rectangle::new((2, 2).into(), (396, 296).into());
         for (x, y, zoom) in [(0.0, 0.0, 1.0), (13.4, -7.7, 1.0), (5.5, 9.2, 0.83)] {
@@ -934,16 +1094,77 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_is_bent_or_turned_hides_nothing() {
+    fn a_window_that_is_bent_or_turned_hides_only_what_is_surely_behind_it() {
         let part = Rectangle::new((2, 2).into(), (396, 296).into());
         let place = Rect::new(20.0, 30.0, 400.0, 300.0);
-        let mut bent = surface::flat(place);
-        bent[1] += vec2(0.0, 1.5);
-        let turned = surface::flat(place).map(|node| node + (node - place.center()).perp() * 0.02);
-        for nodes in [bent, turned] {
+        let flat = surface::flat(place);
+        let middle = place.center();
+        let mut bent = flat;
+        bent[1] += vec2(0.0, 9.0);
+        bent[7] += vec2(-14.0, 3.0);
+        let turned = |by: f64| flat.map(|node| node + (node - middle).perp() * by);
+        // The right side goes away from the eye.
+        let leaning = flat.map(|node| {
+            let shrink = 1.0 + (node.x - middle.x) / 3000.0;
+            middle + (node - middle) / shrink
+        });
+        for (nodes, least) in [
+            (bent, 0.8),
+            (turned(0.02), 0.8),
+            (turned(-0.3), 0.1),
+            (leaning, 0.85),
+        ] {
             let pose = pose(nodes, place.size());
-            assert!(!pose.is_life_size());
-            assert_eq!(pose.pixels_within(part, &pose.mesh(0.0)), None);
+            assert_eq!(pose.upright, None);
+            let mesh = pose.mesh(0.0);
+            let hidden = pose.pixels_within(part, &mesh).unwrap();
+            let covered = f64::from(hidden.size.w * hidden.size.h);
+            assert!(covered >= least * place.w * place.h, "{hidden:?}");
+
+            // Going around the part, everything that is hidden is on the same side.
+            let steps = (0..400).map(f64::from).map(|step| step / 100.0);
+            let outline: Vec<_> = (steps)
+                .map(|step| match step {
+                    ..1.0 => (step, 0.0),
+                    ..2.0 => (1.0, step - 1.0),
+                    ..3.0 => (3.0 - step, 1.0),
+                    _ => (0.0, 4.0 - step),
+                })
+                .map(|(x, y)| vec2(2.0 + 396.0 * x, 2.0 + 296.0 * y))
+                .map(|p| surface::eval(&nodes, vec2(p.x / place.w, p.y / place.h)))
+                .collect();
+            let min = hidden.loc + mesh.bounds().loc;
+            let min = vec2(min.x.into(), min.y.into());
+            let size = vec2(hidden.size.w.into(), hidden.size.h.into());
+            for corner in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                let corner = min + size.scale(vec2(corner.0, corner.1));
+                let next = outline.iter().cycle().skip(1);
+                let turns = (outline.iter().zip(next))
+                    .map(|(a, b)| {
+                        let (a, b) = (*a - corner, *b - corner);
+                        a.perp().dot(b).atan2(a.dot(b))
+                    })
+                    .sum::<f64>();
+                assert!(turns.abs() > 6.0, "{corner:?} is outside");
+            }
+        }
+        // Standing on its corner, there is little that is certain, and at the side nothing.
+        let narrow = Rectangle::new((2, 2).into(), (20, 296).into());
+        let pose = pose(turned(1.0), place.size());
+        assert_eq!(pose.pixels_within(narrow, &pose.mesh(0.0)), None);
+    }
+
+    #[test]
+    fn only_a_window_that_is_shown_smaller_needs_more_than_one_look_for_each_pixel() {
+        let place = Rect::new(20.0, 30.0, 400.0, 300.0);
+        let away = |by: f64| {
+            surface::flat(place).map(|node| {
+                let depth = 1.0 + by * (node.x - place.x) / place.w;
+                place.center() + (node - place.center()) / depth
+            })
+        };
+        for (by, expected) in [(0.0, true), (0.05, true), (0.3, false)] {
+            assert_eq!(pose(away(by), place.size()).is_life_size(), expected);
         }
     }
 }

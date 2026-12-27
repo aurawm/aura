@@ -35,7 +35,7 @@ const WORKSPACE_GAP: f64 = 80.0;
 /// Size a window opens from and closes to, relative to its slot.
 const POP_SCALE: f64 = 0.82;
 /// How long a new window takes to appear, and a closed one to disappear, in seconds.
-const OPENING_TIME: f64 = 0.1;
+const OPENING_TIME: f64 = 0.12;
 const CLOSING_TIME: f64 = 0.16;
 /// Step of the move and resize key bindings, in px.
 const KEY_STEP: f64 = 48.0;
@@ -68,6 +68,8 @@ pub struct Window {
     /// Whether it is about to cover the tab that was shown before.
     arriving: bool,
     visible: bool,
+    /// Whether it can still be seen on its way to a workspace that is not on screen.
+    leaving: bool,
     /// Seconds since the window was opened, for as long as it is still appearing.
     opening: Option<f64>,
     /// Seconds since the window was closed.
@@ -106,9 +108,7 @@ impl Window {
     }
 
     pub fn opacity(&self) -> f64 {
-        let shown = self.opening.map_or(1.0, |age| age / OPENING_TIME);
-        let left = self.closing.map_or(1.0, |age| 1.0 - age / CLOSING_TIME);
-        shown.clamp(0.0, 1.0) * left.clamp(0.0, 1.0)
+        presence(self.opening, self.closing)
     }
 
     /// Takes a floating window from a screen that covered `from` to the same spot on
@@ -139,6 +139,27 @@ impl Window {
             });
         }
     }
+}
+
+/// Opacity of something that was opened or closed so many seconds ago. It starts and ends
+/// gently, because the eye is quick to notice when something stops changing.
+pub fn presence(opening: Option<f64>, closing: Option<f64>) -> f64 {
+    let gentle = |t: f64| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let shown = opening.map_or(1.0, |age| gentle(age / OPENING_TIME));
+    shown * closing.map_or(1.0, |age| gentle(1.0 - age / CLOSING_TIME))
+}
+
+/// Lets `dt` seconds pass for something that is opening or closing. Returns whether it is
+/// gone now.
+pub fn grow_older(opening: &mut Option<f64>, closing: &mut Option<f64>, dt: f64) -> bool {
+    for age in [&mut *opening, &mut *closing] {
+        *age = age.map(|age| age + dt);
+    }
+    opening.take_if(|age| *age >= OPENING_TIME);
+    closing.is_some_and(|age| age >= CLOSING_TIME)
 }
 
 /// Positions are relative to the top left corner of the screen.
@@ -321,6 +342,12 @@ impl Shell {
         self.world.is_awake()
             || self.drag.is_some()
             || self.windows.values().any(|window| window.opening.is_some())
+    }
+
+    /// Whether there is one window that moves, and only one.
+    pub fn is_one_moving(&self) -> bool {
+        let bodies = self.windows.keys().filter_map(|id| self.world.body(*id));
+        bodies.filter(|body| body.is_awake()).count() == 1
     }
 
     fn fullscreen(&self, id: WindowId) -> Option<Fullscreen> {
@@ -725,6 +752,7 @@ impl Shell {
                 covered: false,
                 arriving: false,
                 visible: true,
+                leaving: false,
                 opening: Some(0.0),
                 closing: None,
             },
@@ -752,10 +780,8 @@ impl Shell {
         if let Some(body) = self.world.body_mut(id) {
             let rect = body.upright_rect();
             body.tangible = false;
-            body.send_to(Rect::from_center_size(
-                rect.center(),
-                rect.size() * POP_SCALE,
-            ));
+            body.send_to(rect);
+            body.recede(POP_SCALE);
         }
         self.arrange();
     }
@@ -1234,11 +1260,19 @@ impl Shell {
             return;
         }
         let visible = visible && !covered;
-        let mut was_visible = visible;
+        let mut leaves = false;
         if let Some(window) = self.windows.get_mut(&id) {
             window.covered = covered;
             window.arriving &= visible;
-            was_visible = std::mem::replace(&mut window.visible, visible) && !covered;
+            let was_visible = std::mem::replace(&mut window.visible, visible);
+            leaves = !visible && !covered && (was_visible || window.leaving);
+            if leaves && window.leaving {
+                // It goes on to where it was going, even if it belongs on the other side
+                // by now. Nobody would understand why it turns around or disappears.
+                window.slot = slot;
+                return;
+            }
+            window.leaving = leaves;
             let old = std::mem::replace(&mut window.slot, slot);
             // A thrown window flies on until it is given another place.
             if visible && old == slot && self.world.body(id).is_some_and(|b| b.is_gliding()) {
@@ -1258,12 +1292,42 @@ impl Shell {
             return;
         };
         body.tangible = visible && id != LANDING_SPOT;
-        if visible || was_visible {
+        if visible || leaves || id == LANDING_SPOT {
             body.send_to(slot);
         } else {
             // Nobody sees it move, so it must not fly across the screen.
             body.teleport(slot);
         }
+    }
+
+    /// What has left the screen waits next to it from then on, on the side it belongs to.
+    fn put_away(&mut self) {
+        let leaving = |(id, window): (&WindowId, &Window)| window.leaving.then_some(*id);
+        let leaving: Vec<_> = self.windows.iter().filter_map(leaving).collect();
+        for id in leaving {
+            let window = &self.windows[&id];
+            let screen = self.area_around(window.workspace);
+            // Its shadow is a little larger.
+            let around = Rect::from_center_size(
+                screen.center(),
+                screen.size() + vec2(WORKSPACE_GAP, WORKSPACE_GAP),
+            );
+            let slot = window.slot;
+            let Some(body) = self.world.body_mut(id) else {
+                continue;
+            };
+            if !body.upright_rect().overlaps(around) {
+                body.teleport(slot);
+            }
+            let is_out = !body.is_awake();
+            self.windows.get_mut(&id).expect("just listed").leaving = !is_out;
+        }
+    }
+
+    /// Where the contents of a window are at the moment, which is what its menus go by.
+    pub fn contents_now(&self, id: WindowId) -> Option<Vec2> {
+        let frame = self.contents(id)?.min() - self.windows.get(&id)?.slot.min();
+        Some(self.world.body(id)?.upright_rect().min() + frame)
     }
 
     /// Advances everything by `dt` seconds.
@@ -1286,26 +1350,21 @@ impl Shell {
                 }
             }
         }
+        let mut closed = Vec::new();
         for (id, window) in &mut self.windows {
             // A gliding window can be caught wherever it currently is.
             if let Some(body) = self.world.body(*id).filter(|b| b.is_gliding()) {
                 window.slot = body.upright_rect();
                 window.floating = Some(window.slot);
             }
-            for age in [&mut window.opening, &mut window.closing] {
-                *age = age.map(|age| age + dt);
+            if grow_older(&mut window.opening, &mut window.closing, dt) {
+                closed.push(*id);
             }
-            window.opening.take_if(|age| *age >= OPENING_TIME);
             let landed = || self.world.body(*id).is_none_or(Body::covers_slot);
             window.arriving = window.arriving && !landed();
         }
 
-        let closed: Vec<_> = self
-            .windows
-            .iter()
-            .filter(|(_, window)| window.closing.is_some_and(|age| age >= CLOSING_TIME))
-            .map(|(id, _)| *id)
-            .collect();
+        self.put_away();
         for id in &closed {
             self.windows.remove(id);
             self.stack.retain(|other| other != id);

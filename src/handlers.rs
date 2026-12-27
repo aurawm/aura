@@ -219,6 +219,7 @@ impl CompositorHandler for Aura {
             root = parent;
         }
         self.popups.commit(surface);
+        self.panels.invalidate(&root);
 
         if let Some(index) = self.unmapped_index(&root) {
             self.commit_unmapped(index);

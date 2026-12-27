@@ -427,6 +427,43 @@ fn a_window_bends_a_little_while_it_is_tilted() {
     }
 }
 
+/// Sends a window to another slot, and returns how far it leans on the way, in degrees.
+fn lean(params: Params, to: Rect) -> f64 {
+    let mut world = world_of(params, &[SLOT]);
+    world.body_mut(0).unwrap().send_to(to);
+    let mut most: f64 = 0.0;
+    for _ in 0..120 {
+        world.advance(FRAME);
+        most = most.max(world.body(0).unwrap().swung().length().to_degrees());
+    }
+    assert!(!world.is_awake());
+    assert_eq!(world.seen(0).unwrap(), surface::flat(to), "it lies flat");
+    most
+}
+
+#[test]
+fn a_tile_leans_a_little_on_its_way_to_another_slot() {
+    let away = SLOT.translated(vec2(800.0, 0.0));
+    let most = lean(Params::default(), away);
+    let in_the_hand = Params::default().swing.max_angle;
+    assert!((1.0..in_the_hand * 0.5).contains(&most), "{most}");
+
+    let mut params = Params::default();
+    params.swing.tiles = 0.0;
+    assert_eq!(lean(params, away), 0.0);
+}
+
+#[test]
+fn a_tile_that_only_gets_another_size_does_not_lean() {
+    let (at, size) = (SLOT.min(), SLOT.size());
+    let wider = Rect::from_min_size(at, size + vec2(600.0, 0.0));
+    let middle = Rect::from_center_size(SLOT.center(), size * 0.5);
+    for to in [wider, middle] {
+        let most = lean(Params::default(), to);
+        assert!(most < 1e-6, "{most}");
+    }
+}
+
 #[test]
 fn a_window_that_must_not_tilt_stays_flat() {
     let mut params = Params::default();

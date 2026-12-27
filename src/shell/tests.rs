@@ -540,6 +540,54 @@ fn hidden_workspaces_never_fly_across_the_screen() {
 }
 
 #[test]
+fn a_window_that_leaves_goes_all_the_way_even_if_the_next_switch_comes_early() {
+    let mut desk = Desk::new(1);
+    for workspace in [2, 4] {
+        desk.shell.switch_to(workspace);
+        desk.open(None);
+        desk.wait(1.5);
+    }
+    desk.shell.switch_to(2);
+    desk.wait(1.5);
+    // Workspace 2 leaves to the left, and belongs on the right before it is gone.
+    desk.shell.switch_to(4);
+    desk.wait(0.05);
+    let mut last = desk.seen(2);
+    assert!(last.x < 0.0 && last.max().x > 0.0, "{last:?}");
+    desk.shell.switch_to(0);
+    let in_sight = |rect: Rect| rect.x < SCREEN.w && rect.max().x > 0.0;
+    for _ in 0..90 {
+        desk.wait(FRAME);
+        let now = desk.seen(2);
+        if in_sight(last) {
+            assert!(now.x <= last.x, "it turned around: {last:?} {now:?}");
+        } else {
+            assert!(!in_sight(now), "it came back: {now:?}");
+        }
+        last = now;
+    }
+    assert_eq!(last, desk.slot(2));
+    assert!(last.x > SCREEN.w, "it waits on its side: {last:?}");
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_window_that_is_called_back_on_its_way_out_turns_around() {
+    let mut desk = Desk::new(1);
+    desk.shell.switch_to(2);
+    desk.wait(0.05);
+    let left = desk.seen(1);
+    assert!(left.x < 0.0 && left.max().x > 0.0, "{left:?}");
+    desk.shell.switch_to(0);
+    desk.wait(FRAME);
+    let step = (desk.seen(1).x - left.x).abs();
+    assert!(step < SCREEN.w * 0.2, "it jumped by {step} px");
+    desk.wait(1.5);
+    assert_eq!(desk.seen(1), SCREEN.inset(10.0));
+    desk.assert_at_rest();
+}
+
+#[test]
 fn workspaces_tell_whether_they_are_shown_and_used() {
     let mut desk = Desk::new(1);
     desk.shell
@@ -583,6 +631,25 @@ fn a_window_can_be_carried_to_another_workspace() {
     desk.shell.switch_to(0);
     assert_eq!(desk.slot(2), SCREEN.inset(10.0));
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+}
+
+#[test]
+fn a_window_that_closes_shrinks_around_its_middle() {
+    let mut desk = Desk::new(1);
+    let before = desk.seen(1);
+    desk.shell.close(WindowId(1));
+    let mut last = before;
+    while let Some(nodes) = desk.shell.seen(WindowId(1)) {
+        let now = Rect::from_min_size(nodes[0], nodes[surface::NODES - 1] - nodes[0]);
+        assert!(now.w <= last.w && now.h <= last.h, "{last:?} {now:?}");
+        assert!((now.center() - before.center()).length() < 1e-6);
+        assert!((now.w / now.h - before.w / before.h).abs() < 1e-6);
+        // The size of its contents is not what changes.
+        assert_eq!(desk.seen(1).size(), before.size());
+        last = now;
+        desk.wait(FRAME);
+    }
+    assert!(last.w < before.w * 0.95, "{last:?}");
 }
 
 #[test]

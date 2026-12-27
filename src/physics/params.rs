@@ -106,6 +106,9 @@ pub struct Swing {
     /// How far away the eye is, in lengths of the window. Closer makes the near
     /// edge larger and the far one smaller.
     pub distance: f64,
+    /// How much of all this the air does to a window that is on its way to another
+    /// slot, compared to one in the hand. 0 keeps those flat.
+    pub tiles: f64,
 }
 
 impl Default for Swing {
@@ -119,6 +122,7 @@ impl Default for Swing {
             stretch: 0.5,
             bend: 0.15,
             distance: 1.2,
+            tiles: 0.3,
         }
     }
 }
@@ -198,7 +202,7 @@ impl Default for Throw {
 impl Params {
     /// Every number by its name in the configuration, and the least and the most it can
     /// be for the integrator to be stable. That is far more than what looks sensible.
-    pub fn limits(&mut self) -> [(&'static str, &mut f64, f64, f64); 30] {
+    pub fn limits(&mut self) -> [(&'static str, &mut f64, f64, f64); 31] {
         [
             ("jelly.frequency", &mut self.jelly.frequency, 0.5, 30.0),
             ("jelly.damping", &mut self.jelly.damping, 0.0, 2.0),
@@ -234,6 +238,7 @@ impl Params {
             ("swing.stretch", &mut self.swing.stretch, 0.0, 1.0),
             ("swing.bend", &mut self.swing.bend, 0.0, 0.5),
             ("swing.distance", &mut self.swing.distance, 1.0, 1_000.0),
+            ("swing.tiles", &mut self.swing.tiles, 0.0, 1.0),
             ("tile.frequency", &mut self.tile.frequency, 0.5, 20.0),
             ("tile.damping", &mut self.tile.damping, 0.05, 2.0),
             ("impact.pull", &mut self.impact.pull, 100.0, 1_000_000.0),
