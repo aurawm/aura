@@ -28,6 +28,7 @@ pub const FINGERS: u32 = 0;
 
 struct WindowGrab {
     start: GrabStartData<Aura>,
+    id: WindowId,
     purpose: Purpose,
 }
 
@@ -41,20 +42,15 @@ impl Aura {
         start: GrabStartData<Self>,
         serial: Serial,
     ) {
-        let now = self.now();
-        self.cursor.busy = Some(match purpose {
-            Purpose::Drag => {
-                self.shell.begin_drag(id, start.location.into(), now);
-                CursorIcon::Grabbing
-            }
-            Purpose::Resize => {
-                self.shell.begin_resize(id, start.location.into());
-                CursorIcon::AllScroll
-            }
-        });
-        self.needs_redraw = true;
+        let (cursor, now) = (start.location.into(), self.now());
+        match purpose {
+            Purpose::Drag => self.shell.begin_drag(id, cursor, now),
+            Purpose::Resize => self.shell.begin_resize(id, cursor),
+        }
+        let grab = WindowGrab { start, id, purpose };
+        grab.show(self);
         let pointer = self.pointer.clone();
-        pointer.set_grab(self, WindowGrab { start, purpose }, serial, Focus::Clear);
+        pointer.set_grab(self, grab, serial, Focus::Clear);
     }
 
     /// The same on behalf of a client whose title bar or edge was pressed.
@@ -92,6 +88,17 @@ impl Aura {
 }
 
 impl WindowGrab {
+    /// Lets the cursor say what the hand does with the window. That may be nothing: a
+    /// fullscreen window cannot be resized, and one that leaves the screen slips away.
+    fn show(&self, state: &mut Aura) {
+        let (icon, is_held) = match self.purpose {
+            Purpose::Drag => (CursorIcon::Grabbing, state.shell.is_dragging(self.id)),
+            Purpose::Resize => (CursorIcon::AllScroll, state.shell.is_resizing(self.id)),
+        };
+        state.cursor.busy = is_held.then_some(icon);
+        state.needs_redraw = true;
+    }
+
     fn follow(&self, state: &mut Aura, event: &MotionEvent) {
         let cursor = event.location.into();
         state.shell.pointer_moved(cursor);
@@ -99,7 +106,7 @@ impl WindowGrab {
             Purpose::Drag => state.shell.drag_to(cursor, state.time_of(event.time)),
             Purpose::Resize => state.shell.resize_to(cursor),
         }
-        state.needs_redraw = true;
+        self.show(state);
     }
 }
 
@@ -138,8 +145,7 @@ impl PointerGrab<Aura> for WindowGrab {
             Purpose::Resize => state.shell.end_resize(),
         }
         state.carried_by_fingers = None;
-        state.cursor.busy = None;
-        state.needs_redraw = true;
+        self.show(state);
     }
 
     fn start_data(&self) -> &GrabStartData<Aura> {
