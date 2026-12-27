@@ -3,7 +3,7 @@
 use std::env;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use smithay::backend::input::{
@@ -70,6 +70,11 @@ pub fn when_ended(
         .map_err(|err| err.error)?;
     Ok(())
 }
+
+/// What a shell ends with if it cannot find a program, and how soon it does, unless it has
+/// done something else before.
+const NOT_FOUND: i32 = 127;
+const FAILING_TIME: Duration = Duration::from_secs(2);
 
 /// Whether there is a program with this name.
 pub fn is_installed(program: &str) -> bool {
@@ -345,9 +350,13 @@ impl Aura {
         // Which actions take the cursor along is the same as in Hyprland.
         let mut takes_cursor = false;
         match action {
-            Action::Terminal => self.spawn_one_of(&self.config.terminal.clone(), TERMINALS),
-            Action::Launcher => self.spawn_one_of(&self.config.launcher.clone(), LAUNCHERS),
-            Action::Lock => self.spawn_one_of(&self.config.locker.clone(), LOCKERS),
+            Action::Terminal => {
+                self.spawn_one_of("terminal", &self.config.terminal.clone(), TERMINALS);
+            }
+            Action::Launcher => {
+                self.spawn_one_of("launcher", &self.config.launcher.clone(), LAUNCHERS);
+            }
+            Action::Lock => self.spawn_one_of("locker", &self.config.locker.clone(), LOCKERS),
             Action::Spawn(command) => self.spawn(&command),
             Action::Close => {
                 let app = focused.and_then(|id| self.apps.get(&id));
@@ -393,12 +402,23 @@ impl Aura {
         }
     }
 
-    fn spawn_one_of(&mut self, configured: &str, candidates: &[&str]) {
+    /// `name` is what the configuration calls it.
+    fn spawn_one_of(&mut self, name: &str, configured: &str, candidates: &[&str]) {
         let installed = candidates
             .iter()
             .find(|command| command.split(' ').next().is_some_and(is_installed));
         match (configured, installed) {
-            ("", None) => warn!("found none of {candidates:?}, please configure a command"),
+            ("", None) => {
+                let known = candidates
+                    .iter()
+                    .filter_map(|command| command.split(' ').next());
+                let known: Vec<_> = known.collect();
+                self.remark(format!(
+                    "There is no {name} to run\nNone of these is installed: {}. Another one can \
+                     be set as \"{name}\" in the configuration.",
+                    known.join(", ")
+                ));
+            }
             ("", Some(command)) => self.spawn(command),
             (command, _) => self.spawn(command),
         }
@@ -421,8 +441,14 @@ impl Aura {
             Err(err) => return warn!("cannot run {command:?}: {err}"),
         };
         // Somebody has to wait for it to end, or it stays as a zombie.
-        let watched = when_ended(&self.event_loop, Pid::from_child(&child), move |_| {
-            let _ = child.wait();
+        let (name, start) = (command.to_owned(), Instant::now());
+        let watched = when_ended(&self.event_loop, Pid::from_child(&child), move |state| {
+            let status = child.wait();
+            // Some programs end like the last command that was typed into them.
+            let is_early = start.elapsed() < FAILING_TIME;
+            if is_early && status.is_ok_and(|status| status.code() == Some(NOT_FOUND)) {
+                state.remark(format!("A program is not installed\nThis needs it: {name}"));
+            }
         });
         if let Err(err) = watched {
             warn!("cannot tell when {command:?} ends: {err}");

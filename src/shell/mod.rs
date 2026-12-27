@@ -684,6 +684,11 @@ impl Shell {
         }
     }
 
+    /// The screen the user is using.
+    pub fn active_screen(&self) -> usize {
+        self.active_screen
+    }
+
     /// The workspace the user is looking at, on the screen they are using.
     pub fn active_workspace(&self) -> usize {
         self.screens

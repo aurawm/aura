@@ -30,12 +30,14 @@ mod backdrop;
 mod canvas;
 pub mod cursor;
 mod frost;
+mod notice;
 mod sheet;
 mod strip;
 
 pub use backdrop::Backdrop;
 use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
+pub use notice::Slip;
 use sheet::{Behind, Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
 pub use strip::prepare as prepare_tabs;
 use strip::{Look, Strip, Tab};
@@ -270,6 +272,13 @@ impl Aura {
         match &self.lock {
             Some(lock) => director.lock(lock),
             None => {
+                if self.shell.active_screen() == index {
+                    let usable = screen.usable.translated(-screen.area.min());
+                    let (text, slip) = self.notices.as_slip();
+                    let (renderer, theme) = (&mut *director.renderer, director.theme);
+                    let slip = slip.elements(renderer, text, usable, scale, theme);
+                    director.scene.extend(slip);
+                }
                 let ground = director.desktop();
                 director.frost(ground);
             }

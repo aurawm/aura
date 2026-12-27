@@ -46,6 +46,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
 use crate::input::{HeldKey, Scrolling};
 use crate::lock::Lock;
+use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
 use crate::render::cursor::Cursor;
@@ -122,6 +123,7 @@ pub struct Aura {
     pub config: Config,
     config_path: PathBuf,
     pub watch: Watch,
+    pub notices: Notices,
 
     pub shell: Shell,
     pub apps: BTreeMap<WindowId, App>,
@@ -269,6 +271,7 @@ impl Aura {
             config,
             config_path,
             watch: Watch::default(),
+            notices: Notices::default(),
             apps: BTreeMap::new(),
             unmapped: Vec::new(),
             panels,
@@ -731,6 +734,7 @@ impl Aura {
         }
         self.cross_tabs();
         moving |= self.animate_panels(step);
+        moving |= self.notices.animate(step);
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 
@@ -855,9 +859,16 @@ impl Aura {
         self.watch_config();
         let config = match Config::load(&self.config_path) {
             Ok(config) => config,
-            Err(err) => return warn!("keeping the old configuration: {err:#}"),
+            Err(err) => {
+                warn!("keeping the old configuration: {err:#}");
+                let mistake = config::explain(&err, &self.config_path);
+                return self.show_mistake(Some(format!(
+                    "{mistake}\nUntil that is put right, aura keeps the settings it has."
+                )));
+            }
         };
         info!("reloaded {}", self.config_path.display());
+        self.show_mistake(None);
         let keyboard = self.keyboard.clone();
         if config.input.keyboard != self.config.input.keyboard {
             let wanted = config.input.keyboard.or_system();

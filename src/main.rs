@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use smithay::reexports::calloop::EventLoop;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -27,6 +27,7 @@ mod handlers;
 mod input;
 mod layout;
 mod lock;
+mod notices;
 mod panels;
 mod physics;
 mod render;
@@ -91,14 +92,17 @@ fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let config = Config::load(&config_path).unwrap_or_else(|err| {
-        error!("starting with the default configuration: {err:#}");
-        Config::default()
-    });
-    run(config, config_path)
+    let (config, mistake) = match Config::load(&config_path) {
+        Ok(config) => (config, None),
+        Err(err) => {
+            error!("starting with the default configuration: {err:#}");
+            (Config::default(), Some(err))
+        }
+    };
+    run(config, config_path, mistake)
 }
 
-fn run(config: Config, config_path: PathBuf) -> Result<()> {
+fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<()> {
     let mut event_loop = EventLoop::<Aura>::try_new().context("cannot create an event loop")?;
     let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     let mut state = if set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET") || set("DISPLAY") {
@@ -116,6 +120,12 @@ fn run(config: Config, config_path: PathBuf) -> Result<()> {
     };
 
     state.watch_config();
+    if let Some(mistake) = mistake {
+        state.show_mistake(Some(format!(
+            "{}\nUntil that is put right, aura uses its default settings.",
+            config::explain(&mistake, state.config_path())
+        )));
+    }
     x11::start(&mut state);
     if matches!(state.backend, Backend::Tty(_)) {
         introduce(&state);

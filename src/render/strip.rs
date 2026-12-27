@@ -170,13 +170,13 @@ impl Design {
 }
 
 /// Selects a colour, which is premultiplied here but not in cairo.
-fn dip(cr: &cairo::Context, color: Color, opacity: f64) {
+pub fn dip(cr: &cairo::Context, color: Color, opacity: f64) {
     let [r, g, b, a] = color.0.map(f64::from);
     let k = 1.0 / a.max(1e-6);
     cr.set_source_rgba(r * k, g * k, b * k, a * opacity);
 }
 
-fn rounded(cr: &cairo::Context, at: (f64, f64), size: (f64, f64), radius: f64) {
+pub fn rounded(cr: &cairo::Context, at: (f64, f64), size: (f64, f64), radius: f64) {
     use std::f64::consts::FRAC_PI_2;
     let (x, y) = at;
     let (w, h) = (size.0.max(0.0), size.1.max(0.0));

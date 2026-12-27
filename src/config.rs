@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Error, Result, bail, ensure};
 use serde::{Deserialize, Deserializer, de};
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 
@@ -128,6 +128,8 @@ pub struct Theme {
     pub tab: Color,
     pub text: Color,
     pub font: String,
+    /// What is around a message from aura.
+    pub alert: Color,
 }
 
 impl Default for Theme {
@@ -155,6 +157,7 @@ impl Default for Theme {
             tab: Color::rgb(0x2f, 0x33, 0x48),
             text: Color::rgb(0xc0, 0xca, 0xf5),
             font: "sans 10".into(),
+            alert: Color::rgb(0xf7, 0x76, 0x8e),
         }
     }
 }
@@ -733,6 +736,21 @@ impl Config {
     }
 }
 
+/// Says what is wrong with a configuration in few words, for somebody who has to put it
+/// right. The first line is a title.
+pub fn explain(err: &Error, path: &Path) -> String {
+    let file = path.file_name().unwrap_or(path.as_os_str()).display();
+    let Some(err) = err.downcast_ref::<toml::de::Error>() else {
+        return format!("There is a mistake in {file}\n{}", err.root_cause());
+    };
+    // It only gives away the line together with a picture of that.
+    let whole = err.to_string();
+    let place = (whole.lines().next())
+        .and_then(|line| line.strip_prefix("TOML parse error"))
+        .unwrap_or_default();
+    format!("There is a mistake in {file}{place}\n{}", err.message())
+}
+
 /// Reads one of the examples that are commented out in the documentation.
 #[cfg(test)]
 pub fn example(start: &str) -> Config {
@@ -861,6 +879,30 @@ mod tests {
         let action = |key| binds.action(key, &held, Modifier::Super).cloned();
         assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));
         assert_eq!(action(Keysym::Right), Some(Action::Look(Side::Right)));
+    }
+
+    #[test]
+    fn a_mistake_is_explained_together_with_its_place() {
+        let explain = |text| {
+            let err = Config::parse(text)
+                .with_context(|| "cannot use it")
+                .unwrap_err();
+            explain(&err, Path::new("/home/somebody/config.toml"))
+        };
+        let typo = explain("[layout]\n\ngapp = 3");
+        let (title, rest) = typo.split_once('\n').unwrap();
+        assert_eq!(
+            title,
+            "There is a mistake in config.toml at line 3, column 1"
+        );
+        assert!(rest.starts_with("unknown field `gapp`"), "{rest}");
+        let syntax = explain("[layout\ngap = 3");
+        assert!(syntax.contains(" at line 1, column "), "{syntax}");
+        let number = explain("[theme]\nblur = 3000");
+        assert!(number.starts_with("There is a mistake in config.toml\n"));
+        assert!(number.contains("theme.blur"), "{number}");
+        let key = explain("[binds]\n\"mod+nonsense\" = \"close\"");
+        assert!(key.contains("nonsense"), "{key}");
     }
 
     #[test]

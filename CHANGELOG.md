@@ -139,4 +139,7 @@ headings that have no entries for a release.
   through xdg-desktop-portal-wlr. What is behind a locked screen stays hidden.
 - A documented configuration file whose changes apply as soon as it is saved.
   Nothing has to be configured, and the keyboard layout is the one of the system. A
-  file with a mistake or a number out of range is reported in the log and not used.
+  file with a mistake or a number out of range is not used, and a message at the top of the
+  screen says what is wrong and where, until it is put right.
+- A message says so if a key or `autostart` runs a program that is not installed. `alert`
+  under `[theme]` is the colour around messages.

@@ -4,8 +4,8 @@
 # anything left out uses the value shown here. Changes apply as soon as you save it,
 # which is the easiest way to tune [physics].
 #
-# If there is a mistake in it, or a number that makes no sense, aura uses none of it,
-# and the log says what is wrong.
+# If there is a mistake in it, or a number that makes no sense, aura uses none of it
+# and says what is wrong at the top of the screen, until that is put right.
 
 # Key that all bindings below call "mod". The second one is used when aura runs
 # as a window inside another desktop, whose own shortcuts would get in the way.
@@ -80,6 +80,8 @@ tab = "#2f3348"
 text = "#c0caf5"
 # A name fontconfig knows, and a size in points.
 font = "sans 10"
+# Around a message from aura, such as that there is a mistake in this file.
+alert = "#f7768e"
 
 [cursor]
 # Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE. The smallest size is 8.
