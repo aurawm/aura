@@ -20,3 +20,5 @@
   out from the impact.
 - [ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md) — aura shows the wallpaper
   itself.
+- [ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md) — what is behind frosted glass is
+  a picture of its own.

@@ -53,8 +53,17 @@ border-unfocused = ["#2f3348", "#2f3348"]
 border-impact = "#ffffffe0"
 shadow = "#00000099"
 shadow-size = 28
-# Opacity of a window while you carry it, from 0 to 1.
+# Opacity of what is in a window, from 0 to 1, for the one you work in and for the
+# others. The border stays opaque. A window in your hand is this much more transparent.
+focused-opacity = 1.0
+unfocused-opacity = 0.75
 carried-opacity = 0.93
+# How much darker the windows are that you do not work in, from 0 to 1.
+unfocused-dim = 0.1
+# Where one can see through a window, everything behind it is as blurred as behind
+# frosted glass, over this many px, up to 100. That goes for programs that are
+# transparent by themselves as well. 0 leaves it sharp.
+blur = 24
 # How strongly a window reflects the light, like the glass it is made of, when it tilts
 # in your hand. From 0 to 1.
 glare = 0.3

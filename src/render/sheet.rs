@@ -13,6 +13,7 @@ use smithay::backend::renderer::utils::{
 };
 use smithay::utils::{Buffer, Physical, Rectangle, Scale};
 
+use super::frost::Frost;
 use crate::config::Color;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::physics::surface::{self, Nodes};
@@ -184,6 +185,17 @@ pub struct Contents {
     pub opaque: Vec<Rectangle<i32, Physical>>,
 }
 
+/// What can be seen through a window whose contents are not opaque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Behind {
+    /// Whatever is there, as it is.
+    Clear,
+    /// What is behind all tiles, out of focus.
+    Ground,
+    /// Everything that is there, out of focus.
+    Everything,
+}
+
 /// How to paint a sheet. Lengths are in physical px.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
@@ -193,7 +205,13 @@ pub struct Style {
     pub border: f64,
     pub colors: [Color; 2],
     pub fill: Color,
+    /// Opacity of the whole sheet.
     pub alpha: f64,
+    /// Opacity of the contents alone, how much darker they are, and what is to be seen
+    /// through them.
+    pub opacity: f64,
+    pub dim: f64,
+    pub behind: Behind,
     /// Part of the texture that shows the window.
     pub contents: Vec2,
     /// How much of the tabs shows.
@@ -264,7 +282,20 @@ impl Memory {
             texture,
             strip,
             opaque,
+            frost: None,
         }
+    }
+
+    /// Lets a sheet be drawn again where what is behind it has changed. `changed` is
+    /// relative to the output.
+    pub fn uncover(&mut self, sheet: &mut Sheet, changed: &[Rectangle<i32, Physical>]) {
+        let bounds = sheet.mesh.bounds;
+        let parts = changed.iter().filter_map(|rect| rect.intersection(bounds));
+        self.damage.add(parts.map(|mut rect| {
+            rect.loc -= bounds.loc;
+            rect
+        }));
+        sheet.damage = self.damage.snapshot();
     }
 }
 
@@ -280,6 +311,22 @@ pub struct Sheet {
     strip: Option<GlesTexture>,
     /// Relative to the bounds of the mesh.
     opaque: Vec<Rectangle<i32, Physical>>,
+    frost: Option<Frost>,
+}
+
+impl Sheet {
+    pub fn bounds(&self) -> Rectangle<i32, Physical> {
+        self.mesh.bounds
+    }
+
+    /// Has to be called for sheets that are not supposed to be clear. Without a picture
+    /// they are, and then they hide nothing.
+    pub fn set_frost(&mut self, frost: Option<Frost>) {
+        if frost.is_none() {
+            self.opaque.clear();
+        }
+        self.frost = frost;
+    }
 }
 
 impl Element for Sheet {
@@ -337,8 +384,13 @@ impl RenderElement<GlesRenderer> for Sheet {
             let shift = dst.loc - self.mesh.bounds.loc;
             let projection = shifted(projection, shift.x as f32, shift.y as f32);
             let program = &self.program;
-            let textures = [self.texture.as_ref(), self.strip.as_ref()];
+            let textures = [
+                self.texture.as_ref(),
+                self.strip.as_ref(),
+                self.frost.as_ref().map(|frost| &frost.texture),
+            ];
             program.bind(gl, &projection, &self.style, textures);
+            program.bind_frost(gl, self.frost.as_ref());
 
             let stride = size_of::<Vertex>() as i32;
             let start = self.mesh.vertices.as_ptr();
@@ -378,7 +430,7 @@ impl RenderElement<GlesRenderer> for Sheet {
             gl.Scissor(0, 0, viewport[2], viewport[3]);
             gl.DisableVertexAttribArray(program.a_position);
             gl.DisableVertexAttribArray(program.a_local);
-            for unit in [ffi::TEXTURE1, ffi::TEXTURE0] {
+            for unit in [ffi::TEXTURE2, ffi::TEXTURE1, ffi::TEXTURE0] {
                 gl.ActiveTexture(unit);
                 gl.BindTexture(ffi::TEXTURE_2D, 0);
             }
@@ -469,6 +521,14 @@ struct Program {
     u_glare: i32,
     u_offset: i32,
     u_spread: i32,
+    u_opacity: i32,
+    u_dim: i32,
+    u_frosted: i32,
+    u_frost: i32,
+    u_frost_size: i32,
+    u_frost_part: i32,
+    u_frost_start: i32,
+    u_frost_ratio: i32,
 }
 
 impl Program {
@@ -519,6 +579,14 @@ impl Program {
                 u_glare: uniform(c"u_glare"),
                 u_offset: uniform(c"u_offset"),
                 u_spread: uniform(c"u_spread"),
+                u_opacity: uniform(c"u_opacity"),
+                u_dim: uniform(c"u_dim"),
+                u_frosted: uniform(c"u_frosted"),
+                u_frost: uniform(c"u_frost"),
+                u_frost_size: uniform(c"u_frost_size"),
+                u_frost_part: uniform(c"u_frost_part"),
+                u_frost_start: uniform(c"u_frost_start"),
+                u_frost_ratio: uniform(c"u_frost_ratio"),
             })
         }
     }
@@ -530,7 +598,7 @@ impl Program {
         gl: &ffi::Gles2,
         projection: &[f32; 9],
         style: &Style,
-        textures: [Option<&GlesTexture>; 2],
+        textures: [Option<&GlesTexture>; 3],
     ) {
         unsafe {
             let color = |at, color: Color| gl.Uniform4fv(at, 1, color.0.as_ptr());
@@ -552,6 +620,8 @@ impl Program {
             number(self.u_glare, style.glare);
             point(self.u_offset, style.offset);
             number(self.u_spread, style.spread);
+            number(self.u_opacity, style.opacity);
+            number(self.u_dim, style.dim);
             // Without a picture of the tabs there is nothing to show of them.
             let head = textures[1].map_or(0.0, |_| style.head);
             number(self.u_head, head);
@@ -559,6 +629,7 @@ impl Program {
             let uniforms = [
                 (self.u_texture, self.u_texture_size),
                 (self.u_strip, self.u_strip_size),
+                (self.u_frost, self.u_frost_size),
             ];
             for (unit, (texture, uniforms)) in textures.into_iter().zip(uniforms).enumerate() {
                 let Some(texture) = texture else { continue };
@@ -576,6 +647,19 @@ impl Program {
                     gl.TexParameteri(ffi::TEXTURE_2D, name, value as i32);
                 }
             }
+        }
+    }
+
+    /// # Safety
+    /// The program must have been bound before.
+    unsafe fn bind_frost(&self, gl: &ffi::Gles2, frost: Option<&Frost>) {
+        unsafe {
+            gl.Uniform1f(self.u_frosted, f32::from(u8::from(frost.is_some())));
+            let Some(frost) = frost else { return };
+            let (part, start) = (frost.part, frost.start);
+            gl.Uniform2f(self.u_frost_part, part.w as f32, part.h as f32);
+            gl.Uniform2f(self.u_frost_start, start.x as f32, start.y as f32);
+            gl.Uniform1f(self.u_frost_ratio, frost.ratio as f32);
         }
     }
 }

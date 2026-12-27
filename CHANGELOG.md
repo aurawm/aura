@@ -27,6 +27,12 @@ headings that have no entries for a release.
   can see where it will land.
 - A window that tilts reflects the light, like the glass it is made of. `glare` under
   `[theme]` says how strongly, and 0 turns it off.
+- Windows are frosted glass: where one can see through them, what is behind is blurred.
+  That goes for programs that are transparent by themselves, too. `blur` under `[theme]`
+  says how much, and 0 turns it off.
+- Windows without the focus are more transparent and darker than the one with it.
+  `focused-opacity`, `unfocused-opacity` and `unfocused-dim` under `[theme]` say how
+  much. Borders stay opaque.
 - A new window fades in while it grows to its size.
 - A picture behind the windows, with `wallpaper` under `[theme]`, and one of its own for
   each screen. It covers the screen, fits into it, keeps its size or repeats.

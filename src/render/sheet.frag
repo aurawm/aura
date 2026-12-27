@@ -10,6 +10,8 @@
 precision highp float;
 
 varying vec2 v_local;
+// The same point on the output.
+varying vec2 v_place;
 
 uniform vec2 u_size;
 uniform float u_radius;
@@ -57,6 +59,28 @@ vec4 contents(vec2 p) {
         color = texture2D(u_texture, nearest / u_texture_size);
     }
     return mix(color, u_fill, smoothstep(0.5, 72.0, distance(p, nearest)));
+}
+
+// How much of the contents can be seen, and how much darker all of it is.
+uniform float u_opacity;
+uniform float u_dim;
+// What is behind the window, out of focus: whether there is such a picture, the part of
+// the texture that is in use, where it starts on the output, and how many px of the
+// output each of its px stands for.
+uniform float u_frosted;
+uniform sampler2D u_frost;
+uniform vec2 u_frost_size;
+uniform vec2 u_frost_part;
+uniform vec2 u_frost_start;
+uniform float u_frost_ratio;
+
+vec3 frost() {
+    vec2 p = (v_place - u_frost_start) / u_frost_ratio;
+    vec3 color = texture2D(u_frost, clamp(p, vec2(0.5), u_frost_part - 0.5) / u_frost_size).rgb;
+    // Such a smooth picture has so few colours that one can see where they change. A
+    // little noise, less than one step of them, hides that.
+    float noise = fract(52.9829189 * fract(dot(floor(v_place), vec2(0.06711056, 0.00583715))));
+    return clamp(color + (noise - 0.5) / 255.0, 0.0, 1.0);
 }
 #endif
 
@@ -118,6 +142,11 @@ void main() {
     } else {
         inside = contents(p);
     }
+    inside *= u_opacity;
+    if (u_frosted > 0.5) {
+        inside += vec4(frost(), 1.0) * (1.0 - inside.a);
+    }
+    inside.rgb *= 1.0 - u_dim;
 #else
     vec4 inside = u_fill;
 #endif

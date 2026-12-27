@@ -306,6 +306,7 @@ impl Aura {
         }
         self.captures.remove_output(output);
         self.take_down_wallpaper(output);
+        self.stage.forget(output);
         self.needs_redraw = true;
     }
 

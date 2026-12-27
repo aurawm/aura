@@ -110,7 +110,14 @@ pub struct Theme {
     pub border_impact: Color,
     pub shadow: Color,
     pub shadow_size: u16,
+    /// How far what is behind a window gets smeared, in px, where one can see through it.
+    pub blur: u16,
+    /// Opacity of what is in a window, from 0 to 1.
+    pub focused_opacity: f64,
+    pub unfocused_opacity: f64,
     pub carried_opacity: f64,
+    /// How much darker a window without the focus is, from 0 to 1.
+    pub unfocused_dim: f64,
     /// How strongly a tilted window reflects the light, from 0 to 1.
     pub glare: f64,
     pub tab_height: u16,
@@ -132,7 +139,11 @@ impl Default for Theme {
             border_impact: Color::rgba(0xff, 0xff, 0xff, 0xe0),
             shadow: Color::rgba(0, 0, 0, 0x99),
             shadow_size: 28,
+            blur: 24,
+            focused_opacity: 1.0,
+            unfocused_opacity: 0.75,
             carried_opacity: 0.93,
+            unfocused_dim: 0.1,
             glare: 0.3,
             tab_height: 26,
             tab: Color::rgb(0x2f, 0x33, 0x48),
@@ -661,7 +672,11 @@ impl Config {
             ..
         } = self;
         let mut limits: Vec<_> = [
+            ("theme.blur", theme.blur.into(), 0.0, 100.0),
+            ("theme.focused-opacity", theme.focused_opacity, 0.0, 1.0),
+            ("theme.unfocused-opacity", theme.unfocused_opacity, 0.0, 1.0),
             ("theme.carried-opacity", theme.carried_opacity, 0.0, 1.0),
+            ("theme.unfocused-dim", theme.unfocused_dim, 0.0, 1.0),
             ("theme.glare", theme.glare, 0.0, 1.0),
             ("sound.volume", sound.volume, 0.0, 1.0),
             ("sound.pitch", sound.pitch, 20.0, 2_000.0),
@@ -859,6 +874,13 @@ mod tests {
         for (text, expected) in [
             ("[theme]\ncarried-opacity = 1.1", "from 0 to 1, not 1.1"),
             ("[theme]\nglare = -0.1", "theme.glare"),
+            ("[theme]\nblur = 101", "theme.blur"),
+            ("[theme]\nfocused-opacity = 2", "theme.focused-opacity"),
+            (
+                "[theme]\nunfocused-opacity = nan",
+                "theme.unfocused-opacity",
+            ),
+            ("[theme]\nunfocused-dim = -1", "theme.unfocused-dim"),
             ("[cursor]\nsize = 5", "cursor.size has to be from 8"),
             ("[sound]\nvolume = 7", "sound.volume"),
             ("[sound]\npitch = nan", "from 20 to 2000, not NaN"),
@@ -879,6 +901,7 @@ mod tests {
         }
         for text in [
             "[theme]\ncarried-opacity = 0\nglare = 1",
+            "[theme]\nblur = 0\nunfocused-opacity = 0\nunfocused-dim = 1",
             "[cursor]\nsize = 8",
             "[sound]\nvolume = 0",
             "[input.mouse]\nspeed = -1",

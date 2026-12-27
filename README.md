@@ -120,6 +120,9 @@ The file explains every option. `[physics]` is about how windows feel, and
 - `wallpaper = "~/Pictures/hills.jpg"` under `[theme]` in the configuration puts a
   picture behind the windows. JPEG, PNG and WebP files work, and each screen can have
   its own.
+- Windows without the focus are a little transparent and darker, and what is behind them
+  is blurred like behind frosted glass. `unfocused-opacity`, `unfocused-dim` and `blur`
+  under `[theme]` in the configuration say how much, and `1.0`, `0` and `0` turn it off.
 - Programs can have a workspace of their own, or float in a corner. See `[[rule]]`
   in the configuration, and the log for how a program calls itself.
 - waybar shows the workspaces and switches between them with the module

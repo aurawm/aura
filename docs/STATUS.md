@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-27
 
 ## Current State
 
@@ -46,6 +46,13 @@ than people, and there is no release.
 - **What is left out of a frame.** Some 450 frames of windows that were carried, thrown,
   shuffled, opened and closed were drawn a second time without leaving out what is
   hidden. No colour was off by more than 1 of 255, and that in 8 pixels at most.
+- **Frosted glass**, unfocused windows and opacity: tiles, floating windows on top of each
+  other, one in the hand, tabs and both kinds of fullscreen, at a scale of 1 and 1.5, and
+  in the virtual machine across two monitors. In some 2,300 frames nothing differed
+  between drawing only what had changed and drawing all of it, also while a terminal and
+  the background behind the glass kept changing. What is left out because it is hidden
+  made a difference of 2 of 255 at most, as before. With all of it turned off the
+  pictures are the same as before there was any, and reloading changes every option.
 - **Rules for windows.** A test program wrote down what it was told, for each thing
   a rule can say: its first size was the right one already, and a window that opened
   elsewhere changed neither the focus nor a pixel. Among real programs, kitty,
@@ -112,7 +119,10 @@ than people, and there is no release.
   buffers on the GPU, which the video call used, and a ninth of a core with main
   memory. At rest there is no measurable CPU time. Carrying a tab is as fast, and
   titles that change 120 times a second take a twentieth of a core. aura takes 81 MB
-  of memory, and 84 MB with a wallpaper.
+  of memory, and 84 MB with a wallpaper. Blur came later and was only measured at
+  1600×900: the GPU needs 2.7 ms instead of 1.5 ms while a window is carried and 2.4
+  ms instead of 2.1 ms for a landing, the CPU another fiftieth of a core while a
+  window swings, and there are 6 MB more to hold. The frames come as evenly as before.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -141,6 +151,8 @@ than people, and there is no release.
 - Key bindings do not repeat while they are held.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
+- Nothing is blurred behind bars, launchers, menus and notifications, and opacity cannot
+  be set for a single program.
 
 ## Unverified
 
@@ -149,6 +161,9 @@ than people, and there is no release.
   AMD and NVIDIA.
 - Services that systemd starts. What aura tells it was only checked with a stand-in.
 - How hard windows and their swing feel in the hand of a person.
+- Whether text in unfocused windows is comfortable to read for hours, on bright
+  wallpapers above all.
+- How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse
   settings on real devices, and the lights of keyboards.

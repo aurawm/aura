@@ -33,7 +33,7 @@ simulation animates anything.
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `bars` | What each bar has been told about the workspaces, and what it asks for |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
-| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, `sheet` puts both on a bent mesh, and `backdrop` is the picture behind them |
+| `render` | Pictures: `canvas` flattens a window into one texture, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, and `backdrop` is the picture behind everything |
 | `wallpaper` | Which picture each output has behind the windows, and the threads that read it ([ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md)) |
 | `sound` | What an impact sounds like, and the connection to the sound server ([ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md)) |
 | `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
@@ -106,6 +106,15 @@ Smithay leaves out whatever is behind them. A window can say so while it moves a
 as long as it is upright and not bent, which is how hard windows move unless they are in
 the hand. The mesh of a shadow has a hole where the window is. That matters most when an
 impact shakes all windows at once.
+
+**Frosted glass.** Where a window is not opaque, it shows what is behind it, blurred.
+That is a texture which `Director::frost` makes once the scene is complete, from back to
+front, and only if something behind the window has changed. The sheet puts it under the
+contents, so the window is opaque again to everybody else, and what it hides is left out
+as usual. All tiles share one picture of the background, because nothing else is behind
+a tile at rest. A window that floats or is carried has its own, with the windows behind
+it. Opacity and dimming follow the same value as the colour of the border, and only
+concern the contents.
 
 **A wallpaper.** A thread reads the file, brings the picture to the exact size of the
 output and hands it over. Until then the last one stays, or the background colour. There

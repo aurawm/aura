@@ -25,7 +25,9 @@ something should go.
 
 - A desktop environment. Bars, launchers and notifications are other programs. The
   wallpaper is a picture and nothing more.
-- Decorative effects that nobody caused, such as blur or animated backgrounds.
+- Decorative effects that nobody caused, such as animated backgrounds. Frosted glass
+  is what windows are made of, not an effect on top: it keeps text readable, and shows
+  which window has the focus.
 
 ## Principles
 
