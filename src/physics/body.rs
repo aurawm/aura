@@ -24,6 +24,9 @@ use crate::geom::{Rect, Vec2, vec2};
 const TILT_STIFFENING: f64 = 0.4;
 /// How much harder a tile clings to its slot than it is pulled into it.
 const CLING: f64 = 1.7;
+/// How much faster than it goes to its slot a tile leans and levels out again, at least.
+/// Otherwise it would still be tilted when it is there already.
+const LEVELING: f64 = 1.9;
 /// Seconds it takes the pane to notice what the hand does. The position of a mouse
 /// comes in uneven portions, and a hand is no vice either.
 const SOFT_HAND: f64 = 0.02;
@@ -231,6 +234,8 @@ pub struct Body {
     /// the sides and up and down.
     touching: Vec2,
     mode: Mode,
+    /// Whether it is on its way to its slot by itself. If not, the slot only holds it.
+    travels: bool,
     awake: bool,
     /// Whether shock waves affect this body. Off for windows nobody can see.
     pub tangible: bool,
@@ -253,6 +258,7 @@ impl Body {
             glow: 0.0,
             touching: Vec2::ZERO,
             mode: Mode::Slot(slot),
+            travels: true,
             awake: true,
             tangible: true,
         }
@@ -367,6 +373,7 @@ impl Body {
             Mode::Slot(_) | Mode::Held(Grab { slot: Some(_), .. }) => Mode::Slot(slot),
             Mode::Falling(..) | Mode::Held(_) | Mode::Glide(_) => Mode::Falling(slot, None),
         };
+        self.travels = matches!(mode, Mode::Slot(_));
         self.mode = mode;
         self.awake = true;
     }
@@ -385,6 +392,7 @@ impl Body {
         self.stature = 1.0;
         self.glow = 0.0;
         self.mode = Mode::Slot(slot);
+        self.travels = false;
         self.awake = false;
     }
 
@@ -433,6 +441,7 @@ impl Body {
             size,
             zoom,
         });
+        self.travels = false;
         self.awake = true;
     }
 
@@ -452,6 +461,7 @@ impl Body {
     /// Lets the body fly until friction stops it.
     pub fn glide(&mut self, bounds: Rect) {
         self.mode = Mode::Glide(bounds);
+        self.travels = false;
         self.awake = true;
     }
 
@@ -479,7 +489,7 @@ impl Body {
     /// Advances by `h` seconds, ending `progress` (0..=1) through the frame.
     pub(super) fn step(&mut self, h: f64, progress: f64, params: &Params) -> Option<Event> {
         let jelly = Spring::new(params.jelly.frequency, params.jelly.damping);
-        let tile = Spring::new(params.tile.frequency, params.tile.damping);
+        let tile = Spring::new(self.eagerness(params), params.tile.damping);
         let hanging = Spring::new(params.hold.upright, params.hold.upright_damping);
 
         let size = self.extent.value * self.zoom.value;
@@ -623,6 +633,14 @@ impl Body {
         self.lift.follow(lift, Spring::new(3.2, 1.0), h);
     }
 
+    /// How fast the slot pulls it in, in Hz.
+    fn eagerness(&self, params: &Params) -> f64 {
+        match self.travels {
+            true => params.tile.travel,
+            false => params.tile.frequency,
+        }
+    }
+
     /// Tilts the window in depth. In the hand it hangs from that and is slow to follow,
     /// and the air holds it back. On the way to another slot it is only the air, which
     /// does less. In free flight nothing pulls at one side of it, so it levels out.
@@ -648,6 +666,8 @@ impl Body {
                 balance = resisted((faster / h + grab.speed * swing.air_drag) / swing.weight);
             }
             Mode::Slot(_) => {
+                let frequency = swing.frequency.max(self.eagerness(params) * LEVELING);
+                spring = Spring::new(frequency, swing.damping);
                 balance = resisted(travel * (swing.air_drag / swing.weight)) * swing.tiles;
             }
             // It lands flat.

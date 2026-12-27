@@ -127,12 +127,14 @@ impl Default for Swing {
     }
 }
 
-/// The spring that pulls a window into its slot.
+/// The springs that pull a window into its slot.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Tile {
-    /// In Hz. Higher snaps faster.
+    /// How firmly its slot holds a window that was dropped or shaken, in Hz.
     pub frequency: f64,
+    /// How fast a window goes to its slot by itself, in Hz. Higher snaps faster.
+    pub travel: f64,
     /// Below 1 the window overshoots its slot, at 1 it does not.
     pub damping: f64,
 }
@@ -141,6 +143,7 @@ impl Default for Tile {
     fn default() -> Self {
         Self {
             frequency: 3.4,
+            travel: 6.0,
             damping: 1.0,
         }
     }
@@ -202,7 +205,7 @@ impl Default for Throw {
 impl Params {
     /// Every number by its name in the configuration, and the least and the most it can
     /// be for the integrator to be stable. That is far more than what looks sensible.
-    pub fn limits(&mut self) -> [(&'static str, &mut f64, f64, f64); 31] {
+    pub fn limits(&mut self) -> [(&'static str, &mut f64, f64, f64); 32] {
         [
             ("jelly.frequency", &mut self.jelly.frequency, 0.5, 30.0),
             ("jelly.damping", &mut self.jelly.damping, 0.0, 2.0),
@@ -240,6 +243,7 @@ impl Params {
             ("swing.distance", &mut self.swing.distance, 1.0, 1_000.0),
             ("swing.tiles", &mut self.swing.tiles, 0.0, 1.0),
             ("tile.frequency", &mut self.tile.frequency, 0.5, 20.0),
+            ("tile.travel", &mut self.tile.travel, 0.5, 20.0),
             ("tile.damping", &mut self.tile.damping, 0.05, 2.0),
             ("impact.pull", &mut self.impact.pull, 100.0, 1_000_000.0),
             ("impact.transfer", &mut self.impact.transfer, 0.0, 1.0),

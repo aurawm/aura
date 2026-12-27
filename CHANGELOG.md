@@ -41,6 +41,8 @@ headings that have no entries for a release.
   is behind them sharp.
 - Tiles on their way to another place, and whole workspaces, lean a little in depth and
   catch the light. `tiles` under `[physics.swing]` says how much, and 0 keeps them flat.
+  They get there quickly, and are level again when they do. `travel` under
+  `[physics.tile]` says how fast.
 - The border of the window with the focus shines on what is around it, and so does that of
   a window that is hit. `glow` under `[theme]` says how strongly, and 0 turns it off.
 - When a window gets another size or shows another tab, its old contents turn into the new

@@ -235,9 +235,12 @@ distance = 1.2
 # to 1.
 tiles = 0.3
 
-# The spring that pulls a window into its slot.
+# The springs that pull a window into its slot.
 [physics.tile]
-# Hz. Higher snaps faster.
+# Hz. How fast tiles, new windows and workspaces go to their place. Higher snaps faster.
+travel = 6.0
+# Hz. How firmly its slot holds a window that you drop or that a landing shakes. Lower
+# shakes more.
 frequency = 3.4
 # Below 1 a window overshoots its slot, at 1 it does not.
 damping = 1.0

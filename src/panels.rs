@@ -224,9 +224,11 @@ impl Panels {
     }
 }
 
-/// Unlike windows, panels do not lean on their way: they come to be read.
+/// Unlike windows, panels do not lean on their way: they come to be read. They have no far
+/// way to go either, so they take their time.
 fn level(mut params: Params) -> Params {
     params.swing.tiles = 0.0;
+    params.tile.travel = params.tile.frequency;
     params
 }
 

@@ -454,6 +454,29 @@ fn a_tile_leans_a_little_on_its_way_to_another_slot() {
 }
 
 #[test]
+fn a_tile_goes_to_another_slot_quickly_and_is_level_when_it_is_there() {
+    let to = SLOT.translated(vec2(400.0, 0.0));
+    for travel in [3.4, Params::default().tile.travel, 12.0] {
+        let mut params = Params::default();
+        params.tile.travel = travel;
+        let mut world = world_of(params, &[SLOT]);
+        world.body_mut(0).unwrap().send_to(to);
+        let left = |world: &World<u32>| (world.body(0).unwrap().center() - to.center()).length();
+        let mut time = 0.0;
+        while left(&world) > 4.0 {
+            world.advance(FRAME);
+            time += FRAME;
+            assert!(time < 0.4, "still {}px away at {travel} Hz", left(&world));
+        }
+        let leans = world.body(0).unwrap().swung().length().to_degrees();
+        assert!(leans < 2.0, "{leans} degrees at {travel} Hz");
+        if travel == Params::default().tile.travel {
+            assert!(time < 0.25, "it took {time} s");
+        }
+    }
+}
+
+#[test]
 fn a_tile_that_only_gets_another_size_does_not_lean() {
     let (at, size) = (SLOT.min(), SLOT.size());
     let wider = Rect::from_min_size(at, size + vec2(600.0, 0.0));
@@ -840,7 +863,9 @@ fn abuse_does_not_break_the_simulation() {
         extreme(
             "[swing]\nweight = 0\nair-drag = 1e9\nstretch = 1e9\nfrequency = 1e9\ndamping = 0\nmax-angle = 1e9\ndistance = 0",
         ),
-        extreme("[jelly]\nfrequency = 1e9\ndamping = 0\nmax-stretch = 9\n[tile]\nfrequency = 1e9"),
+        extreme(
+            "[jelly]\nfrequency = 1e9\ndamping = 0\nmax-stretch = 9\n[tile]\nfrequency = 1e9\ntravel = 1e9",
+        ),
         extreme(
             "[jelly]\nfrequency = -4\ndamping = 1e9\nmax-stretch = 0.3\n[hold]\nrotate = true\ngravity = 1e12\ngrip = 0\nupright = 1e9",
         ),
