@@ -44,6 +44,13 @@ impl Backend {
         }
     }
 
+    fn winit(&mut self) -> Option<&mut Winit> {
+        match self {
+            Self::Winit(winit) => Some(winit),
+            Self::Tty(_) => None,
+        }
+    }
+
     fn tty(&mut self) -> Option<&mut Tty> {
         match self {
             Self::Winit(_) => None,

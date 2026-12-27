@@ -337,8 +337,7 @@ impl Aura {
         self.arrange_panels(output);
         for panel in layer_map_for_output(output).layers() {
             // Not every one of them gets another size and draws again because of that.
-            let surface = panel.wl_surface();
-            with_states(surface, |states| announce_scale(surface, states, output));
+            announce_scale(panel.wl_surface(), output);
         }
         if let Some(lock) = &self.lock {
             lock.arrange(output, area(output));

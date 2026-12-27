@@ -12,7 +12,6 @@ use smithay::reexports::winit::window::Window;
 use smithay::utils::{Physical, Size, Transform};
 use tracing::warn;
 
-use super::Backend;
 use crate::render::SceneElement;
 use crate::state::Aura;
 
@@ -64,7 +63,7 @@ impl Winit {
 
     /// Shows the output and starts processing events.
     pub fn start(state: &mut Aura, events: WinitEventLoop) -> Result<()> {
-        let Backend::Winit(winit) = &state.backend else {
+        let Some(winit) = state.backend.winit() else {
             return Ok(());
         };
         let output = winit.output.clone();
@@ -78,7 +77,7 @@ impl Winit {
                 let _ = &host;
                 match event {
                     WinitEvent::Resized { size, scale_factor } => {
-                        let Backend::Winit(winit) = &mut state.backend else {
+                        let Some(winit) = state.backend.winit() else {
                             return;
                         };
                         winit.resize(size, scale_factor);
@@ -155,14 +154,14 @@ impl Winit {
 
 fn draw(state: &mut Aura) {
     state.advance(state.clock.now().into());
-    let Backend::Winit(winit) = &mut state.backend else {
+    let Some(winit) = state.backend.winit() else {
         return;
     };
     let hosted = winit.show_cursor(state.cursor.current());
     let output = winit.output.clone();
     let scene = state.scene(&output);
     let background = state.config.theme.background.0;
-    let Backend::Winit(winit) = &mut state.backend else {
+    let Some(winit) = state.backend.winit() else {
         return;
     };
     let shown = match hosted {

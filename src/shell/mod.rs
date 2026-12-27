@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::config::{Config, FullscreenKind, WORKSPACES};
-use crate::geom::{Rect, Vec2, vec2};
+use crate::geom::{Rect, Vec2, gently, vec2};
 use crate::layout::{self, Place, Side, Tabs, Tree};
 use crate::physics::surface::Nodes;
 use crate::physics::{Body, Event, Impact, World};
@@ -145,15 +145,10 @@ impl Window {
     }
 }
 
-/// Opacity of something that was opened or closed so many seconds ago. It starts and ends
-/// gently, because the eye is quick to notice when something stops changing.
+/// Opacity of something that was opened or closed so many seconds ago.
 pub fn presence(opening: Option<f64>, closing: Option<f64>) -> f64 {
-    let gentle = |t: f64| {
-        let t = t.clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let shown = opening.map_or(1.0, |age| gentle(age / OPENING_TIME));
-    shown * closing.map_or(1.0, |age| gentle(1.0 - age / CLOSING_TIME))
+    let shown = opening.map_or(1.0, |age| gently(age / OPENING_TIME));
+    shown * closing.map_or(1.0, |age| gently(1.0 - age / CLOSING_TIME))
 }
 
 /// Lets `dt` seconds pass for something that is opening or closing. Returns whether it is
@@ -333,6 +328,11 @@ impl Shell {
         self.windows.get(&id)
     }
 
+    /// A window that is known to exist, because it was just looked at or has the focus.
+    fn known(&mut self, id: WindowId) -> &mut Window {
+        self.windows.get_mut(&id).expect("the window exists")
+    }
+
     pub fn body(&self, id: WindowId) -> Option<&Body> {
         self.world.body(id)
     }
@@ -449,8 +449,7 @@ impl Shell {
     pub fn opacity_behind(&self, id: WindowId) -> f64 {
         match self.world.body(id) {
             Some(body) if self.is_dragging(id) || self.is_airborne(id) => {
-                let t = ((body.lift() - AIRBORNE) / (IN_SIGHT - AIRBORNE)).clamp(0.0, 1.0);
-                t * t * (3.0 - 2.0 * t)
+                gently((body.lift() - AIRBORNE) / (IN_SIGHT - AIRBORNE))
             }
             _ => 1.0,
         }
@@ -639,13 +638,19 @@ impl Shell {
         self.screens[screen].usable.inset(self.margin)
     }
 
+    /// What the tiles of a workspace share while it is on screen. Nothing if every screen
+    /// is off.
+    fn area_of(&self, workspace: usize) -> Option<Rect> {
+        let screen = self.workspaces[workspace].screen;
+        (screen < self.screens.len()).then(|| self.tiling_area(screen))
+    }
+
     /// Slots of a workspace while it is on screen, by the window shown there.
     fn tiles(&self, workspace: usize) -> Vec<(WindowId, Rect)> {
-        let workspace = &self.workspaces[workspace];
-        if self.screens.get(workspace.screen).is_none() {
+        let Some(area) = self.area_of(workspace) else {
             return Vec::new();
-        }
-        let area = self.tiling_area(workspace.screen);
+        };
+        let workspace = &self.workspaces[workspace];
         let slots = workspace.tree.arrange(area, self.gap).into_iter();
         slots
             .map(|(ids, slot)| (workspace.shown(ids), slot))
@@ -734,10 +739,8 @@ impl Shell {
     /// The slot a new tile will get on a workspace, and whether it will be a tab
     /// there.
     fn slot_for_new(&self, index: usize) -> Option<(Rect, bool)> {
-        let workspace = &self.workspaces[index];
-        self.screens.get(workspace.screen)?;
-        let area = self.tiling_area(workspace.screen);
-        let mut tree = workspace.tree.clone();
+        let area = self.area_of(index)?;
+        let mut tree = self.workspaces[index].tree.clone();
         tree.insert(LANDING_SPOT, &self.place_for_new(index, area));
         tree.arrange(area, self.gap)
             .into_iter()
@@ -850,7 +853,7 @@ impl Shell {
     fn move_to_workspace(&mut self, id: WindowId, index: usize) {
         self.detach(id);
         self.workspaces[index].fullscreen = None;
-        self.windows.get_mut(&id).expect("caller checked").workspace = index;
+        self.known(id).workspace = index;
     }
 
     // --- focus -------------------------------------------------------------
@@ -969,7 +972,7 @@ impl Shell {
                 }
                 None => {
                     let area = self.tiling_area(screen);
-                    self.workspaces[index].tree.shift(id, side, area, self.gap);
+                    (self.workspaces[index].tree).shift(id, side, area, self.gap);
                 }
             }
         }
@@ -1005,7 +1008,7 @@ impl Shell {
         };
         self.detach(id);
         self.workspaces[index].tree.insert(id, &place);
-        self.windows.get_mut(&id).expect("focused").workspace = index;
+        self.known(id).workspace = index;
         self.focus(id);
         self.arrange();
         true
@@ -1021,12 +1024,10 @@ impl Shell {
             return;
         };
         let index = window.workspace;
-        let screen = self.workspaces[index].screen;
-        if self.screens.get(screen).is_none() || self.is_dragging(id) {
+        let Some(area) = self.area_of(index).filter(|_| !self.is_dragging(id)) else {
             return;
-        }
+        };
         self.workspaces[index].fullscreen = None;
-        let area = self.tiling_area(screen);
         let tree = &mut self.workspaces[index].tree;
         let floating = match window.floating {
             Some(rect) => {
@@ -1043,7 +1044,7 @@ impl Shell {
                 Some(Rect::from_center_size(window.slot.center(), size).round())
             }
         };
-        self.windows.get_mut(&id).expect("checked").floating = floating;
+        self.known(id).floating = floating;
         self.focus(id);
         self.arrange();
     }
@@ -1063,7 +1064,7 @@ impl Shell {
     fn float(&mut self, id: WindowId, rect: Rect) -> Rect {
         let screen = self.screen_of(id).and_then(|index| self.screens.get(index));
         let rect = screen.map_or(rect, |screen| reachable(rect, screen.usable));
-        self.windows.get_mut(&id).expect("caller checked").floating = Some(rect);
+        self.known(id).floating = Some(rect);
         rect
     }
 
@@ -1206,7 +1207,7 @@ impl Shell {
             None => self.place_for_new(index, area),
         };
         let old_area = self.area_around(self.windows[&id].workspace);
-        let window = self.windows.get_mut(&id).expect("caller checked");
+        let window = self.windows.get_mut(&id).expect("the window exists");
         window.workspace = index;
         let workspace = &mut self.workspaces[index];
         if window.is_floating() {
@@ -1226,57 +1227,56 @@ impl Shell {
     /// Works out the slot of every window and sends the bodies there.
     fn arrange(&mut self) {
         for index in 0..self.workspaces.len() {
-            let workspace = &self.workspaces[index];
-            let Some(screen) = self.screens.get(workspace.screen) else {
-                continue;
-            };
-            let visible = screen.workspace == index;
-            // Hidden workspaces wait next to the screen, in order.
-            let beside = index.cmp(&screen.workspace) as i8;
-            let shift = vec2(f64::from(beside) * (screen.area.w + WORKSPACE_GAP), 0.0);
-
-            let mut tree = workspace.tree.clone();
-            if let Some(target) = self.previewed()
-                && target.workspace == index
-            {
-                tree.insert(LANDING_SPOT, &target.place);
-            }
-            let slots = tree.arrange(self.tiling_area(workspace.screen), self.gap);
-            let floating: Vec<_> = (self.windows.iter())
-                .filter(|(_, w)| w.workspace == index && w.closing.is_none())
-                .filter_map(|(id, window)| Some((*id, window.floating?)))
-                .collect();
-            let shown: Vec<_> = (slots.iter())
-                .map(|(ids, _)| workspace.shown(ids))
-                .collect();
-            let fullscreen = workspace.fullscreen;
-            let (whole, area) = (screen.area, self.tiling_area(workspace.screen));
-            let settle = |id: WindowId, slot: Rect| {
-                let slot = match fullscreen.filter(|fullscreen| fullscreen.id == id) {
-                    Some(fullscreen) => match fullscreen.kind {
-                        FullscreenKind::Pseudo => area,
-                        FullscreenKind::Real => whole,
-                    },
-                    None => slot,
-                };
-                slot.translated(shift)
-            };
-            for ((ids, slot), shown) in slots.into_iter().zip(shown) {
-                if visible {
-                    self.change_tabs(ids, shown);
-                }
-                for id in ids {
-                    let covered = ![shown, LANDING_SPOT].contains(id);
-                    let tabs = if ids.len() > 1 { ids } else { &[] };
-                    self.place(*id, settle(*id, slot), tabs, covered, visible);
-                }
-            }
-            for (id, slot) in floating {
-                self.place(id, settle(id, slot), &[], false, visible);
-            }
+            self.arrange_workspace(index);
         }
         if self.previewed().is_none() {
             self.world.remove(LANDING_SPOT);
+        }
+    }
+
+    fn arrange_workspace(&mut self, index: usize) {
+        let Some(area) = self.area_of(index) else {
+            return;
+        };
+        let workspace = &self.workspaces[index];
+        let screen = &self.screens[workspace.screen];
+        let visible = screen.workspace == index;
+        // Hidden workspaces wait next to the screen, in order.
+        let beside = index.cmp(&screen.workspace) as i8;
+        let shift = vec2(f64::from(beside) * (screen.area.w + WORKSPACE_GAP), 0.0);
+
+        let mut tree = workspace.tree.clone();
+        if let Some(target) = self.previewed().filter(|target| target.workspace == index) {
+            tree.insert(LANDING_SPOT, &target.place);
+        }
+        let tiles: Vec<_> = (tree.arrange(area, self.gap).into_iter())
+            .map(|(ids, slot)| (ids, workspace.shown(ids), slot))
+            .collect();
+        let floating: Vec<_> = (self.windows.iter())
+            .filter(|(_, w)| w.workspace == index && w.closing.is_none())
+            .filter_map(|(id, window)| Some((*id, window.floating?)))
+            .collect();
+        let large = (workspace.fullscreen).map(|fullscreen| match fullscreen.kind {
+            FullscreenKind::Pseudo => (fullscreen.id, area),
+            FullscreenKind::Real => (fullscreen.id, screen.area),
+        });
+        let settle = |id: WindowId, slot: Rect| {
+            let large = large.filter(|(large, _)| *large == id);
+            large.map_or(slot, |(_, slot)| slot).translated(shift)
+        };
+
+        for (ids, shown, slot) in tiles {
+            if visible {
+                self.change_tabs(ids, shown);
+            }
+            for id in ids {
+                let covered = ![shown, LANDING_SPOT].contains(id);
+                let tabs = if ids.len() > 1 { ids } else { &[] };
+                self.place(*id, settle(*id, slot), tabs, covered, visible);
+            }
+        }
+        for (id, slot) in floating {
+            self.place(id, settle(id, slot), &[], false, visible);
         }
     }
 
@@ -1290,7 +1290,7 @@ impl Shell {
         let was_there = self.windows[&last].tabs.contains(&shown);
         if !was_there {
             // It is on its way, so the last one stays in sight for now.
-            self.windows.get_mut(&shown).expect("in a tree").arriving = true;
+            self.known(shown).arriving = true;
         } else if self.world.body(last).is_some_and(|body| !body.is_held()) {
             // Only what is on it changes, the sheet stays the same.
             self.world.take_over(last, shown);
@@ -1298,15 +1298,17 @@ impl Shell {
     }
 
     fn place(&mut self, id: WindowId, slot: Rect, tabs: &[WindowId], covered: bool, visible: bool) {
-        if let Some(window) = self.windows.get_mut(&id) {
-            window.tabs = tabs.to_vec();
-        }
-        if self.is_dragging(id) {
-            return;
-        }
+        let is_held = self.is_dragging(id);
+        let body = self.world.body(id);
+        let (is_new, is_gliding) = (body.is_none(), body.is_some_and(Body::is_gliding));
         let visible = visible && !covered;
         let mut leaves = false;
+        // There is none for the landing spot.
         if let Some(window) = self.windows.get_mut(&id) {
+            window.tabs = tabs.to_vec();
+            if is_held {
+                return;
+            }
             window.covered = covered;
             window.arriving &= visible;
             let was_visible = std::mem::replace(&mut window.visible, visible);
@@ -1320,8 +1322,11 @@ impl Shell {
             window.leaving = leaves;
             let old = std::mem::replace(&mut window.slot, slot);
             // A thrown window flies on until it is given another place.
-            if visible && old == slot && self.world.body(id).is_some_and(|b| b.is_gliding()) {
+            if visible && old == slot && is_gliding {
                 return;
+            }
+            if is_new && !visible {
+                window.opening = None;
             }
         }
         let Some(body) = self.world.body_mut(id) else {
@@ -1329,9 +1334,6 @@ impl Shell {
             if !visible {
                 body.tangible = false;
                 body.teleport(slot);
-                if let Some(window) = self.windows.get_mut(&id) {
-                    window.opening = None;
-                }
             }
             self.world.insert(id, body);
             return;
@@ -1368,7 +1370,7 @@ impl Shell {
                 body.teleport(slot);
             }
             let is_out = !body.is_awake();
-            self.windows.get_mut(&id).expect("just listed").leaving = !is_out;
+            self.known(id).leaving = !is_out;
         }
     }
 

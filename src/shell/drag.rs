@@ -181,23 +181,23 @@ impl Shell {
             body.glide(usable);
         }
         self.move_to_workspace(id, workspace);
-        let slot = self.float(id, rect);
-        self.windows.get_mut(&id).expect("caller checked").slot = slot;
+        self.known(id).slot = self.float(id, rect);
     }
 
     fn tear_out(&mut self) {
         let Some(drag) = &mut self.drag else { return };
-        let window = &self.windows[&drag.id];
-        let rect = window.slot;
+        let Some(window) = self.windows.get_mut(&drag.id) else {
+            return;
+        };
         let Some(place) = self.workspaces[window.workspace].tree.remove(drag.id) else {
             return;
         };
+        window.tabs.clear();
+        let slot = window.slot;
         let target = Target {
             workspace: window.workspace,
             place,
         };
-        let window = self.windows.get_mut(&drag.id).expect("checked above");
-        window.tabs.clear();
         drag.carried = true;
         drag.target = Some(target.clone());
         drag.hole = Some(Hole {
@@ -212,7 +212,7 @@ impl Shell {
         self.world.shock(
             id,
             Impact {
-                slot: rect,
+                slot,
                 direction: pull.normalized(),
                 speed: RECOIL,
             },

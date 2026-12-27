@@ -225,8 +225,8 @@ impl CompositorHandler for Aura {
             self.commit_unmapped(index);
         } else if let Some(id) = self.window_of(&root) {
             self.commit_window(id, &root);
-        } else if let Some(output) = self.output_with_panel(&root) {
-            self.commit_panel(&output, &root);
+        } else if let Some((output, panel)) = self.panel_of(&root) {
+            self.commit_panel(&output, &panel);
         } else if let Some(popup) = self.popups.find_popup(&root) {
             self.commit_popup(&popup);
         } else if self.lock.as_ref().is_some_and(|lock| lock.shows(&root)) {
@@ -307,8 +307,7 @@ impl Aura {
                     .map(|contents| contents.size().into()),
             };
             if let Some(output) = self.output_on(screen) {
-                let surface = toplevel.wl_surface();
-                with_states(surface, |states| announce_scale(surface, states, output));
+                announce_scale(toplevel.wl_surface(), output);
             }
             let description = Description {
                 size,
@@ -371,30 +370,28 @@ impl Aura {
         }
     }
 
-    fn output_with_panel(&self, root: &WlSurface) -> Option<Output> {
-        let has_panel = |output: &&Output| {
-            layer_map_for_output(output)
-                .layer_for_surface(root, WindowSurfaceType::TOPLEVEL)
-                .is_some()
-        };
-        self.outputs.iter().find(has_panel).cloned()
+    /// The panel with this surface, and the output it is on.
+    fn panel_of(&self, root: &WlSurface) -> Option<(Output, LayerSurface)> {
+        self.outputs.iter().find_map(|output| {
+            let panels = layer_map_for_output(output);
+            let panel = panels.layer_for_surface(root, WindowSurfaceType::TOPLEVEL)?;
+            Some((output.clone(), panel.clone()))
+        })
     }
 
-    fn commit_panel(&mut self, output: &Output, root: &WlSurface) {
+    fn commit_panel(&mut self, output: &Output, panel: &LayerSurface) {
         // This also works out the size, which the client is waiting for.
         self.arrange_panels(output);
-        let configured = with_states(root, |states| {
+        let surface = panel.wl_surface();
+        let configured = with_states(surface, |states| {
             states
                 .data_map
                 .get::<LayerSurfaceData>()
                 .is_some_and(|data| data.lock().unwrap().initial_configure_sent)
         });
-        let panels = layer_map_for_output(output);
-        if let Some(panel) = panels.layer_for_surface(root, WindowSurfaceType::TOPLEVEL) {
-            with_states(root, |states| announce_scale(root, states, output));
-            if !configured {
-                panel.layer_surface().send_configure();
-            }
+        announce_scale(surface, output);
+        if !configured {
+            panel.layer_surface().send_configure();
         }
     }
 
@@ -437,11 +434,10 @@ impl Aura {
             let screen = self.shell.screens().get(self.shell.screen_of(id)?)?;
             (self.shell.contents(id)?.min(), screen.area)
         } else {
-            let output = self.output_with_panel(&root)?;
+            let (output, panel) = self.panel_of(&root)?;
             let area = self.shell.screens()[self.screen_on(&output)?].area;
-            let panels = layer_map_for_output(&output);
-            let panel = panels.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
-            (area.min() + panels.layer_geometry(panel)?.loc.into(), area)
+            let place = layer_map_for_output(&output).layer_geometry(&panel)?;
+            (area.min() + place.loc.into(), area)
         };
         let parent = origin + get_popup_toplevel_coords(popup).into();
         Some(area.translated(-parent))
@@ -487,11 +483,15 @@ pub fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
             other.leave(surface);
         }
         output.enter(surface);
-        announce_scale(surface, states, output);
+        announce_scale_to(surface, states, output);
     });
 }
 
-pub fn announce_scale(surface: &WlSurface, states: &SurfaceData, output: &Output) {
+pub fn announce_scale(surface: &WlSurface, output: &Output) {
+    with_states(surface, |states| announce_scale_to(surface, states, output));
+}
+
+fn announce_scale_to(surface: &WlSurface, states: &SurfaceData, output: &Output) {
     let scale = output.current_scale();
     let transform = output.current_transform();
     send_surface_state(surface, states, scale.integer_scale(), transform);
@@ -532,7 +532,7 @@ impl DmabufHandler for Aura {
 impl FractionalScaleHandler for Aura {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         if let Some(output) = self.active_output() {
-            with_states(&surface, |states| announce_scale(&surface, states, output));
+            announce_scale(&surface, output);
         }
     }
 }

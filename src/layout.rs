@@ -115,6 +115,16 @@ pub struct Place<Id> {
 }
 
 impl<Id: Copy> Place<Id> {
+    /// Half of what is at `path`.
+    fn half(path: Path, side: Side) -> Self {
+        Self {
+            tab: None,
+            beside: path,
+            side,
+            share: 0.5,
+        }
+    }
+
     /// The window it shares a slot with.
     pub fn companion(&self) -> Option<Id> {
         self.tab.map(|(id, _)| id)
@@ -122,12 +132,7 @@ impl<Id: Copy> Place<Id> {
 
     /// Next to the slot instead of in it.
     pub fn outside(self, side: Side) -> Self {
-        Self {
-            tab: None,
-            side,
-            share: 0.5,
-            ..self
-        }
+        Self::half(self.beside, side)
     }
 }
 
@@ -282,12 +287,7 @@ impl<Id: Copy + PartialEq> Tree<Id> {
             None
         }
 
-        let slot = Place {
-            tab: None,
-            beside: self.path_to(id)?,
-            side: Side::Right,
-            share: 0.5,
-        };
+        let slot = Place::half(self.path_to(id)?, Side::Right);
         if let Some(tabs) = self.slot_mut(id).filter(|tabs| tabs.len() > 1) {
             let index = tabs.iter().position(|other| *other == id)?;
             tabs.remove(index);
@@ -337,10 +337,7 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         }
         let Some(old) = self.remove(id) else { return };
         let place = match around {
-            Some(beside) if at_edge && old.side == side => Place {
-                beside,
-                ..old.outside(side)
-            },
+            Some(beside) if at_edge && old.side == side => Place::half(beside, side),
             _ => {
                 let other = self.follow(&old.beside, area, gap);
                 let trades =
@@ -496,12 +493,7 @@ impl<Id: Copy + PartialEq> Tree<Id> {
     /// The half at `point` of the slot at `path`.
     fn half_of(&self, path: Path, point: Vec2, area: Rect, gap: f64) -> Place<Id> {
         let tile = self.follow(&path, area, gap).map_or(area, |(_, tile)| tile);
-        Place {
-            tab: None,
-            beside: path,
-            side: Side::of_half(tile, point),
-            share: 0.5,
-        }
+        Place::half(path, Side::of_half(tile, point))
     }
 
     /// The place right after `id` among the tabs in its slot.
@@ -509,9 +501,7 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         let index = self.tabs(id).iter().position(|other| *other == id)?;
         Some(Place {
             tab: Some((id, index + 1)),
-            beside: self.path_to(id)?,
-            side: Side::Right,
-            share: 0.5,
+            ..Place::half(self.path_to(id)?, Side::Right)
         })
     }
 

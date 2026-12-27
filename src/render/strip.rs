@@ -10,6 +10,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::ImportMem;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::utils::{Physical, Size};
+use tracing::warn;
 
 use crate::config::{Color, Theme};
 
@@ -68,8 +69,30 @@ impl Strip {
         size: Size<i32, Physical>,
         scale: f64,
         theme: &Theme,
-    ) -> Result<bool> {
-        let design = Design {
+    ) -> bool {
+        let design = Design::new(tabs, size, scale, theme);
+        self.redraw(renderer, design).unwrap_or_else(|err| {
+            warn!("cannot draw the tabs of a window: {err:#}");
+            false
+        })
+    }
+
+    fn redraw(&mut self, renderer: &mut GlesRenderer, design: Design) -> Result<bool> {
+        if self.design.as_ref() == Some(&design) {
+            return Ok(false);
+        }
+        let pixels = design.paint().context("cannot draw tabs")?;
+        let size = Size::from((design.size.w, design.size.h));
+        // Should this fail, it is not tried again before something changes.
+        self.design = Some(design);
+        self.texture = Some(renderer.import_memory(&pixels, Fourcc::Argb8888, size, false)?);
+        Ok(true)
+    }
+}
+
+impl Design {
+    fn new(tabs: Vec<Tab>, size: Size<i32, Physical>, scale: f64, theme: &Theme) -> Self {
+        Self {
             tabs,
             size,
             scale,
@@ -80,20 +103,9 @@ impl Strip {
                 theme.border_focused[0],
             ],
             font: theme.font.clone(),
-        };
-        if self.design.as_ref() == Some(&design) {
-            return Ok(false);
         }
-        let pixels = design.paint().context("cannot draw tabs")?;
-        // Should this fail, it is not tried again before something changes.
-        self.design = Some(design);
-        let size = Size::from((size.w, size.h));
-        self.texture = Some(renderer.import_memory(&pixels, Fourcc::Argb8888, size, false)?);
-        Ok(true)
     }
-}
 
-impl Design {
     fn paint(&self) -> Result<Vec<u8>> {
         let (width, height) = (f64::from(self.size.w), f64::from(self.size.h));
         let mut image =
@@ -188,16 +200,11 @@ fn rounded(cr: &cairo::Context, at: (f64, f64), size: (f64, f64), radius: f64) {
 /// Finds the fonts, which takes a moment, so that nobody has to wait for it when
 /// the first tabs appear.
 pub fn prepare(theme: &Theme) {
-    let design = Design {
-        tabs: vec![Tab {
-            title: "aura".into(),
-            look: Look::Shown,
-        }],
-        size: (100, 20).into(),
-        scale: 1.0,
-        colors: [theme.background; 4],
-        font: theme.font.clone(),
+    let tab = Tab {
+        title: "aura".into(),
+        look: Look::Shown,
     };
+    let design = Design::new(vec![tab], (100, 20).into(), 1.0, theme);
     std::thread::spawn(move || drop(design.paint()));
 }
 
@@ -211,19 +218,10 @@ mod tests {
             title: (*title).into(),
             look,
         };
-        let design = Design {
-            tabs: titles.iter().map(tab).collect(),
-            size: (width, 26).into(),
-            scale: 1.0,
-            colors: [
-                theme.background,
-                theme.tab,
-                theme.text,
-                theme.border_focused[0],
-            ],
-            font: theme.font,
-        };
-        design.paint().unwrap()
+        let tabs = titles.iter().map(tab).collect();
+        Design::new(tabs, (width, 26).into(), 1.0, &theme)
+            .paint()
+            .unwrap()
     }
 
     #[test]

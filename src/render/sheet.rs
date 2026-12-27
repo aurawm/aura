@@ -1,7 +1,6 @@
 //! Windows as sheets of elastic material: a mesh that follows the simulation
 //! and the program that draws a window onto it.
 
-use std::ffi::CStr;
 use std::rc::Rc;
 
 use anyhow::{Result, bail};
@@ -283,24 +282,15 @@ impl Default for Memory {
 impl Memory {
     /// Makes the element for this frame.
     pub fn sheet(&mut self, painter: &Painter, layer: Layer, mesh: Mesh, style: Style) -> Sheet {
-        let (program, contents) = match layer {
+        let (program, mut contents) = match layer {
             Layer::Contents(contents) => (&painter.contents, Some(contents)),
             Layer::Fill => (&painter.fill, None),
             Layer::Shadow => (&painter.shadow, None),
         };
-        let (texture, strip, past, changed, opaque) = match contents {
-            Some(contents) => (
-                Some(contents.texture),
-                contents.strip,
-                contents.past,
-                contents.changed,
-                contents.opaque,
-            ),
-            None => (None, None, None, Vec::new(), Vec::new()),
-        };
+        let changed = contents.as_mut().map(|it| std::mem::take(&mut it.changed));
         let mesh = match &self.last {
             Some((last, last_style)) if **last == mesh && *last_style == style => {
-                self.damage.add(changed);
+                self.damage.add(changed.unwrap_or_default());
                 last.clone()
             }
             _ => {
@@ -315,10 +305,7 @@ impl Memory {
             program: program.clone(),
             mesh,
             style,
-            texture,
-            strip,
-            past,
-            opaque,
+            contents,
             frost: None,
         }
     }
@@ -344,11 +331,7 @@ pub struct Sheet {
     program: Rc<Program>,
     mesh: Rc<Mesh>,
     style: Style,
-    texture: Option<GlesTexture>,
-    strip: Option<GlesTexture>,
-    past: Option<Past>,
-    /// Relative to the bounds of the mesh.
-    opaque: Vec<Rectangle<i32, Physical>>,
+    contents: Option<Contents>,
     frost: Option<Frost>,
 }
 
@@ -360,8 +343,8 @@ impl Sheet {
     /// Has to be called for sheets that are not supposed to be clear. Without a picture
     /// they are, and then they hide nothing.
     pub fn set_frost(&mut self, frost: Option<Frost>) {
-        if frost.is_none() {
-            self.opaque.clear();
+        if let Some(contents) = self.contents.as_mut().filter(|_| frost.is_none()) {
+            contents.opaque.clear();
         }
         self.frost = frost;
     }
@@ -395,7 +378,8 @@ impl Element for Sheet {
     }
 
     fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        OpaqueRegions::from_slice(&self.opaque)
+        let opaque = self.contents.as_ref().map(|it| it.opaque.as_slice());
+        OpaqueRegions::from_slice(opaque.unwrap_or_default())
     }
 }
 
@@ -422,15 +406,7 @@ impl RenderElement<GlesRenderer> for Sheet {
             let shift = dst.loc - self.mesh.bounds.loc;
             let projection = shifted(projection, shift.x as f32, shift.y as f32);
             let program = &self.program;
-            let textures = [
-                self.texture.as_ref(),
-                self.strip.as_ref(),
-                self.frost.as_ref().map(|frost| &frost.texture),
-                self.past.as_ref().map(|past| &past.texture),
-            ];
-            program.bind(gl, &projection, &self.style, textures);
-            program.bind_frost(gl, self.frost.as_ref());
-            program.bind_past(gl, self.past.as_ref());
+            program.bind(gl, &projection, self);
 
             let stride = size_of::<Vertex>() as i32;
             let start = self.mesh.vertices.as_ptr();
@@ -537,43 +513,47 @@ impl Painter {
     }
 }
 
+/// Where a program has its uniforms, by the names they have in the shader.
+macro_rules! uniforms {
+    ($($name:ident)*) => {
+        #[derive(Debug)]
+        struct Uniforms {
+            $($name: i32,)*
+        }
+
+        impl Uniforms {
+            /// Those that a program does not have get location -1, which GL ignores when
+            /// they are set.
+            ///
+            /// # Safety
+            /// The context `gl` belongs to must be current.
+            unsafe fn of(program: u32, gl: &ffi::Gles2) -> Self {
+                let find = |name: &str| unsafe {
+                    gl.GetUniformLocation(program, name.as_ptr().cast())
+                };
+                Self {
+                    $($name: find(concat!(stringify!($name), "\0")),)*
+                }
+            }
+        }
+    };
+}
+
+uniforms! {
+    u_projection u_size u_radius u_border u_color u_color_end u_fill u_alpha
+    u_texture u_texture_size u_contents u_supersample u_holes u_opacity u_dim
+    u_strip u_strip_size u_head
+    u_past u_past_size u_past_part u_past_left
+    u_frosted u_frost u_frost_size u_frost_part u_frost_start u_frost_ratio
+    u_offset u_spread u_tilt u_glare
+}
+
 #[derive(Debug)]
 struct Program {
     id: u32,
     a_position: u32,
     a_local: u32,
-    u_projection: i32,
-    u_size: i32,
-    u_radius: i32,
-    u_border: i32,
-    u_color: i32,
-    u_color_end: i32,
-    u_fill: i32,
-    u_alpha: i32,
-    u_texture: i32,
-    u_texture_size: i32,
-    u_contents: i32,
-    u_strip: i32,
-    u_strip_size: i32,
-    u_head: i32,
-    u_supersample: i32,
-    u_tilt: i32,
-    u_glare: i32,
-    u_offset: i32,
-    u_spread: i32,
-    u_opacity: i32,
-    u_dim: i32,
-    u_frosted: i32,
-    u_frost: i32,
-    u_frost_size: i32,
-    u_frost_part: i32,
-    u_frost_start: i32,
-    u_frost_ratio: i32,
-    u_holes: i32,
-    u_past: i32,
-    u_past_size: i32,
-    u_past_part: i32,
-    u_past_left: i32,
+    uniforms: Uniforms,
 }
 
 impl Program {
@@ -597,97 +577,77 @@ impl Program {
                 bail!("cannot link the {define} program");
             }
 
-            // Uniforms that a program does not have get location -1, which GL
-            // ignores when they are set.
-            let uniform = |name: &CStr| gl.GetUniformLocation(id, name.as_ptr());
-            let attribute = |name: &CStr| gl.GetAttribLocation(id, name.as_ptr()) as u32;
+            let attribute = |name: &str| gl.GetAttribLocation(id, name.as_ptr().cast()) as u32;
             Ok(Self {
                 id,
-                a_position: attribute(c"a_position"),
-                a_local: attribute(c"a_local"),
-                u_projection: uniform(c"u_projection"),
-                u_size: uniform(c"u_size"),
-                u_radius: uniform(c"u_radius"),
-                u_border: uniform(c"u_border"),
-                u_color: uniform(c"u_color"),
-                u_color_end: uniform(c"u_color_end"),
-                u_fill: uniform(c"u_fill"),
-                u_alpha: uniform(c"u_alpha"),
-                u_texture: uniform(c"u_texture"),
-                u_texture_size: uniform(c"u_texture_size"),
-                u_contents: uniform(c"u_contents"),
-                u_strip: uniform(c"u_strip"),
-                u_strip_size: uniform(c"u_strip_size"),
-                u_head: uniform(c"u_head"),
-                u_supersample: uniform(c"u_supersample"),
-                u_tilt: uniform(c"u_tilt"),
-                u_glare: uniform(c"u_glare"),
-                u_offset: uniform(c"u_offset"),
-                u_spread: uniform(c"u_spread"),
-                u_opacity: uniform(c"u_opacity"),
-                u_dim: uniform(c"u_dim"),
-                u_frosted: uniform(c"u_frosted"),
-                u_frost: uniform(c"u_frost"),
-                u_frost_size: uniform(c"u_frost_size"),
-                u_frost_part: uniform(c"u_frost_part"),
-                u_frost_start: uniform(c"u_frost_start"),
-                u_frost_ratio: uniform(c"u_frost_ratio"),
-                u_holes: uniform(c"u_holes"),
-                u_past: uniform(c"u_past"),
-                u_past_size: uniform(c"u_past_size"),
-                u_past_part: uniform(c"u_past_part"),
-                u_past_left: uniform(c"u_past_left"),
+                a_position: attribute("a_position\0"),
+                a_local: attribute("a_local\0"),
+                uniforms: Uniforms::of(id, gl),
             })
         }
     }
 
     /// # Safety
     /// The context the program was made with must be current.
-    unsafe fn bind(
-        &self,
-        gl: &ffi::Gles2,
-        projection: &[f32; 9],
-        style: &Style,
-        textures: [Option<&GlesTexture>; 4],
-    ) {
+    unsafe fn bind(&self, gl: &ffi::Gles2, projection: &[f32; 9], sheet: &Sheet) {
+        let (at, style) = (&self.uniforms, &sheet.style);
+        let contents = sheet.contents.as_ref();
+        let strip = contents.and_then(|contents| contents.strip.as_ref());
+        let past = contents.and_then(|contents| contents.past.as_ref());
+        let frost = sheet.frost.as_ref();
         unsafe {
             let color = |at, color: Color| gl.Uniform4fv(at, 1, color.0.as_ptr());
-            let point = |at, v: Vec2| gl.Uniform2f(at, v.x as f32, v.y as f32);
             let number = |at, v: f64| gl.Uniform1f(at, v as f32);
+            let flag = |at, v: bool| gl.Uniform1f(at, f32::from(u8::from(v)));
+            let point = |at, v: Vec2| gl.Uniform2f(at, v.x as f32, v.y as f32);
 
             gl.UseProgram(self.id);
-            gl.UniformMatrix3fv(self.u_projection, 1, ffi::FALSE, projection.as_ptr());
-            point(self.u_size, style.size);
-            number(self.u_radius, style.radius);
-            number(self.u_border, style.border);
-            color(self.u_color, style.colors[0]);
-            color(self.u_color_end, style.colors[1]);
-            color(self.u_fill, style.fill);
-            number(self.u_alpha, style.alpha);
-            number(self.u_supersample, f64::from(u8::from(style.supersample)));
-            point(self.u_contents, style.contents);
-            point(self.u_tilt, style.tilt);
-            number(self.u_glare, style.glare);
-            point(self.u_offset, style.offset);
-            number(self.u_spread, style.spread);
-            number(self.u_opacity, style.opacity);
-            number(self.u_dim, style.dim);
-            number(self.u_holes, f64::from(u8::from(style.has_holes)));
+            gl.UniformMatrix3fv(at.u_projection, 1, ffi::FALSE, projection.as_ptr());
+            point(at.u_size, style.size);
+            number(at.u_radius, style.radius);
+            number(at.u_border, style.border);
+            color(at.u_color, style.colors[0]);
+            color(at.u_color_end, style.colors[1]);
+            color(at.u_fill, style.fill);
+            number(at.u_alpha, style.alpha);
+            flag(at.u_supersample, style.supersample);
+            point(at.u_contents, style.contents);
+            point(at.u_tilt, style.tilt);
+            number(at.u_glare, style.glare);
+            point(at.u_offset, style.offset);
+            number(at.u_spread, style.spread);
+            number(at.u_opacity, style.opacity);
+            number(at.u_dim, style.dim);
+            flag(at.u_holes, style.has_holes);
             // Without a picture of the tabs there is nothing to show of them.
-            let head = textures[1].map_or(0.0, |_| style.head);
-            number(self.u_head, head);
+            number(at.u_head, strip.map_or(0.0, |_| style.head));
+            number(at.u_past_left, past.map_or(0.0, Past::left));
+            if let Some(size) = past.map(|past| past.size) {
+                point(at.u_past_part, vec2(size.w.into(), size.h.into()));
+            }
+            flag(at.u_frosted, frost.is_some());
+            if let Some(frost) = frost {
+                let (part, start) = (frost.part, frost.start);
+                point(at.u_frost_part, vec2(part.w.into(), part.h.into()));
+                point(at.u_frost_start, vec2(start.x.into(), start.y.into()));
+                number(at.u_frost_ratio, frost.ratio.into());
+            }
 
-            let uniforms = [
-                (self.u_texture, self.u_texture_size),
-                (self.u_strip, self.u_strip_size),
-                (self.u_frost, self.u_frost_size),
-                (self.u_past, self.u_past_size),
+            let textures = [
+                (
+                    contents.map(|it| &it.texture),
+                    at.u_texture,
+                    at.u_texture_size,
+                ),
+                (strip, at.u_strip, at.u_strip_size),
+                (frost.map(|it| &it.texture), at.u_frost, at.u_frost_size),
+                (past.map(|it| &it.texture), at.u_past, at.u_past_size),
             ];
-            for (unit, (texture, uniforms)) in textures.into_iter().zip(uniforms).enumerate() {
+            for (unit, (texture, sampler, whole)) in textures.into_iter().enumerate() {
                 let Some(texture) = texture else { continue };
                 let size = texture.size();
-                gl.Uniform2f(uniforms.1, size.w as f32, size.h as f32);
-                gl.Uniform1i(uniforms.0, unit as i32);
+                point(whole, vec2(size.w.into(), size.h.into()));
+                gl.Uniform1i(sampler, unit as i32);
                 gl.ActiveTexture(ffi::TEXTURE0 + unit as u32);
                 gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
                 for (name, value) in [
@@ -698,30 +658,6 @@ impl Program {
                 ] {
                     gl.TexParameteri(ffi::TEXTURE_2D, name, value as i32);
                 }
-            }
-        }
-    }
-
-    /// # Safety
-    /// The program must have been bound before.
-    unsafe fn bind_frost(&self, gl: &ffi::Gles2, frost: Option<&Frost>) {
-        unsafe {
-            gl.Uniform1f(self.u_frosted, f32::from(u8::from(frost.is_some())));
-            let Some(frost) = frost else { return };
-            let (part, start) = (frost.part, frost.start);
-            gl.Uniform2f(self.u_frost_part, part.w as f32, part.h as f32);
-            gl.Uniform2f(self.u_frost_start, start.x as f32, start.y as f32);
-            gl.Uniform1f(self.u_frost_ratio, frost.ratio as f32);
-        }
-    }
-
-    /// # Safety
-    /// The program must have been bound before.
-    unsafe fn bind_past(&self, gl: &ffi::Gles2, past: Option<&Past>) {
-        unsafe {
-            gl.Uniform1f(self.u_past_left, past.map_or(0.0, Past::left) as f32);
-            if let Some(size) = past.map(|past| past.size) {
-                gl.Uniform2f(self.u_past_part, size.w as f32, size.h as f32);
             }
         }
     }

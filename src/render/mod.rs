@@ -128,6 +128,39 @@ impl Picture {
         moves | self.canvas.fade(dt)
     }
 
+    /// Whether nothing shows through the contents, not even through what they are turning
+    /// from.
+    fn is_opaque(&self) -> bool {
+        self.canvas.is_opaque() && self.canvas.past().is_none_or(|past| past.is_opaque)
+    }
+
+    /// The parts of a window that hide what is behind it, relative to the bounds of its
+    /// mesh. With frost behind it, all of the inside does.
+    fn opaque_parts(
+        &self,
+        pose: &Pose,
+        mesh: &Mesh,
+        is_frosted: bool,
+    ) -> Vec<Rectangle<i32, Physical>> {
+        let (border, head, mut inside) = pose.frame();
+        let mut parts = vec![Rectangle::from_size(inside)];
+        if !is_frosted {
+            let size = self.canvas.size();
+            inside = Size::from((size.w.min(inside.w), (size.h + head).min(inside.h)));
+            parts = self.canvas.opaque().to_vec();
+            for part in &mut parts {
+                part.loc.y += head;
+            }
+        }
+        let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
+        (without_corners(&parts, inside, radius).into_iter())
+            .filter_map(|mut part| {
+                part.loc += (border, border).into();
+                pose.pixels_within(part, mesh)
+            })
+            .collect()
+    }
+
     /// What there is to see now, for something else to emerge from.
     pub fn as_past(&self) -> Option<Past> {
         self.canvas.as_past()
@@ -208,6 +241,7 @@ impl Aura {
             output,
             screen,
             index,
+            pixels: pixels(output).unwrap_or_default(),
             scale,
             scene: Vec::new(),
             frosted: Vec::new(),
@@ -259,6 +293,33 @@ struct Pose {
 }
 
 impl Pose {
+    /// A sheet without anything around it that is seen as it is.
+    fn plain(nodes: Nodes, size: Vec2) -> Self {
+        Self {
+            flat: None,
+            upright: upright(&nodes),
+            nodes,
+            size,
+            tilt: Vec2::ZERO,
+            lift: 0.0,
+            glow: 0.0,
+            radius: 0.0,
+            border: 0.0,
+            tabs: 0.0,
+            head: 0.0,
+            framed: 1.0,
+        }
+    }
+
+    /// How wide the border is, how much of the tabs shows, and the size of all that is
+    /// inside of the border.
+    fn frame(&self) -> (i32, i32, Size<i32, Physical>) {
+        let border = self.border.round() as i32;
+        let inside = |side: f64| (side as i32 - 2 * border).max(0);
+        let inside = (inside(self.size.x), inside(self.size.y)).into();
+        (border, self.head as i32, inside)
+    }
+
     fn mesh(&self, margin: f64) -> Mesh {
         let margin = match self.flat {
             Some(_) => margin.ceil(),
@@ -372,6 +433,8 @@ struct Director<'a> {
     output: &'a Output,
     screen: &'a Screen,
     index: usize,
+    /// The size of the output.
+    pixels: Size<i32, Physical>,
     scale: f64,
     scene: Vec<SceneElement>,
     /// Front to back.
@@ -401,13 +464,9 @@ impl Director<'_> {
         }
     }
 
-    fn size(&self) -> Size<i32, Physical> {
-        pixels(self.output).unwrap_or_default()
-    }
-
     /// Fills the whole screen with one colour.
     fn cover(&mut self, id: Id, color: Color32F) {
-        let area = Rectangle::from_size(self.size());
+        let area = Rectangle::from_size(self.pixels);
         let cover = SolidColorRenderElement::new(id, area, 0_usize, color, Kind::Unspecified);
         self.scene.push(cover.into());
     }
@@ -480,7 +539,7 @@ impl Director<'_> {
         self.layer(WlrLayer::Bottom);
         self.layer(WlrLayer::Background);
         if let Some(backdrop) = self.backdrop {
-            self.scene.push(backdrop.covering(self.size()).into());
+            self.scene.push(backdrop.covering(self.pixels).into());
         }
         ground
     }
@@ -494,7 +553,7 @@ impl Director<'_> {
             self.stage.grounds.clear();
             return;
         }
-        let (size, scale, output) = (self.size(), self.scale, self.output.name());
+        let (size, scale, output) = (self.pixels, self.scale, self.output.name());
         let order = |place| Order {
             output: &output,
             scale,
@@ -603,13 +662,10 @@ impl Director<'_> {
             return;
         }
 
-        let mut changed = Vec::new();
         let canvas = &mut panel.picture.canvas;
+        let mut changed = Vec::new();
         if let Some(surface) = surface {
-            match canvas.update(self.renderer, &surface, bounds, self.scale, false) {
-                Ok(damage) => changed = damage,
-                Err(err) => warn!("cannot draw a panel: {err:#}"),
-            }
+            changed = canvas.update(self.renderer, &surface, bounds, self.scale, false);
         }
         let Some(texture) = canvas.texture().cloned() else {
             return;
@@ -617,19 +673,12 @@ impl Director<'_> {
         let size = vec2(canvas.size().w.into(), canvas.size().h.into());
         let pose = Pose {
             flat: is_still.then(|| Rect::from_min_size(nodes[0].round(), size)),
-            upright: upright(&nodes),
-            nodes,
-            size,
-            tilt: Vec2::ZERO,
-            lift: 0.0,
-            glow: 0.0,
-            radius: 0.0,
-            border: 0.0,
-            tabs: 0.0,
-            head: 0.0,
-            framed: 1.0,
+            ..Pose::plain(nodes, size)
         };
         let mesh = pose.mesh(0.0);
+        if !mesh.bounds().overlaps(Rectangle::from_size(self.pixels)) {
+            return;
+        }
         let behind = match has_glass && !canvas.is_opaque() {
             true => Behind::Everything,
             false => Behind::Clear,
@@ -657,24 +706,25 @@ impl Director<'_> {
             changed,
             opaque,
         });
-        let bounds = mesh.bounds();
-        if !bounds.overlaps(Rectangle::from_size(
-            pixels(self.output).unwrap_or_default(),
-        )) {
-            return;
-        }
         let painter = &self.stage.painter;
         let sheet = panel.picture.contents.sheet(painter, contents, mesh, style);
-        if behind == Behind::Everything {
+        if behind == Behind::Clear {
+            panel.picture.pane = Pane::default();
+        }
+        self.glass(Owner::Panel(id), sheet, behind, false);
+    }
+
+    /// Adds a sheet to the scene, with a picture of what is behind it if it needs one.
+    /// It `roams` if it is the only thing that moves.
+    fn glass(&mut self, owner: Owner, sheet: Sheet, behind: Behind, roams: bool) {
+        if behind != Behind::Clear {
             self.frosted.push(Frosted {
-                owner: Owner::Panel(id),
+                owner,
                 sheet: self.scene.len(),
                 behind,
                 rest: self.scene.len() + 1,
-                roams: false,
+                roams,
             });
-        } else {
-            panel.picture.pane = Pane::default();
         }
         self.scene.push(sheet.into());
     }
@@ -764,11 +814,7 @@ impl Director<'_> {
     }
 
     fn is_in_sight(&self, mesh: &Mesh) -> bool {
-        let screen = Rectangle::from_size(Size::from((
-            self.pixel(self.screen.area.max()).x,
-            self.pixel(self.screen.area.max()).y,
-        )));
-        mesh.bounds().overlaps(screen)
+        mesh.bounds().overlaps(Rectangle::from_size(self.pixels))
     }
 
     /// `behind` is what shows through it where it is not opaque, and `alpha` the opacity of
@@ -795,23 +841,14 @@ impl Director<'_> {
             && let Some(surface) = window.wl_surface()
         {
             let (canvas, geometry) = (&mut picture.canvas, window.geometry());
-            match canvas.update(self.renderer, &surface, geometry, self.scale, gradual) {
-                Ok(damage) => changed = damage,
-                Err(err) => warn!("cannot draw a window: {err:#}"),
-            }
+            changed = canvas.update(self.renderer, &surface, geometry, self.scale, gradual);
         }
         let Some(texture) = picture.canvas.texture().cloned() else {
             return;
         };
 
         let size = picture.canvas.size();
-        let border = pose.border.round() as i32;
-        let head = pose.head as i32;
-        let mut opaque = Vec::new();
-        let mut inside = Size::from((
-            (pose.size.x as i32 - 2 * border).max(0),
-            (pose.size.y as i32 - 2 * border).max(0),
-        ));
+        let (border, head, inside) = pose.frame();
         for rect in &mut changed {
             rect.loc += (border, border + head).into();
         }
@@ -823,47 +860,26 @@ impl Director<'_> {
             // They are as wide as the slot already, and the client catches up.
             let width = (slot.w * self.scale).round() - full_border * 2.0;
             let size = Size::from(((width as i32).max(1), (pose.tabs as i32).max(1)));
-            match (picture.strip).update(self.renderer, tabs, size, self.scale, self.theme) {
-                Ok(true) => changed.push(Rectangle::new(
-                    (border, border).into(),
-                    (size.w, head).into(),
-                )),
-                Ok(false) => {}
-                Err(err) => warn!("cannot draw the tabs of a window: {err:#}"),
+            if (picture.strip).update(self.renderer, tabs, size, self.scale, self.theme) {
+                let place = Rectangle::new((border, border).into(), (size.w, head).into());
+                changed.push(place);
             }
         }
         let opacity = opacity(self.theme, picture.focus, &pose);
-        let past = picture.canvas.past();
-        let is_opaque =
-            opacity >= 1.0 && picture.canvas.is_opaque() && past.is_none_or(|past| past.is_opaque);
-        let behind = match behind {
-            _ if is_opaque || self.theme.blur == 0 => Behind::Clear,
-            behind => behind,
+        let is_opaque = opacity >= 1.0 && picture.is_opaque();
+        let behind = match is_opaque || self.theme.blur == 0 {
+            true => Behind::Clear,
+            false => behind,
         };
         if behind != Behind::Everything {
             picture.pane = Pane::default();
         }
-        // With frost behind it, all of the window is.
         let is_frosted = behind != Behind::Clear;
-        if alpha >= 1.0 && (is_frosted || opacity >= 1.0) {
-            let radius = (pose.radius - pose.border).max(0.0).ceil() as i32;
-            if is_frosted {
-                opaque = vec![Rectangle::from_size(inside)];
-            } else {
-                inside = Size::from((size.w.min(inside.w), (size.h + head).min(inside.h)));
-                opaque = picture.canvas.opaque().to_vec();
-                for rect in &mut opaque {
-                    rect.loc.y += head;
-                }
-            }
-            opaque = without_corners(&opaque, inside, radius);
-            for rect in &mut opaque {
-                rect.loc += (border, border).into();
-            }
-            opaque = (opaque.into_iter())
-                .filter_map(|rect| pose.pixels_within(rect, &mesh))
-                .collect();
-        }
+        let opaque = match alpha >= 1.0 && (is_frosted || opacity >= 1.0) {
+            true => picture.opaque_parts(&pose, &mesh, is_frosted),
+            false => Vec::new(),
+        };
+        let past = picture.canvas.past();
         let shown = match pose.flat {
             Some(_) => vec2(size.w.into(), size.h.into()),
             // While it changes size, what is left from before will do.
@@ -903,16 +919,8 @@ impl Director<'_> {
             opaque,
         });
         let sheet = picture.contents.sheet(painter, contents, mesh, style);
-        if is_frosted {
-            self.frosted.push(Frosted {
-                owner: Owner::Window(id),
-                sheet: self.scene.len(),
-                behind,
-                rest: self.scene.len() + 1,
-                roams: pose.flat.is_none() && self.shell.is_one_moving(),
-            });
-        }
-        self.scene.push(sheet.into());
+        let roams = is_frosted && pose.flat.is_none() && self.shell.is_one_moving();
+        self.glass(Owner::Window(id), sheet, behind, roams);
     }
 
     /// The higher a window is lifted the larger and softer its shadow gets.
@@ -1036,23 +1044,6 @@ fn without_corners(
 mod tests {
     use super::*;
 
-    fn pose(nodes: Nodes, size: Vec2) -> Pose {
-        Pose {
-            flat: None,
-            upright: upright(&nodes),
-            nodes,
-            size,
-            tilt: Vec2::ZERO,
-            lift: 0.0,
-            glow: 0.0,
-            radius: 0.0,
-            border: 0.0,
-            tabs: 0.0,
-            head: 0.0,
-            framed: 1.0,
-        }
-    }
-
     #[test]
     fn the_focus_decides_how_opaque_a_window_is_unless_it_covers_the_screen() {
         let theme = Theme {
@@ -1062,7 +1053,7 @@ mod tests {
             ..Theme::default()
         };
         let place = Rect::new(0.0, 0.0, 400.0, 300.0);
-        let mut pose = pose(surface::flat(place), place.size());
+        let mut pose = Pose::plain(surface::flat(place), place.size());
         let mut check = |focus, lift, framed, expected: f64| {
             (pose.lift, pose.framed) = (lift, framed);
             assert!((opacity(&theme, focus, &pose) - expected).abs() < 1e-9);
@@ -1080,7 +1071,7 @@ mod tests {
         let part = Rectangle::new((2, 2).into(), (396, 296).into());
         for (x, y, zoom) in [(0.0, 0.0, 1.0), (13.4, -7.7, 1.0), (5.5, 9.2, 0.83)] {
             let place = Rect::new(x, y, 400.0 * zoom, 300.0 * zoom);
-            let pose = pose(surface::flat(place), vec2(400.0, 300.0));
+            let pose = Pose::plain(surface::flat(place), vec2(400.0, 300.0));
             assert_eq!(pose.is_life_size(), zoom == 1.0);
             let mesh = pose.mesh(0.0);
             let hidden = pose.pixels_within(part, &mesh).unwrap();
@@ -1118,7 +1109,7 @@ mod tests {
             (turned(-0.3), 0.1),
             (leaning, 0.85),
         ] {
-            let pose = pose(nodes, place.size());
+            let pose = Pose::plain(nodes, place.size());
             assert_eq!(pose.upright, None);
             let mesh = pose.mesh(0.0);
             let hidden = pose.pixels_within(part, &mesh).unwrap();
@@ -1154,7 +1145,7 @@ mod tests {
         }
         // Standing on its corner, there is little that is certain, and at the side nothing.
         let narrow = Rectangle::new((2, 2).into(), (20, 296).into());
-        let pose = pose(turned(1.0), place.size());
+        let pose = Pose::plain(turned(1.0), place.size());
         assert_eq!(pose.pixels_within(narrow, &pose.mesh(0.0)), None);
     }
 
@@ -1168,7 +1159,7 @@ mod tests {
             })
         };
         for (by, expected) in [(0.0, true), (0.05, true), (0.3, false)] {
-            assert_eq!(pose(away(by), place.size()).is_life_size(), expected);
+            assert_eq!(Pose::plain(away(by), place.size()).is_life_size(), expected);
         }
     }
 }

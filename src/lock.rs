@@ -25,7 +25,6 @@ use smithay::reexports::wayland_server::{
     delegate_global_dispatch,
 };
 use smithay::utils::{Logical, SERIAL_COUNTER, Size};
-use smithay::wayland::compositor::with_states;
 use smithay::wayland::session_lock::{
     ExtLockSurfaceUserData, LockSurface, SessionLockHandler, SessionLockManagerGlobalData,
     SessionLockManagerState, SessionLockState, SessionLocker,
@@ -195,7 +194,7 @@ impl SessionLockHandler for Aura {
             return;
         }
         output.enter(root);
-        with_states(root, |states| announce_scale(root, states, &output));
+        announce_scale(root, &output);
         // Smithay sends this as soon as we are done here.
         resize(&surface, area(&output));
         lock.remove_output(&output);

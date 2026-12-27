@@ -122,6 +122,10 @@ impl Panels {
         }
     }
 
+    fn get(&self, id: u32) -> Option<&Panel> {
+        self.panels.iter().find(|panel| panel.id == id)
+    }
+
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Panel> {
         self.panels.iter_mut().find(|panel| panel.id == id)
     }
@@ -134,12 +138,7 @@ impl Panels {
 
     /// Where a panel can be seen, and whether it lies still there.
     pub fn seen(&self, id: u32) -> Option<(Nodes, bool)> {
-        let origin = self
-            .panels
-            .iter()
-            .find(|panel| panel.id == id)?
-            .guest
-            .origin;
+        let origin = self.get(id)?.guest.origin;
         let nodes = self.world.seen(id)?.map(|node| node + origin);
         Some((nodes, !self.world.body(id)?.is_awake()))
     }

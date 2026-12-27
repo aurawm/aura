@@ -15,6 +15,9 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Bind, Color32F, Frame, Offscreen, Renderer, Texture};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform};
+use tracing::warn;
+
+use crate::geom::gently;
 
 /// Longest side of a canvas, in px. Every GPU this can run on manages this
 /// much, and clients can ask for any size they like.
@@ -36,8 +39,7 @@ pub struct Past {
 impl Past {
     /// How much of it can still be seen, from 1 to 0.
     pub fn left(&self) -> f64 {
-        let t = 1.0 - (self.age / CROSSING_TIME).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
+        gently(1.0 - self.age / CROSSING_TIME)
     }
 }
 
@@ -113,6 +115,20 @@ impl Canvas {
     /// part of the surface that counts. If its size changes, the old contents turn into the
     /// new ones if it is `gradual`.
     pub fn update(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        surface: &WlSurface,
+        geometry: Rectangle<i32, Logical>,
+        scale: f64,
+        gradual: bool,
+    ) -> Vec<Rectangle<i32, Physical>> {
+        (self.redraw(renderer, surface, geometry, scale, gradual)).unwrap_or_else(|err| {
+            warn!("cannot draw what a program shows: {err:#}");
+            Vec::new()
+        })
+    }
+
+    fn redraw(
         &mut self,
         renderer: &mut GlesRenderer,
         surface: &WlSurface,

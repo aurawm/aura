@@ -252,6 +252,13 @@ impl Rect {
     }
 }
 
+/// Goes from 0 to 1 as `t` does, but starts and ends gently. The eye is quick to notice
+/// when something stops changing all at once.
+pub fn gently(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Forces a number into its limits, even one that is infinite or none at all.
 pub fn limited(value: f64, min: f64, max: f64) -> f64 {
     match value.is_finite() {
