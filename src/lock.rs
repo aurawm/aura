@@ -152,6 +152,7 @@ impl Aura {
         self.point_at(pointer.current_location(), &Under::default(), time);
         pointer.unset_grab(self, serial, time);
         pointer.frame(self);
+        self.menu = None;
         self.cursor.image = CursorImageStatus::default_named();
         keyboard.unset_grab(self);
         keyboard.set_focus(self, None, serial);

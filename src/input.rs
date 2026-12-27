@@ -15,12 +15,14 @@ use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use smithay::reexports::rustix::process::{Pid, PidfdFlags, pidfd_open};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
+use crate::geom::Vec2;
 use crate::grabs::{FINGERS, Purpose};
-use crate::state::{App, Aura};
+use crate::state::{App, Aura, Under};
 
 /// Button codes from linux/input-event-codes.h.
 const BUTTON_LEFT: u32 = 0x110;
@@ -292,37 +294,70 @@ impl Aura {
 
         let location = Point::from(to);
         let under = self.under(location);
-        // Not only when the cursor comes from another window: keys, menus, panels and new
-        // windows take the focus away from one that it never leaves.
-        let follows = self.config.input.focus_follows_mouse && !self.pointer.is_grabbed();
-        if let Some(id) = under.window.filter(|_| follows) {
-            self.shell.hover(id);
-            self.focused_layer = None;
-        }
+        self.follow(&under);
         self.point_at(location, &under, time);
         self.needs_redraw |=
             self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
     }
 
+    /// Focuses the window under the cursor if that is wanted.
+    fn follow(&mut self, under: &Under) {
+        // Not only when the cursor comes from another window: keys, menus, panels and new
+        // windows take the focus away from one that it never leaves. Behind a launcher the
+        // focus stays where the next window is meant to open.
+        let follows = self.config.input.focus_follows_mouse
+            && !self.pointer.is_grabbed()
+            && self.demanding_panel().is_none();
+        if let Some(id) = under.window.filter(|_| follows) {
+            self.shell.hover(id);
+            self.focused_layer = None;
+        }
+    }
+
     /// Takes the cursor to the focused window. If it stayed over another one, the next
-    /// movement of the mouse would give the focus back to that.
+    /// movement of the mouse would give the focus back to that. For the same reason no
+    /// menu stays open.
     pub fn bring_cursor(&mut self) {
+        self.close_menu();
         // In a window of another desktop the cursor is not ours to move, and something in
         // the hand would come along.
         let is_free = !self.backend.is_nested() && !self.pointer.is_grabbed();
         if !is_free || !self.config.input.cursor_follows_focus || self.lock.is_some() {
             return;
         }
-        let Some(to) = self.shell.middle() else {
-            return;
-        };
+        if let Some(to) = self.shell.middle() {
+            self.move_cursor(to);
+        }
+    }
+
+    /// Something that floats may be in front of what the cursor is meant to be on. It does
+    /// not get the focus, because nobody has pointed at it.
+    fn move_cursor(&mut self, to: Vec2) {
         self.shell.pointer_moved(to);
-        // Something that floats may be in front of the middle. It does not get the focus,
-        // because nobody has pointed at it.
         let location = Point::from(to);
         let under = self.under(location);
         self.point_at(location, &under, self.milliseconds());
         self.needs_redraw = true;
+    }
+
+    /// The screen the cursor is on, and where it is from its top left corner.
+    pub fn cursor_on_screen(&self) -> Option<(String, Vec2)> {
+        let at = Vec2::from(self.pointer.current_location());
+        let screen = &self.shell.screens()[self.shell.screen_at(at)?];
+        Some((screen.name.clone(), at - screen.area.min()))
+    }
+
+    /// Has to be called when screens have changed, with where the cursor was before. It
+    /// moves with its screen, and does not vanish with it.
+    pub fn keep_cursor(&mut self, (name, at): (String, Vec2)) {
+        let screen = (self.shell.screen_named(&name)).map(|index| &self.shell.screens()[index]);
+        let to = match screen {
+            Some(screen) => Some(screen.closest(screen.area.min() + at)),
+            None => self.shell.middle(),
+        };
+        if let Some(to) = to.filter(|to| *to != self.pointer.current_location().into()) {
+            self.move_cursor(to);
+        }
     }
 
     fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {
@@ -331,6 +366,9 @@ impl Aura {
         let pointer = self.pointer.clone();
         self.needs_redraw = true;
 
+        if event.state() == ButtonState::Pressed {
+            self.close_menu_elsewhere();
+        }
         if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
             let location = pointer.current_location();
             let under = self.under(location);
@@ -357,6 +395,7 @@ impl Aura {
             }
         }
 
+        let held = self.held_by_client();
         // If the pointer was just grabbed no client gets to see this.
         pointer.button(
             self,
@@ -368,6 +407,25 @@ impl Aura {
             },
         );
         pointer.frame(self);
+        if let Some(start) = held.filter(|_| !pointer.is_grabbed()) {
+            self.let_go(&start, event.time_msec());
+        }
+    }
+
+    /// A client keeps the pointer for as long as a button is held, wherever the cursor
+    /// goes. Afterwards it is the turn of what is under the cursor, as if it had just
+    /// come there.
+    fn let_go(&mut self, start: &GrabStartData<Self>, time: u32) {
+        let location = self.pointer.current_location();
+        let under = self.under(location);
+        let surface = |focus: &Option<(WlSurface, _)>| focus.as_ref().map(|(it, _)| it.clone());
+        if surface(&start.focus) == surface(&under.surface) {
+            return;
+        }
+        if self.under(start.location).window != under.window {
+            self.follow(&under);
+        }
+        self.point_at(location, &under, time);
     }
 
     fn on_axis<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) {

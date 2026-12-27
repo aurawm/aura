@@ -1386,7 +1386,9 @@ fn use_at_random(preview: bool) {
                     _ => desk.shell.request_fullscreen(id, kind),
                 }
             }
-            (5, _) if random(3) == 0 => desk.shell.show_workspace(random(4)),
+            (5, _) if random(3) == 0 => {
+                desk.shell.show_workspace(random(4));
+            }
             (5, _) => {
                 desk.shell.switch_to(random(4));
             }
@@ -1418,10 +1420,10 @@ fn use_at_random(preview: bool) {
             (19, _) => {
                 desk.shell.join_side(sides[random(4)]);
             }
-            (20, Some(id)) => match random(2) {
-                0 => desk.shell.hover(id),
-                _ => desk.shell.show(id),
-            },
+            (20, Some(id)) if random(2) == 0 => desk.shell.hover(id),
+            (20, Some(id)) => {
+                desk.shell.show(id);
+            }
             (21, _) => desk.shell.toggle_split(),
             _ => desk.wait(0.05),
         }
@@ -1616,4 +1618,65 @@ fn a_tile_that_opens_at_a_cursor_in_the_middle_comes_second() {
     desk.shell.focus_side(Side::Left);
     let third = open(&mut desk);
     assert!(third.y > desk.slot(1).center().y);
+}
+
+#[test]
+fn what_takes_the_place_of_the_focused_tile_gets_the_focus() {
+    // 1 is the left half, 2 the upper right quarter and 3 the lower one.
+    let leave: [fn(&mut Shell); 2] = [|shell| shell.close(WindowId(3)), |shell| shell.send_to(4)];
+    for leave in leave {
+        let mut desk = Desk::new(3);
+        desk.shell.hover(WindowId(1));
+        desk.shell.hover(WindowId(3));
+        leave(&mut desk.shell);
+        assert_eq!(desk.shell.focused(), Some(WindowId(2)), "not the last one");
+        assert_eq!(desk.slots()[1], RIGHT);
+    }
+
+    // One that has a tab leaves the slot to that.
+    let mut desk = Desk::new(3);
+    desk.shell.join_side(Side::Top);
+    desk.shell.hover(WindowId(1));
+    desk.shell.hover(WindowId(3));
+    desk.shell.close(WindowId(3));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+
+    // Closing one that is not focused changes nothing.
+    let mut desk = Desk::new(3);
+    desk.shell.hover(WindowId(1));
+    desk.shell.close(WindowId(3));
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+}
+
+#[test]
+fn a_dialog_gives_the_focus_back_to_where_it_came_from() {
+    let mut desk = Desk::new(2);
+    desk.shell.hover(WindowId(1));
+    let size = vec2(300.0, 200.0);
+    let position = vec2(0.9, 0.5);
+    let dialog = desk.shell.open(0, Some(Floating { size, position }));
+    desk.shell.close(dialog);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+
+    // Whoever sends it away goes on with what was behind it.
+    desk.shell.open(0, Some(Floating { size, position }));
+    desk.shell.send_to(4);
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+}
+
+#[test]
+fn the_user_stays_on_their_screen_when_another_one_goes_away() {
+    let mut desk = Desk::new(1);
+    let next = |x| Rect::new(x, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), next(1600.0));
+    desk.shell.add_screen("C".into(), next(2880.0));
+    let there = desk.shell.screens()[1].workspace;
+    desk.shell.switch_to(there);
+    desk.shell.remove_screen("A");
+    assert_eq!(desk.shell.active_workspace(), there);
+
+    // Its workspaces are on the first screen left, and so is the user.
+    desk.shell.add_screen("A".into(), SCREEN);
+    desk.shell.remove_screen("B");
+    assert_eq!(desk.shell.active_screen, 0);
 }

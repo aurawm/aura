@@ -6,6 +6,7 @@
 //! nothing here animates anything. There is no Wayland in here either: windows
 //! are just ids, so all of it can be tested without a compositor running.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::config::{Config, FullscreenKind, WORKSPACES};
@@ -510,6 +511,11 @@ impl Shell {
         };
         let gone = self.screens.remove(removed);
         self.dark = gone.area;
+        self.active_screen = match self.active_screen.cmp(&removed) {
+            Ordering::Less => self.active_screen,
+            Ordering::Equal => 0,
+            Ordering::Greater => self.active_screen - 1,
+        };
         for index in 0..WORKSPACES {
             let workspace = &mut self.workspaces[index];
             if workspace.screen == removed {
@@ -523,7 +529,6 @@ impl Shell {
                 workspace.screen -= 1;
             }
         }
-        self.active_screen = self.active_screen.min(self.screens.len().saturating_sub(1));
         self.arrange();
     }
 
@@ -739,7 +744,7 @@ impl Shell {
         if self.resize.as_ref().is_some_and(|resize| resize.id == id) {
             self.resize = None;
         }
-        self.detach(id);
+        self.leave(id);
         let Some(window) = self.windows.get_mut(&id) else {
             return;
         };
@@ -753,6 +758,30 @@ impl Shell {
             ));
         }
         self.arrange();
+    }
+
+    /// Removes a window from its workspace for good. If it is the focused tile, what
+    /// takes its place gets the focus as in Hyprland, and not the last one that had it:
+    /// that is where the cursor is.
+    fn leave(&mut self, id: WindowId) {
+        let Some(index) = self.windows.get(&id).map(|window| window.workspace) else {
+            return;
+        };
+        let is_focused = self.workspaces[index].focus.last() == Some(&id);
+        let tiles = self.tiles(index);
+        let tile = tiles.iter().find(|(shown, _)| *shown == id);
+        self.detach(id);
+        let middle = tile.filter(|_| is_focused).map(|(_, slot)| slot.center());
+        // Nobody sees what is behind a fullscreen window.
+        let Some(middle) = middle.filter(|_| self.workspaces[index].fullscreen.is_none()) else {
+            return;
+        };
+        let distance = |slot: Rect| slot.distance_sq(middle);
+        let next = (self.tiles(index).into_iter())
+            .min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)));
+        if let Some((next, _)) = next {
+            self.workspaces[index].promote(next);
+        }
     }
 
     /// Removes a window from its workspace without forgetting about it.
@@ -1059,17 +1088,22 @@ impl Shell {
     }
 
     /// The same, but on the screen where the workspace is or was last.
-    pub fn show_workspace(&mut self, index: usize) {
-        self.active_screen = self.workspaces[index].screen;
+    pub fn show_workspace(&mut self, index: usize) -> bool {
+        let screen = self.workspaces[index].screen;
+        let before = std::mem::replace(&mut self.active_screen, screen);
         self.switch_to(index);
+        self.active_screen != before
     }
 
-    /// Focuses a window wherever it is, switching workspaces if need be.
-    pub fn show(&mut self, id: WindowId) {
-        if let Some(window) = self.windows.get(&id) {
-            self.show_workspace(window.workspace);
-            self.focus(id);
-        }
+    /// Focuses a window wherever it is, switching workspaces if need be. Says whether the
+    /// user is on another screen now.
+    pub fn show(&mut self, id: WindowId) -> bool {
+        let Some(window) = self.windows.get(&id) else {
+            return false;
+        };
+        let is_elsewhere = self.show_workspace(window.workspace);
+        self.focus(id);
+        is_elsewhere
     }
 
     /// Sends the focused window to another workspace without following it.
@@ -1078,9 +1112,14 @@ impl Shell {
         if self.windows[&id].workspace == index || self.is_dragging(id) {
             return;
         }
-        self.detach(id);
+        let floating = self.windows[&id].floating;
+        self.leave(id);
         self.attach(id, index, None);
         self.arrange();
+        // The next one is what was behind it.
+        if let Some(next) = floating.and_then(|rect| self.window_at(rect.center())) {
+            self.hover(next);
+        }
     }
 
     /// Puts a detached window onto another workspace. A tile that comes `from` the next

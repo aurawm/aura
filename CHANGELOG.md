@@ -61,11 +61,20 @@ headings that have no entries for a release.
 - Rules in the configuration for the windows of certain programs: the workspace
   they open on, and whether they float, where, and how large.
 - The window under the cursor gets the focus whenever the cursor moves, also after a key,
-  a menu, a panel or a new window has taken it away. `focus-follows-mouse = false` under
-  `[input]` leaves that to clicks and keys.
+  a menu, a panel or a new window has taken it away, and when a button that was held in
+  another window is let go over it. While a launcher is open, the focus behind it stays
+  where it is. `focus-follows-mouse = false` under `[input]` leaves that to clicks and
+  keys.
 - The cursor goes to the middle of a window that is focused, moved or made a tab with a
   key, or that a program hands the focus to, and to a workspace on another screen, as in
   Hyprland. `cursor-follows-focus = false` under `[input]` leaves it where it is.
+- When the focused tile closes or is sent to another workspace, the tile that takes its
+  place gets the focus, as in Hyprland. A floating window that closes gives it back to the
+  last window that had it.
+- An open menu closes when a key moves the focus, when a launcher opens, and when another
+  window is clicked, which gets the focus at once.
+- The cursor moves along with its monitor when monitors are rearranged, and goes to the
+  focused window when its monitor is unplugged.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that

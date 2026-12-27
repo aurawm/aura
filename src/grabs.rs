@@ -1,6 +1,7 @@
 //! While a window is being dragged or resized the pointer belongs to us, and
 //! no client gets to see it.
 
+use smithay::desktop::PopupPointerGrab;
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorIcon, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
     GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
@@ -77,6 +78,16 @@ impl Aura {
         if start.focus.as_ref().is_some_and(is_own_click) {
             self.grab_window(id, purpose, start, serial);
         }
+    }
+
+    /// Where a button went down if a client has the pointer until it comes up again. An
+    /// open menu has it for longer than that.
+    pub fn held_by_client(&self) -> Option<GrabStartData<Self>> {
+        let start = self.pointer.grab_start_data()?;
+        let is_other = self
+            .pointer
+            .with_grab(|_, grab| grab.is::<WindowGrab>() || grab.is::<PopupPointerGrab<Self>>())?;
+        (!is_other).then_some(start)
     }
 }
 

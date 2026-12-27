@@ -14,7 +14,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use smithay::desktop::utils::{send_frames_surface_tree, under_from_surface_tree};
 use smithay::desktop::{
-    LayerSurface, PopupManager, Window, WindowSurfaceType, layer_map_for_output,
+    LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
+    layer_map_for_output,
 };
 use smithay::input::SeatState;
 use smithay::input::keyboard::{KeyboardHandle, Keycode, XkbConfig};
@@ -27,7 +28,9 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, M
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
-use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Size};
+use smithay::utils::{
+    Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size,
+};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -134,6 +137,8 @@ pub struct Aura {
     sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
+    /// The menu that is open, if it holds on to the keyboard and the pointer.
+    pub menu: Option<Menu>,
     /// A panel that was clicked and wants to be typed into.
     pub focused_layer: Option<LayerSurface>,
     pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
@@ -149,6 +154,15 @@ pub struct Aura {
     animated_until: Option<Duration>,
 
     pub protocols: Protocols,
+}
+
+pub struct Menu {
+    pub grab: PopupGrab<Aura>,
+    pub serial: Serial,
+    /// The window or panel it belongs to.
+    pub root: WlSurface,
+    /// The panel that had the keyboard to itself when the menu was opened.
+    pub panel: Option<LayerSurface>,
 }
 
 /// What is at some point of the screen.
@@ -255,6 +269,7 @@ impl Aura {
             keyboard,
             pointer,
             drag_icon: None,
+            menu: None,
             focused_layer: None,
             pointer_focus: None,
             carried_by_fingers: None,
@@ -385,9 +400,7 @@ impl Aura {
             (true, false) => self.shell.set_fullscreen(id, kind),
             (false, _) => {}
         }
-        if is_awaited {
-            self.shell.show(id);
-        }
+        let is_elsewhere = is_awaited && self.shell.show(id);
         if let Some(output) = self.output_of(id) {
             announce_output(&window, output, &self.outputs);
         }
@@ -400,6 +413,12 @@ impl Aura {
         );
         if self.shell.focused() == Some(id) {
             self.focused_layer = None;
+        }
+        if is_awaited {
+            self.close_menu();
+        }
+        if is_elsewhere {
+            self.bring_cursor();
         }
         self.needs_redraw = true;
     }
@@ -539,8 +558,9 @@ impl Aura {
         }
     }
 
-    fn update_keyboard_focus(&mut self) {
-        let demanding = self.outputs.iter().find_map(|output| {
+    /// The panel that wants every key while it is there, such as a launcher.
+    pub fn demanding_panel(&self) -> Option<LayerSurface> {
+        self.outputs.iter().find_map(|output| {
             let panels = layer_map_for_output(output);
             [Layer::Overlay, Layer::Top].into_iter().find_map(|layer| {
                 panels
@@ -553,7 +573,56 @@ impl Aura {
                     })
                     .cloned()
             })
+        })
+    }
+
+    /// Closes the menu that is open, and gives back what it holds on to.
+    pub fn close_menu(&mut self) {
+        let Some(mut menu) = self.menu.take() else {
+            return;
+        };
+        menu.grab.ungrab(PopupUngrabStrategy::All);
+        let (keyboard, pointer) = (self.keyboard.clone(), self.pointer.clone());
+        if pointer.has_grab(menu.serial) {
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), self.milliseconds());
+            pointer.frame(self);
+        }
+        if keyboard.has_grab(menu.serial) {
+            keyboard.unset_grab(self);
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Closes the menu if the cursor is neither on it nor on what it was opened from.
+    pub fn close_menu_elsewhere(&mut self) {
+        let Some(menu) = self.menu.as_ref() else {
+            return;
+        };
+        let under = self.under(self.pointer.current_location());
+        let is_window = under.window.is_some() && under.window == self.window_of(&menu.root);
+        let is_panel = (under.layer.as_ref()).is_some_and(|it| *it.wl_surface() == menu.root);
+        if self.pointer.has_grab(menu.serial) && !is_window && !is_panel {
+            self.close_menu();
+        }
+    }
+
+    /// A menu may keep the keyboard, but not if nobody can see it any more, and not from
+    /// a panel that has come up since.
+    fn check_menu(&mut self) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        let is_hidden = (self.window_of(&menu.root)).is_some_and(|id| !self.is_in_sight(id));
+        let is_outdone = self.demanding_panel().is_some_and(|panel| {
+            *panel.wl_surface() != menu.root && Some(&panel) != menu.panel.as_ref()
         });
+        if is_hidden || is_outdone || menu.grab.has_ended() {
+            self.close_menu();
+        }
+    }
+
+    fn update_keyboard_focus(&mut self) {
+        let demanding = self.demanding_panel();
         if self.focused_layer.as_ref().is_some_and(|panel| {
             !panel.alive() || !panel.can_receive_keyboard_focus() || !is_mapped(panel.wl_surface())
         }) {
@@ -586,6 +655,7 @@ impl Aura {
             layer_map_for_output(output).cleanup();
         }
         self.check_lock();
+        self.check_menu();
         self.update_keyboard_focus();
         self.update_pointer_focus();
         if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {

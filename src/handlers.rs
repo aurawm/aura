@@ -80,7 +80,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::Purpose;
 use crate::rules::Rule;
 use crate::shell::WindowId;
-use crate::state::{Aura, Description, Newcomer, names};
+use crate::state::{Aura, Description, Menu, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
@@ -598,7 +598,7 @@ impl XdgShellHandler for Aura {
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else {
+        let Ok(mut grab) = (self.popups).grab_popup(root.clone(), kind, &seat, serial) else {
             return;
         };
         let (keyboard, pointer) = (self.keyboard.clone(), self.pointer.clone());
@@ -613,6 +613,13 @@ impl XdgShellHandler for Aura {
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        let before = self.menu.take();
+        self.menu = Some(Menu {
+            grab,
+            serial,
+            root,
+            panel: before.map_or_else(|| self.demanding_panel(), |menu| menu.panel),
+        });
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {

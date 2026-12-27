@@ -382,6 +382,7 @@ fn configure(device: &mut Device, config: &config::Input) {
 
 /// Brings the outputs in line with what is plugged in and configured.
 pub fn connect(state: &mut Aura) {
+    let cursor = state.cursor_on_screen();
     let Some(tty) = state.backend.tty() else {
         return;
     };
@@ -420,6 +421,9 @@ pub fn connect(state: &mut Aura) {
         }
     }
     place(state);
+    if let Some(cursor) = cursor {
+        state.keep_cursor(cursor);
+    }
     state.needs_redraw = true;
 }
 
