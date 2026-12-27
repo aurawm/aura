@@ -63,6 +63,9 @@ headings that have no entries for a release.
 - The window under the cursor gets the focus whenever the cursor moves, also after a key,
   a menu, a panel or a new window has taken it away. `focus-follows-mouse = false` under
   `[input]` leaves that to clicks and keys.
+- The cursor goes to the middle of a window that is focused, moved or made a tab with a
+  key, or that a program hands the focus to, and to a workspace on another screen, as in
+  Hyprland. `cursor-follows-focus = false` under `[input]` leaves it where it is.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that

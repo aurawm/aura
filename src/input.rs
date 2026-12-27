@@ -19,7 +19,6 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
-use crate::geom::vec2;
 use crate::grabs::{FINGERS, Purpose};
 use crate::state::{App, Aura};
 
@@ -183,6 +182,8 @@ impl Aura {
     fn act(&mut self, action: Action) {
         self.needs_redraw = true;
         let focused = self.shell.focused();
+        // Which actions take the cursor along is the same as in Hyprland.
+        let mut takes_cursor = false;
         match action {
             Action::Terminal => self.spawn_one_of(&self.config.terminal.clone(), TERMINALS),
             Action::Launcher => self.spawn_one_of(&self.config.launcher.clone(), LAUNCHERS),
@@ -209,17 +210,20 @@ impl Aura {
             Action::ToggleSplit => self.shell.toggle_split(),
             Action::NextTab => self.shell.focus_tab(true),
             Action::PreviousTab => self.shell.focus_tab(false),
-            Action::Focus(side) => self.shell.focus_side(side),
-            Action::Move(side) => self.shell.move_side(side),
-            Action::Join(side) => self.shell.join_side(side),
+            Action::Focus(side) => takes_cursor = self.shell.focus_side(side),
+            Action::Move(side) => takes_cursor = self.shell.move_side(side),
+            Action::Join(side) => takes_cursor = self.shell.join_side(side),
             Action::Resize(side) => self.shell.resize_side(side),
-            Action::Workspace(index) => self.shell.switch_to(index),
+            Action::Workspace(index) => takes_cursor = self.shell.switch_to(index),
             Action::SendTo(index) => self.shell.send_to(index),
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),
             Action::None => {}
         }
         self.focused_layer = None;
+        if takes_cursor {
+            self.bring_cursor();
+        }
     }
 
     fn spawn_one_of(&mut self, configured: &str, candidates: &[&str]) {
@@ -283,11 +287,7 @@ impl Aura {
         let Some(screen) = self.shell.screen_at(to.into()) else {
             return;
         };
-        let area = self.shell.screens()[screen].area;
-        let to = vec2(
-            to.x.clamp(area.x, area.max().x - 1.0),
-            to.y.clamp(area.y, area.max().y - 1.0),
-        );
+        let to = self.shell.screens()[screen].closest(to.into());
         self.shell.pointer_moved(to);
 
         let location = Point::from(to);
@@ -302,6 +302,27 @@ impl Aura {
         self.point_at(location, &under, time);
         self.needs_redraw |=
             self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
+    }
+
+    /// Takes the cursor to the focused window. If it stayed over another one, the next
+    /// movement of the mouse would give the focus back to that.
+    pub fn bring_cursor(&mut self) {
+        // In a window of another desktop the cursor is not ours to move, and something in
+        // the hand would come along.
+        let is_free = !self.backend.is_nested() && !self.pointer.is_grabbed();
+        if !is_free || !self.config.input.cursor_follows_focus || self.lock.is_some() {
+            return;
+        }
+        let Some(to) = self.shell.middle() else {
+            return;
+        };
+        self.shell.pointer_moved(to);
+        // Something that floats may be in front of the middle. It does not get the focus,
+        // because nobody has pointed at it.
+        let location = Point::from(to);
+        let under = self.under(location);
+        self.point_at(location, &under, self.milliseconds());
+        self.needs_redraw = true;
     }
 
     fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {

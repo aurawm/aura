@@ -203,6 +203,7 @@ impl Default for Sound {
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Input {
     pub focus_follows_mouse: bool,
+    pub cursor_follows_focus: bool,
     pub keyboard: Keyboard,
     pub mouse: Mouse,
     pub touchpad: Touchpad,
@@ -212,6 +213,7 @@ impl Default for Input {
     fn default() -> Self {
         Self {
             focus_follows_mouse: true,
+            cursor_follows_focus: true,
             keyboard: Keyboard::default(),
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),

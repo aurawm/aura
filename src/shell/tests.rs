@@ -1387,10 +1387,16 @@ fn use_at_random(preview: bool) {
                 }
             }
             (5, _) if random(3) == 0 => desk.shell.show_workspace(random(4)),
-            (5, _) => desk.shell.switch_to(random(4)),
+            (5, _) => {
+                desk.shell.switch_to(random(4));
+            }
             (6, _) => desk.shell.send_to(random(4)),
-            (7, _) => desk.shell.move_side(sides[random(4)]),
-            (8, _) => desk.shell.focus_side(sides[random(4)]),
+            (7, _) => {
+                desk.shell.move_side(sides[random(4)]);
+            }
+            (8, _) => {
+                desk.shell.focus_side(sides[random(4)]);
+            }
             (9, _) => desk.shell.resize_side(sides[random(4)]),
             (10 | 11, Some(id)) => desk
                 .shell
@@ -1409,7 +1415,9 @@ fn use_at_random(preview: bool) {
             }
             (17, _) if random(3) == 0 => desk.shell.remove_screen("B"),
             (18, _) => desk.shell.focus_tab(random(2) == 0),
-            (19, _) => desk.shell.join_side(sides[random(4)]),
+            (19, _) => {
+                desk.shell.join_side(sides[random(4)]);
+            }
             (20, Some(id)) => match random(2) {
                 0 => desk.shell.hover(id),
                 _ => desk.shell.show(id),
@@ -1442,6 +1450,9 @@ fn use_at_random(preview: bool) {
         for (i, screen) in shell.screens.iter().enumerate() {
             assert_eq!(shell.workspaces[screen.workspace].screen, i, "step {step}");
         }
+        let active = &shell.screens[shell.active_screen];
+        let middle = shell.middle().expect("there is a screen");
+        assert!(active.area.contains(middle), "step {step}: {middle:?}");
         for (index, workspace) in shell.workspaces.iter().enumerate() {
             let on_screen = workspace.screen < shell.screens.len()
                 && shell.screens[workspace.screen].workspace == index;
@@ -1556,4 +1567,53 @@ fn a_floating_window_opens_on_the_screen_whatever_its_size() {
         desk.shell.open(0, Some(Floating { size, position }));
         assert!(SCREEN.contains(desk.slot(1).min()), "{size:?}");
     }
+}
+
+#[test]
+fn the_cursor_has_a_place_to_go_to_with_the_focus() {
+    let mut desk = Desk::new(2);
+    let middle = |desk: &Desk| desk.shell.middle().unwrap();
+    assert!(desk.shell.focus_side(Side::Left));
+    assert_eq!(middle(&desk), LEFT.center());
+    assert!(!desk.shell.focus_side(Side::Left), "nothing is there");
+    assert!(!desk.shell.join_side(Side::Left));
+    assert!(desk.shell.move_side(Side::Left), "it stays, but is meant");
+    assert!(!desk.shell.switch_to(0), "the screen is the same");
+
+    // Tabs are not a part of the contents.
+    assert!(desk.shell.join_side(Side::Right));
+    let contents = desk.shell.contents(WindowId(1)).unwrap();
+    assert_eq!(middle(&desk), contents.center());
+    assert!(contents.center().y > desk.slot(1).center().y);
+
+    // One that is mostly out of sight.
+    let floating = desk.open(Some(vec2(400.0, 300.0)));
+    for _ in 0..20 {
+        desk.shell.move_side(Side::Right);
+    }
+    assert_eq!(desk.shell.focused(), Some(floating));
+    assert_eq!(middle(&desk), vec2(1599.0, 450.0));
+
+    // Another screen without any windows.
+    let next = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), next);
+    let there = desk.shell.screens()[1].workspace;
+    assert!(desk.shell.switch_to(there));
+    assert_eq!(middle(&desk), next.center());
+}
+
+#[test]
+fn a_tile_that_opens_at_a_cursor_in_the_middle_comes_second() {
+    // Hyprland 0.57 does the same.
+    let mut desk = Desk::new(1);
+    let open = |desk: &mut Desk| {
+        desk.shell.pointer_moved(desk.shell.middle().unwrap());
+        let id = desk.open(None);
+        desk.slot(id.0).center()
+    };
+    let second = open(&mut desk);
+    assert!(second.x > desk.slot(1).center().x);
+    desk.shell.focus_side(Side::Left);
+    let third = open(&mut desk);
+    assert!(third.y > desk.slot(1).center().y);
 }

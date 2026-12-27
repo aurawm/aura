@@ -94,6 +94,9 @@ hardness = 0.4
 
 [input]
 focus-follows-mouse = true
+# Whether the cursor goes to the middle of a window that you focus or move with a key,
+# and to the other screen with you. Not when aura runs in a window.
+cursor-follows-focus = true
 
 [input.keyboard]
 # XKB names, for example layout = "us,jp" and options = "ctrl:nocaps". Without a

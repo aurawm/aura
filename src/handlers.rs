@@ -712,7 +712,11 @@ impl XdgActivationHandler for Aura {
             return;
         }
         if let Some(id) = self.window_of(&surface) {
+            let focused = self.shell.focused();
             self.shell.show(id);
+            if focused != Some(id) {
+                self.bring_cursor();
+            }
             self.needs_redraw = true;
         } else if let Some(index) = self.unmapped_index(&surface) {
             self.unmapped[index].is_awaited = true;

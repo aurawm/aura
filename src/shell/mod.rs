@@ -226,6 +226,17 @@ pub struct Screen {
     pub workspace: usize,
 }
 
+impl Screen {
+    /// Where the cursor is if it cannot get to `point` because the screen ends before.
+    pub fn closest(&self, point: Vec2) -> Vec2 {
+        let (min, max) = (self.area.min(), self.area.max());
+        vec2(
+            point.x.clamp(min.x, max.x - 1.0),
+            point.y.clamp(min.y, max.y - 1.0),
+        )
+    }
+}
+
 /// What has happened in a step of time.
 #[derive(Debug)]
 pub struct Outcome {
@@ -533,6 +544,14 @@ impl Shell {
         }
     }
 
+    /// The middle of the focused window, or of the screen if there is none. That is where
+    /// the cursor goes when something else than the mouse picks a window.
+    pub fn middle(&self) -> Option<Vec2> {
+        let screen = self.screens.get(self.active_screen)?;
+        let contents = self.focused().and_then(|id| self.contents(id));
+        Some(screen.closest(contents.unwrap_or(screen.area).center()))
+    }
+
     /// The screen at `point`, or the closest one.
     pub fn screen_at(&self, point: Vec2) -> Option<usize> {
         (0..self.screens.len()).min_by(|a, b| {
@@ -803,13 +822,13 @@ impl Shell {
         self.focus(tabs[(index + step) % tabs.len()]);
     }
 
-    pub fn focus_side(&mut self, side: Side) {
-        let Some(focused) = self.focused() else {
-            return;
-        };
-        if let Some(id) = self.neighbor(focused, side, |_| true) {
+    /// Focuses the next window on the given side. Says whether there is one.
+    pub fn focus_side(&mut self, side: Side) -> bool {
+        let next = (self.focused()).and_then(|id| self.neighbor(id, side, |_| true));
+        if let Some(id) = next {
             self.focus(id);
         }
+        next.is_some()
     }
 
     /// The window next to `from`, on whatever screen that is, out of those that
@@ -836,10 +855,10 @@ impl Shell {
 
     /// Moves the focused window: a tab leaves its slot, and other tiles go past their
     /// neighbour or divide it, as [`Tree::shift`] says. At the edge of a screen they go
-    /// on to the next one.
-    pub fn move_side(&mut self, side: Side) {
+    /// on to the next one. Says whether there is a window to move.
+    pub fn move_side(&mut self, side: Side) -> bool {
         let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
-            return;
+            return false;
         };
         let index = self.windows[&id].workspace;
         if let Some(rect) = self.windows[&id].floating {
@@ -856,7 +875,7 @@ impl Shell {
         } else {
             let tiles = self.tiles(index);
             let Some((_, tile)) = tiles.iter().find(|(other, _)| *other == id) else {
-                return;
+                return false;
             };
             let screen = self.workspaces[index].screen;
             let is_last = layout::neighbor(&tiles, id, side).is_none();
@@ -873,6 +892,7 @@ impl Shell {
         }
         self.focus(id);
         self.arrange();
+        true
     }
 
     /// Puts the focused tile and what it shares a split with above each other if they
@@ -886,24 +906,26 @@ impl Shell {
         self.arrange();
     }
 
-    /// Makes the focused tile a tab in the slot on the given side.
-    pub fn join_side(&mut self, side: Side) {
+    /// Makes the focused tile a tab in the slot on the given side. Says whether there is
+    /// one.
+    pub fn join_side(&mut self, side: Side) -> bool {
         let is_tile = |id: WindowId| self.windows[&id].floating.is_none() && !self.is_dragging(id);
         let Some(id) = self.focused().filter(|id| is_tile(*id)) else {
-            return;
+            return false;
         };
         let Some(other) = self.neighbor(id, side, is_tile) else {
-            return;
+            return false;
         };
         let index = self.windows[&other].workspace;
         let Some(place) = self.workspaces[index].tree.place_among(other) else {
-            return;
+            return false;
         };
         self.detach(id);
         self.workspaces[index].tree.insert(id, &place);
         self.windows.get_mut(&id).expect("focused").workspace = index;
         self.focus(id);
         self.arrange();
+        true
     }
 
     fn screen_beside(&self, screen: usize, side: Side) -> Option<usize> {
@@ -1020,20 +1042,20 @@ impl Shell {
     }
 
     /// Shows a workspace. One that is already on another screen is focused
-    /// there rather than pulled over.
-    pub fn switch_to(&mut self, index: usize) {
+    /// there rather than pulled over. Says whether the user is on another screen now.
+    pub fn switch_to(&mut self, index: usize) -> bool {
         if let Some(screen) = self.screens.iter().position(|s| s.workspace == index) {
-            self.active_screen = screen;
-            return;
+            return std::mem::replace(&mut self.active_screen, screen) != screen;
         }
         let Some(screen) = self.screens.get_mut(self.active_screen) else {
-            return;
+            return false;
         };
         screen.workspace = index;
         let from = self.area_around(index);
         self.workspaces[index].screen = self.active_screen;
         self.take_over_floating(index, from);
         self.arrange();
+        false
     }
 
     /// The same, but on the screen where the workspace is or was last.
