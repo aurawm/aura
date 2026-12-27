@@ -98,8 +98,9 @@ headings that have no entries for a release.
 - The cursor moves along with its monitor when monitors are rearranged, and goes to the
   focused window when its monitor is unplugged.
 - Nine workspaces, floating and fullscreen windows, and key bindings to focus,
-  move and resize them. A floating window always stays within reach, whether you or its
-  program change its size or place.
+  move and resize them. An empty workspace opens on the monitor from which you send a
+  window there. A floating window always stays within reach, whether you or its program
+  change its size or place.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
   "real"` under `[layout]` makes that the default. Keys do not move or resize a fullscreen

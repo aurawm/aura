@@ -345,7 +345,7 @@ impl Shell {
     pub fn is_animating(&self) -> bool {
         self.world.is_awake()
             || self.drag.is_some()
-            || self.windows.values().any(|window| window.opening.is_some())
+            || (self.windows.values()).any(|w| w.opening.is_some() || w.closing.is_some())
     }
 
     /// Whether a hand can take hold of a window. A program that asks for it may be late,
@@ -1171,12 +1171,20 @@ impl Shell {
 
     /// Sends the focused window to another workspace without following it.
     pub fn send_to(&mut self, index: usize) {
-        let Some(id) = self.focused() else { return };
-        if self.windows[&id].workspace == index || self.is_dragging(id) {
+        let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
+            return;
+        };
+        // While every screen is off there is no place for it.
+        if self.windows[&id].workspace == index || self.screens.is_empty() {
             return;
         }
         let floating = self.windows[&id].floating;
         self.leave(id);
+        let to = self.workspace(index);
+        if to.is_empty && !to.is_shown {
+            // As in Hyprland, where it only comes into being now. So it is on this screen.
+            self.workspaces[index].screen = self.active_screen;
+        }
         self.attach(id, index, None);
         self.arrange();
         // The next one is what was behind it.
@@ -1355,7 +1363,8 @@ impl Shell {
             let Some(body) = self.world.body_mut(id) else {
                 continue;
             };
-            if !body.upright_rect().overlaps(around) {
+            // It may have gone to where that was before its monitor was unplugged.
+            if !body.upright_rect().overlaps(around) || !body.is_awake() {
                 body.teleport(slot);
             }
             let is_out = !body.is_awake();

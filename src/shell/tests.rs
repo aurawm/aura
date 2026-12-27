@@ -1292,6 +1292,26 @@ fn nobody_takes_hold_of_a_window_that_has_left_the_screen() {
 }
 
 #[test]
+fn a_window_that_leaves_goes_to_its_place_even_if_its_monitor_is_unplugged() {
+    let mut desk = Desk::new(1);
+    let other = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), other);
+    desk.shell.pointer_moved(other.center());
+    desk.open(None);
+    desk.shell.switch_to(4);
+    desk.wait(1.0);
+    desk.shell.switch_to(3);
+    desk.wait(1.0);
+    desk.open(None);
+    desk.wait(1.0);
+    desk.shell.switch_to(4);
+    desk.wait(FRAME * 3.0);
+    desk.shell.remove_screen("B");
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
 fn a_floating_window_stays_within_reach() {
     let changes: [fn(&mut Desk, WindowId); 3] = [
         |desk, _| {
@@ -1351,6 +1371,17 @@ fn keys_change_nothing_behind_a_fullscreen_window() {
 }
 
 /// aura draws only as long as something is going on, and nothing happens without that.
+#[test]
+fn a_window_closed_out_of_sight_does_not_stay_forever() {
+    let mut desk = Desk::new(2);
+    let hidden = desk.shell.open(4, None);
+    desk.shell.close(hidden);
+    while desk.shell.is_animating() {
+        desk.wait(FRAME);
+    }
+    assert!(desk.shell.window(hidden).is_none());
+}
+
 /// Two windows in one slot that fills the screen. The second one is shown.
 fn desk_with_tabs() -> Desk {
     let mut desk = Desk::with_preview(true, 2);
@@ -1727,7 +1758,13 @@ fn random_use_with_a_preview_keeps_the_shell_consistent() {
 }
 
 fn use_at_random(preview: bool) {
-    let mut seed = 7_u64;
+    // What goes wrong takes several things in a row that few of them do.
+    let most_tabs = (1..=5).map(|seed| use_with(seed, preview)).max();
+    assert!(most_tabs > Some(2), "tabs were hardly tried");
+}
+
+/// Does all kinds of things. Returns how many tabs there were in a slot at most.
+fn use_with(mut seed: u64, preview: bool) -> usize {
     let mut random = move |max: usize| {
         seed ^= seed << 13;
         seed ^= seed >> 7;
@@ -1747,7 +1784,7 @@ fn use_at_random(preview: bool) {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(22), any) {
+        match (random(25), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1781,17 +1818,19 @@ fn use_at_random(preview: bool) {
                 desk.shell.focus_side(sides[random(4)]);
             }
             (9, _) => desk.shell.resize_side(sides[random(4)]),
-            (10 | 11, Some(id)) => desk
-                .shell
-                .begin_drag(id, desk.slot(id.0).center(), desk.now),
+            (10 | 11, Some(id)) => {
+                desk.shell.end_resize();
+                desk.shell
+                    .begin_drag(id, desk.slot(id.0).center(), desk.now);
+            }
             (12 | 13, _) => desk.move_to(point, 0.05 * random(8) as f64),
             (14, _) => desk.shell.end_drag(desk.now),
-            (15, Some(id)) => {
-                desk.shell.begin_resize(id, point);
-                desk.shell
-                    .resize_to(point + vec2(random(300) as f64 - 150.0, 40.0));
-                desk.shell.end_resize();
-            }
+            // Much can happen until it is let go.
+            (15, Some(id)) => desk.shell.begin_resize(id, point),
+            (22 | 23, _) => desk
+                .shell
+                .resize_to(point + vec2(random(300) as f64 - 150.0, 40.0)),
+            (24, _) => desk.shell.end_resize(),
             (16, _) if desk.shell.screens.len() == 1 => {
                 let area = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
                 desk.shell.add_screen("B".into(), area);
@@ -1865,10 +1904,11 @@ fn use_at_random(preview: bool) {
             assert_eq!(shell.workspace(index).is_empty, !used, "step {step}");
         }
     }
-    assert!(most_tabs > 2, "tabs were hardly tried");
     desk.shell.end_drag(desk.now);
+    desk.shell.end_resize();
     desk.wait(8.0);
     desk.assert_at_rest();
+    most_tabs
 }
 
 #[test]
@@ -2060,4 +2100,54 @@ fn the_user_stays_on_their_screen_when_another_one_goes_away() {
     desk.shell.add_screen("A".into(), SCREEN);
     desk.shell.remove_screen("B");
     assert_eq!(desk.shell.active_screen, 0);
+}
+
+#[test]
+fn a_window_sent_to_an_empty_workspace_stays_on_its_screen() {
+    let mut desk = Desk::new(1);
+    let right = SCREEN.translated(vec2(1600.0, 0.0));
+    desk.shell.add_screen("B".into(), right);
+    desk.shell.pointer_moved(right.center());
+    for (workspace, screen) in [(5, 1), (0, 0)] {
+        let id = desk.open(None);
+        desk.shell.send_to(workspace);
+        assert_eq!(desk.shell.screen_of(id), Some(screen));
+        desk.wait(2.0);
+    }
+    // One that has windows stays where it is, even if nobody sees it.
+    desk.shell.pointer_moved(SCREEN.center());
+    let id = desk.open(None);
+    desk.shell.send_to(5);
+    assert_eq!(desk.shell.screen_of(id), Some(1));
+}
+
+#[test]
+fn keys_lose_no_window_while_every_screen_is_off() {
+    let keys: [fn(&mut Shell); 7] = [
+        |shell| shell.send_to(4),
+        |shell| _ = shell.move_side(Side::Left),
+        |shell| _ = shell.join_side(Side::Left),
+        |shell| _ = shell.switch_to(3),
+        |shell| shell.toggle_floating(WindowId(2)),
+        |shell| shell.toggle_split(),
+        |shell| shell.resize_side(Side::Left),
+    ];
+    for floats in [false, true] {
+        let mut desk = Desk::new(2);
+        if floats {
+            desk.shell.toggle_floating(WindowId(2));
+        }
+        desk.shell.remove_screen("A");
+        for key in keys {
+            key(&mut desk.shell);
+        }
+        desk.shell.add_screen("A".into(), SCREEN);
+        for id in [WindowId(1), WindowId(2)] {
+            let index = desk.shell.window(id).unwrap().workspace;
+            let workspace = &desk.shell.workspaces[index];
+            assert!(workspace.focus.contains(&id));
+            let is_tile = !desk.shell.window(id).unwrap().is_floating();
+            assert_eq!(workspace.tree.contains(id), is_tile);
+        }
+    }
 }
