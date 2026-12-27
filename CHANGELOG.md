@@ -103,6 +103,8 @@ headings that have no entries for a release.
   change its size or place.
 - A scratchpad: `mod+shift+s` puts the focused window away, and `mod+s` brings everything
   from there in front of whatever you are looking at, or puts it away again.
+- `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and a list
+  shows all windows, the last used one first.
 - A window that floats again gets back the size and place it had when it floated last.
 - A dialog opens in front of the window it belongs to, and leaves that one fullscreen if it
   was.

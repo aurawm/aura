@@ -490,6 +490,11 @@ pub enum Action {
     /// Shows the next cell of the workspace on that side.
     Look(Side),
     Overview,
+    /// Goes to the window that was used before this one, and on from there while the
+    /// modifiers of the key are held. Or the other way round.
+    SwitchWindow {
+        back: bool,
+    },
     /// By the number that programs hear.
     ShowWindow(u32),
     /// Takes the keys from a program that has asked for all of them, or gives them back.
@@ -547,6 +552,10 @@ impl FromStr for Action {
                 Some(number) => return Ok(Self::ShowWindow(number)),
                 None => bail!("\"show-window\" needs the number of a window"),
             },
+            "switch-window" if argument == Some("back") => {
+                return Ok(Self::SwitchWindow { back: true });
+            }
+            "switch-window" => Self::SwitchWindow { back: false },
             "terminal" => Self::Terminal,
             "launcher" => Self::Launcher,
             "lock" => Self::Lock,
@@ -948,6 +957,7 @@ mod tests {
         let key = |action| binds.key_for(&action).unwrap();
         assert_eq!(key(Action::TakeKeys), "mod+escape");
         assert_eq!(key(Action::Lock), "mod+shift+escape");
+        assert_eq!(key(Action::SwitchWindow { back: true }), "alt+shift+tab");
         assert_eq!(binds.key_for(&Action::None), None);
     }
 

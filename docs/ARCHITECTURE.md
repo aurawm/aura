@@ -36,6 +36,7 @@ simulation animates anything.
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
+| `switcher` | In which order windows were used, and the choice between them |
 | `idle` | How long nobody has touched anything, what follows from that, and what prevents it |
 | `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
@@ -52,7 +53,7 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `bars`, `docks`, `leash` and `state` change it. What `remote` is asked
+  `grabs`, `bars`, `docks`, `leash`, `switcher` and `state` change it. What `remote` is asked
   for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings

@@ -58,6 +58,7 @@ use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sound::{Knock, Sound};
+use crate::switcher::Switcher;
 use crate::wallpaper::{Painted, Wallpaper};
 use crate::watch::Watch;
 use crate::x11::X11;
@@ -149,6 +150,7 @@ pub struct Aura {
     pub watchers: Vec<Watcher>,
     pub idle: Idle,
     pub keys: Keys,
+    pub switcher: Switcher,
 
     pub seat: Seat<Self>,
     pub keyboard: KeyboardHandle<Self>,
@@ -304,6 +306,7 @@ impl Aura {
             watchers: Vec::new(),
             idle,
             keys,
+            switcher: Switcher::default(),
             seat,
             keyboard,
             pointer,
@@ -676,7 +679,7 @@ impl Aura {
         }
     }
 
-    fn update_keyboard_focus(&mut self) {
+    pub fn update_keyboard_focus(&mut self) {
         let demanding = self.demanding_panel();
         if self.focused_layer.as_ref().is_some_and(|panel| {
             !panel.alive() || !panel.can_receive_keyboard_focus() || !is_mapped(panel.wl_surface())
@@ -689,6 +692,7 @@ impl Aura {
         };
         let target = match &self.lock {
             Some(lock) => lock.keyboard_focus(self.active_output()).cloned(),
+            None if self.switcher.is_open() => None,
             None => demanding
                 .or(self.focused_layer.clone())
                 .map(|panel| panel.wl_surface().clone())
@@ -711,6 +715,7 @@ impl Aura {
         }
         self.check_lock();
         self.check_menu();
+        self.check_switcher();
         self.update_keyboard_focus();
         self.update_pointer_focus();
         self.check_leash();
@@ -763,6 +768,7 @@ impl Aura {
         self.cross_tabs();
         moving |= self.animate_panels(step);
         moving |= self.notices.animate(step);
+        moving |= self.switcher.animate(step, to.as_secs_f64());
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 

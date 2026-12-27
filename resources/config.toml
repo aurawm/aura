@@ -295,8 +295,8 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# scratchpad, send-to scratchpad, overview, take-keys, screens-off,
-# show-window <number>, reload, quit, none. A side is left, right, up or down.
+# scratchpad, send-to scratchpad, overview, switch-window, switch-window back, take-keys,
+# screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -321,6 +321,11 @@ bounce = 0.0
 # takes a tab out again and puts it on that side of the slot.
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
+#
+# "switch-window" goes to the window that you have used before this one, wherever that is.
+# Keep alt down, or whatever its key has beside it, to choose another one from a list: the
+# same key again goes on, "switch-window back" and the arrow keys do so as well, and escape
+# leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
 #
 # "take-keys" is for programs that ask for all keys, such as games and remote desktops.
 # They get them, and no binding works meanwhile except this one, which takes the keys away
@@ -389,6 +394,8 @@ bounce = 0.0
 "mod+ctrl+right" = "look right"
 "mod+o" = "overview"
 
+"alt+tab" = "switch-window"
+"alt+shift+tab" = "switch-window back"
 "mod+tab" = "next-tab"
 "mod+shift+tab" = "previous-tab"
 

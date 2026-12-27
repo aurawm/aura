@@ -3,34 +3,25 @@
 use anyhow::Result;
 use pangocairo::cairo;
 use pangocairo::pango;
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::element::memory::{
-    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
-};
-use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::utils::{Physical, Point, Transform};
-use tracing::warn;
 
-use super::strip::{dip, rounded};
-use super::{FOCUS_SPEED, SceneElement};
+use super::SceneElement;
+use super::paper::{Design, Paper, cover};
+use super::strip::dip;
 use crate::config::{Color, Theme};
-use crate::geom::Rect;
+use crate::geom::{Rect, Vec2, vec2};
 
 /// Space around the text, between the slip and the edge of the screen, and the width of
 /// the text at most, in px.
 const PADDING: f64 = 14.0;
 const MARGIN: f64 = 12.0;
 const MAX_WIDTH: f64 = 640.0;
-const BORDER: f64 = 2.0;
 /// No message is that long, but it may repeat what somebody has typed. In characters.
 const MAX_TEXT: usize = 600;
-const OPACITY: f64 = 0.96;
 
 /// Everything the picture depends on.
 #[derive(Debug, Clone, PartialEq)]
-struct Design {
+pub struct Message {
     text: String,
     /// How wide the text may get, in physical px.
     room: i32,
@@ -41,25 +32,9 @@ struct Design {
     font: String,
 }
 
-/// It keeps its last picture while it goes away.
-#[derive(Default)]
-pub struct Slip {
-    design: Option<Design>,
-    picture: Option<(MemoryRenderBuffer, i32)>,
-    /// 1 once it is there.
-    presence: f64,
-}
+pub type Slip = Paper<Message>;
 
 impl Slip {
-    pub fn animate(&mut self, is_wanted: bool, dt: f64) -> bool {
-        let target = f64::from(u8::from(is_wanted));
-        self.presence += (target - self.presence) * (1.0 - (-FOCUS_SPEED * dt).exp());
-        if (target - self.presence).abs() < 0.01 {
-            self.presence = target;
-        }
-        self.presence != target
-    }
-
     /// Shows it at the top of a screen, below the bars. `usable` is what those leave,
     /// relative to the output.
     pub fn elements(
@@ -72,68 +47,28 @@ impl Slip {
     ) -> Option<SceneElement> {
         if let Some(text) = text {
             let room = (usable.w - 2.0 * (MARGIN + PADDING)).clamp(1.0, MAX_WIDTH);
-            let design = Design {
+            self.write(Message {
                 text: text.to_owned(),
                 room: (room * scale) as i32,
                 scale,
                 radius: f64::from(theme.corner_radius).min(PADDING),
                 colors: [theme.background, theme.text, theme.alert],
                 font: theme.font.clone(),
-            };
-            if self.design.as_ref() != Some(&design) {
-                self.picture = design.picture();
-                self.design = Some(design);
-            }
+            });
         }
-        let (picture, width) = self.picture.as_ref().filter(|_| self.presence > 0.0)?;
-        let at: Point<i32, Physical> = (
-            (usable.center().x * scale - f64::from(*width) * 0.5).round() as i32,
-            ((usable.y + MARGIN) * scale).round() as i32,
-        )
-            .into();
-        let alpha = Some((self.presence * OPACITY) as f32);
-        let element = MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            at.to_f64(),
-            picture,
-            alpha,
-            None,
-            None,
-            Kind::Unspecified,
-        );
-        match element {
-            // The picture has the right size already, and would get larger again.
-            Ok(element) => {
-                Some(RescaleRenderElement::from_element(element, at, 1.0 / scale).into())
-            }
-            Err(err) => {
-                warn!("cannot draw a message: {err}");
-                None
-            }
-        }
+        let place = |size: Vec2| {
+            let x = usable.center().x * scale - size.x * 0.5;
+            vec2(x, (usable.y + MARGIN) * scale)
+        };
+        self.element(renderer, place, scale)
     }
 }
 
-impl Design {
-    fn picture(&self) -> Option<(MemoryRenderBuffer, i32)> {
-        let (pixels, size) = (self.paint())
-            .inspect_err(|err| warn!("cannot draw a message: {err:#}"))
-            .ok()?;
-        let buffer = MemoryRenderBuffer::from_slice(
-            &pixels,
-            Fourcc::Argb8888,
-            size,
-            1,
-            Transform::Normal,
-            None,
-        );
-        Some((buffer, size.0))
-    }
-
+impl Design for Message {
     fn paint(&self) -> Result<(Vec<u8>, (i32, i32))> {
         let create = |w, h| cairo::ImageSurface::create(cairo::Format::ARgb32, w, h);
         // Without a picture nobody knows how large the text is.
-        let (_, (w, h)) = self.write(&create(1, 1)?)?;
+        let (_, (w, h)) = self.lay_out(&create(1, 1)?)?;
         let around = 2.0 * PADDING * self.scale;
         let size = (
             (f64::from(w) + around).ceil() as i32,
@@ -142,23 +77,17 @@ impl Design {
         let mut image = create(size.0, size.1)?;
         let cr = cairo::Context::new(&image)?;
         let [background, _, border] = self.colors;
-        let line = (BORDER * self.scale).round().max(1.0);
-        let outside = (f64::from(size.0) - line, f64::from(size.1) - line);
-        let half = line * 0.5;
-        rounded(&cr, (half, half), outside, self.radius * self.scale);
-        dip(&cr, background, 1.0);
-        cr.fill_preserve()?;
-        dip(&cr, border, 1.0);
-        cr.set_line_width(line);
-        cr.stroke()?;
+        cover(&cr, size, self.scale, self.radius, [background, border])?;
         drop(cr);
-        drop(self.write(&image)?);
+        drop(self.lay_out(&image)?);
         image.flush();
         Ok((image.data()?.to_vec(), size))
     }
+}
 
+impl Message {
     /// Writes the text and returns how large it is.
-    fn write(&self, image: &cairo::ImageSurface) -> Result<(pango::Layout, (i32, i32))> {
+    fn lay_out(&self, image: &cairo::ImageSurface) -> Result<(pango::Layout, (i32, i32))> {
         let cr = cairo::Context::new(image)?;
         let layout = pangocairo::functions::create_layout(&cr);
         pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * self.scale);
@@ -192,7 +121,7 @@ mod tests {
 
     fn paint(text: &str, room: i32, scale: f64) -> (Vec<u8>, (i32, i32)) {
         let theme = Theme::default();
-        let design = Design {
+        let design = Message {
             text: text.into(),
             room,
             scale,

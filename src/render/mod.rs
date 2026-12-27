@@ -30,13 +30,16 @@ mod backdrop;
 mod canvas;
 pub mod cursor;
 mod frost;
+mod list;
 mod notice;
+mod paper;
 mod sheet;
 mod strip;
 
 pub use backdrop::Backdrop;
 use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
+pub use list::{List, Row};
 pub use notice::Slip;
 use sheet::{Behind, Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
 pub use strip::prepare as prepare_tabs;
@@ -278,6 +281,9 @@ impl Aura {
                     let (renderer, theme) = (&mut *director.renderer, director.theme);
                     let slip = slip.elements(renderer, text, usable, scale, theme);
                     director.scene.extend(slip);
+                    let renderer = &mut *director.renderer;
+                    let list = (self.switcher.list).elements(renderer, usable, scale, theme);
+                    director.scene.extend(list);
                 }
                 let ground = director.desktop();
                 director.frost(ground);

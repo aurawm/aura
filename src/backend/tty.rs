@@ -41,6 +41,7 @@ use tracing::{debug, info, warn};
 use crate::config;
 use crate::render::{Scene, SceneElement};
 use crate::state::{Aura, area};
+use crate::switcher::Turn;
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
 type Exporter = GbmFramebufferExporter<DrmDeviceFd>;
@@ -621,6 +622,8 @@ fn place(state: &mut Aura) {
 /// Somebody switched to another terminal.
 fn pause(state: &mut Aura) {
     state.let_go_of_key();
+    // Nobody will say when the modifiers come up.
+    state.turn(Turn::Leave);
     if let Some(tty) = state.backend.tty() {
         tty.libinput.suspend();
         tty.manager.pause();

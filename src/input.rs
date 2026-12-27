@@ -35,6 +35,7 @@ use crate::idle::is_touch;
 use crate::layout::Side;
 use crate::shell::{HELD_STEP, KEY_STEP};
 use crate::state::{App, Aura, Under};
+use crate::switcher::Turn;
 
 /// Button codes from linux/input-event-codes.h.
 const BUTTON_LEFT: u32 = 0x110;
@@ -150,6 +151,8 @@ fn is_of_device(action: &Action, symbol: Keysym) -> bool {
 enum Intercepted {
     /// Together with the key, in case it repeats.
     Action(Action, Keysym),
+    /// In the list of windows.
+    Turn(Turn),
     Nothing,
     SwitchTerminal(i32),
     Quit,
@@ -298,10 +301,12 @@ impl Aura {
                 }
                 self.perform(action);
             }
+            Some(Intercepted::Turn(turn)) => self.turn(turn),
             Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
             Some(Intercepted::Quit) => self.stop.stop(),
             Some(Intercepted::Nothing) | None => {}
         }
+        self.check_choice();
     }
 
     fn command_for(
@@ -324,6 +329,9 @@ impl Aura {
             }
         }
         let symbol = key.raw_latin_sym_or_raw_current_sym()?;
+        if self.switcher.is_open() {
+            return self.command_in_switcher(modifiers, symbol);
+        }
         if (self.config.binds)
             .action(symbol, modifiers, self.modifier())
             .is_none()
@@ -429,6 +437,25 @@ impl Aura {
         Some(Intercepted::Action(action, symbol))
     }
 
+    /// What the keys do while there is a list of windows to choose from.
+    fn command_in_switcher(
+        &self,
+        modifiers: &ModifiersState,
+        symbol: Keysym,
+    ) -> Option<Intercepted> {
+        if symbol.is_modifier_key() {
+            return None;
+        }
+        let action = (self.config.binds).action(symbol, modifiers, self.modifier());
+        Some(match (action, Turn::from_key(symbol)) {
+            (Some(action @ Action::SwitchWindow { .. }), _) => {
+                Intercepted::Action(action.clone(), symbol)
+            }
+            (_, Some(turn)) => Intercepted::Turn(turn),
+            _ => Intercepted::Nothing,
+        })
+    }
+
     /// Does what the key for it would.
     pub fn perform(&mut self, action: Action) {
         self.act(action, KEY_STEP);
@@ -497,6 +524,7 @@ impl Aura {
                 self.shell.toggle_overview();
             }
             // These know best themselves whether the cursor has to come along.
+            Action::SwitchWindow { back } => self.switch_window(back),
             Action::ShowWindow(number) => {
                 let mut windows = self.apps.keys().copied();
                 if let Some(id) = windows.find(|id| id.number() == number) {

@@ -40,6 +40,7 @@ mod rules;
 mod shell;
 mod sound;
 mod state;
+mod switcher;
 mod wallpaper;
 mod watch;
 mod x11;

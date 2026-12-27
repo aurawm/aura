@@ -201,6 +201,8 @@ than people, and there is no release.
   a window, it got to the edges and along them.
 - **The command line**, in a window: every kind of request and of mistake, a request in two
   parts, nonsense without an end, and a program that asks to be told and then never reads.
+- **Choosing a window**, in a window: with a tap and from the list, the other way round, from
+  an empty workspace, and while one of them closes. No program heard of the keys meanwhile.
 - **Nobody there**, in the virtual machine: the screen was locked with swaylock and switched
   off at the right times, and a movement, a key or another console brought it back. A lock
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
@@ -225,6 +227,7 @@ than people, and there is no release.
 - Locking the screen needs a program for it. Nothing locks it before the computer goes to
   sleep, unless a program such as swayidle does.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
+- The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - The windows of the scratchpad come and go together. None can be called by name.
 - All screens go dark together. Programs that switch them off themselves, dim the colours
   at night or arrange monitors find no support for it.
