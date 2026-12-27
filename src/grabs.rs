@@ -13,6 +13,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Serial};
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
+use crate::geom::Vec2;
 use crate::shell::WindowId;
 use crate::state::Aura;
 
@@ -20,7 +21,12 @@ use crate::state::Aura;
 pub enum Purpose {
     Drag,
     Resize,
+    /// To show what was clicked in the overview, unless it turns out to be a drag.
+    Show,
 }
+
+/// How far the cursor may move, in px, for a click to still be one.
+const CLICK: f64 = 8.0;
 
 /// Takes the place of a button when fingers on a touchpad hold the window. No
 /// button has this code.
@@ -28,7 +34,8 @@ pub const FINGERS: u32 = 0;
 
 struct WindowGrab {
     start: GrabStartData<Aura>,
-    id: WindowId,
+    /// There is always one, except in the overview.
+    id: Option<WindowId>,
     purpose: Purpose,
 }
 
@@ -46,11 +53,9 @@ impl Aura {
         match purpose {
             Purpose::Drag => self.shell.begin_drag(id, cursor, now),
             Purpose::Resize => self.shell.begin_resize(id, cursor),
+            Purpose::Show => {}
         }
-        let grab = WindowGrab { start, id, purpose };
-        grab.show(self);
-        let pointer = self.pointer.clone();
-        pointer.set_grab(self, grab, serial, Focus::Clear);
+        self.hold(Some(id), purpose, start, serial);
     }
 
     /// The same on behalf of a client whose title bar or edge was pressed.
@@ -76,6 +81,29 @@ impl Aura {
         }
     }
 
+    /// A button went down in the overview, on a window or on nothing but a cell.
+    pub fn grab_in_overview(
+        &mut self,
+        id: Option<WindowId>,
+        start: GrabStartData<Self>,
+        serial: Serial,
+    ) {
+        self.hold(id, Purpose::Show, start, serial);
+    }
+
+    fn hold(
+        &mut self,
+        id: Option<WindowId>,
+        purpose: Purpose,
+        start: GrabStartData<Self>,
+        serial: Serial,
+    ) {
+        let grab = WindowGrab { start, id, purpose };
+        grab.show(self);
+        let pointer = self.pointer.clone();
+        pointer.set_grab(self, grab, serial, Focus::Clear);
+    }
+
     /// Where a button went down if a client has the pointer until it comes up again. An
     /// open menu has it for longer than that.
     pub fn held_by_client(&self) -> Option<GrabStartData<Self>> {
@@ -91,22 +119,50 @@ impl WindowGrab {
     /// Lets the cursor say what the hand does with the window. That may be nothing: a
     /// fullscreen window cannot be resized, and one that leaves the screen slips away.
     fn show(&self, state: &mut Aura) {
-        let (icon, is_held) = match self.purpose {
-            Purpose::Drag => (CursorIcon::Grabbing, state.shell.is_dragging(self.id)),
-            Purpose::Resize => (CursorIcon::AllScroll, state.shell.is_resizing(self.id)),
+        let shell = &state.shell;
+        let icon = match (self.purpose, self.id) {
+            (Purpose::Drag, Some(id)) if shell.is_dragging(id) => Some(CursorIcon::Grabbing),
+            (Purpose::Resize, Some(id)) if shell.is_resizing(id) => Some(CursorIcon::AllScroll),
+            _ => None,
         };
-        state.cursor.busy = is_held.then_some(icon);
+        state.cursor.busy = icon;
         state.needs_redraw = true;
     }
 
-    fn follow(&self, state: &mut Aura, event: &MotionEvent) {
+    /// Whether the cursor is too far from where the button went down for a click.
+    fn has_left(&self, cursor: Vec2) -> bool {
+        (cursor - self.start.location.into()).length() > CLICK
+    }
+
+    fn follow(&mut self, state: &mut Aura, event: &MotionEvent) {
         let cursor = event.location.into();
+        let now = state.time_of(event.time);
         state.shell.pointer_moved(cursor);
+        if let (Purpose::Show, Some(id)) = (self.purpose, self.id)
+            && self.has_left(cursor)
+            && state.shell.is_overview()
+        {
+            self.purpose = Purpose::Drag;
+            (state.shell).begin_drag(id, self.start.location.into(), now);
+        }
         match self.purpose {
-            Purpose::Drag => state.shell.drag_to(cursor, state.time_of(event.time)),
+            Purpose::Drag => state.shell.drag_to(cursor, now),
             Purpose::Resize => state.shell.resize_to(cursor),
+            Purpose::Show => {}
         }
         self.show(state);
+    }
+
+    /// Goes to what was clicked in the overview, if the cursor is still there.
+    fn go_there(&self, state: &mut Aura, cursor: Vec2) {
+        // A key may have been quicker.
+        if !self.has_left(cursor) && state.shell.is_overview() {
+            state.shell.point_out(self.start.location.into());
+            if let Some(id) = self.id {
+                state.shell.focus(id);
+            }
+            state.shell.toggle_overview();
+        }
     }
 }
 
@@ -131,8 +187,10 @@ impl PointerGrab<Aura> for WindowGrab {
         handle.button(state, event);
         let button = self.start.button;
         if button != FINGERS && !handle.current_pressed().contains(&button) {
-            if self.purpose == Purpose::Drag {
-                state.shell.end_drag(state.time_of(event.time));
+            match self.purpose {
+                Purpose::Drag => state.shell.end_drag(state.time_of(event.time)),
+                Purpose::Show => self.go_there(state, handle.current_location().into()),
+                Purpose::Resize => {}
             }
             handle.unset_grab(self, state, event.serial, event.time, true);
         }
@@ -143,6 +201,7 @@ impl PointerGrab<Aura> for WindowGrab {
         match self.purpose {
             Purpose::Drag => state.shell.end_drag(state.now()),
             Purpose::Resize => state.shell.end_resize(),
+            Purpose::Show => {}
         }
         state.carried_by_fingers = None;
         self.show(state);

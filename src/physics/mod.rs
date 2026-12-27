@@ -10,9 +10,11 @@ use std::collections::BTreeMap;
 mod body;
 mod params;
 pub mod surface;
+mod travel;
 
-pub use body::{Body, Event, Impact};
+pub use body::{Body, Event, Impact, MAX_SPEED};
 pub use params::Params;
+pub use travel::Travel;
 
 use crate::geom::{Rect, Vec2};
 

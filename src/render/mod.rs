@@ -23,7 +23,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::lock::Lock;
 use crate::panels::{Host, Panels};
 use crate::physics::surface::{self, NODES, Nodes};
-use crate::shell::{Screen, Shell, Window, WindowId};
+use crate::shell::{CELLS, Screen, Shell, Window, WindowId};
 use crate::state::{App, Aura, pixels};
 
 mod backdrop;
@@ -72,6 +72,10 @@ const FRAME_FADE: f64 = 32.0;
 /// Strength of the outline and of the inside of the landing spot.
 const SPOT_BORDER: f32 = 0.6;
 const SPOT_FILL: f32 = 0.09;
+/// How dark the cells are in the overview, and how much lighter the one is that the user
+/// would go to.
+const CELL_FILL: f32 = 0.4;
+const CELL_CHOSEN: f32 = 0.14;
 /// Dark, but nobody mistakes it for a screen that is off: the screen is locked,
 /// and the program that should unlock it is gone.
 const ALARM: Color32F = Color32F::new(0.2, 0.0, 0.0, 1.0);
@@ -180,6 +184,8 @@ pub struct Stage {
     /// What is behind all tiles, for each output by its name.
     grounds: BTreeMap<String, Pane>,
     landing_spot: Memory,
+    /// The cells of a workspace in the overview, for each output by its name.
+    cells: BTreeMap<String, [Memory; CELLS]>,
     /// The black behind a fullscreen window or whatever locks the screen.
     curtain: Id,
     /// What takes its place when nobody can unlock the screen.
@@ -193,6 +199,7 @@ impl Stage {
             lens: Lens::new(renderer)?,
             grounds: BTreeMap::new(),
             landing_spot: Memory::default(),
+            cells: BTreeMap::new(),
             curtain: Id::new(),
             alarm: Id::new(),
         })
@@ -201,6 +208,7 @@ impl Stage {
     /// Has to be called when an output goes away.
     pub fn forget(&mut self, output: &Output) {
         self.grounds.remove(&output.name());
+        self.cells.remove(&output.name());
     }
 }
 
@@ -480,7 +488,7 @@ impl Director<'_> {
         let covered = |id: WindowId| shell.window(id).is_some_and(Window::is_covered);
         let (airborne, grounded): (Vec<_>, Vec<_>) = (shell.stacking().into_iter())
             .filter(|id| !covered(*id))
-            .filter(|id| shell.is_airborne(*id) || shell.screen_of(*id) == Some(self.index))
+            .filter(|id| shell.is_airborne(*id) || self.is_here(*id))
             .partition(|id| shell.is_airborne(*id));
         for id in &airborne {
             self.lone(*id, Behind::Everything);
@@ -492,6 +500,7 @@ impl Director<'_> {
         let fullscreen = shell.covering(self.index);
         if let Some(id) = fullscreen
             && shell.body(id).is_some_and(|body| !body.is_awake())
+            && shell.camera_of(id).is_plain()
             && self.fullscreen(id)
         {
             return self.scene.len();
@@ -523,7 +532,7 @@ impl Director<'_> {
         // A tab that is not in its slot yet lets another one be seen.
         for front in airborne.iter().chain(&tiled) {
             if let Some(id) = shell.tab_behind(*front)
-                && shell.screen_of(id) == Some(self.index)
+                && self.is_here(id)
             {
                 let alpha = solid(self.presence(id) * shell.opacity_behind(*front));
                 self.window(id, Behind::Ground, alpha);
@@ -535,6 +544,7 @@ impl Director<'_> {
         if !shell.is_landing_among_tabs() {
             self.landing_spot();
         }
+        self.cells();
         let ground = self.scene.len();
         self.layer(WlrLayer::Bottom);
         self.layer(WlrLayer::Background);
@@ -542,6 +552,11 @@ impl Director<'_> {
             self.scene.push(backdrop.covering(self.pixels).into());
         }
         ground
+    }
+
+    /// Whether a window belongs to this screen and may be seen there right now.
+    fn is_here(&self, id: WindowId) -> bool {
+        self.shell.screen_of(id) == Some(self.index) && self.shell.is_around(id)
     }
 
     /// Makes the pictures of what is behind the windows that need one. The scene has to
@@ -775,7 +790,8 @@ impl Director<'_> {
     fn pose(&self, id: WindowId) -> Option<Pose> {
         let body = self.shell.body(id)?;
         let nodes = self.shell.seen(id)?.map(|node| self.place(node));
-        let flat = (!body.is_awake()).then(|| {
+        let lies_still = !body.is_awake() && self.shell.camera_of(id).is_plain();
+        let flat = lies_still.then(|| {
             let rect = body.upright_rect();
             let [min, max] = [rect.min(), rect.max()].map(|corner| self.place(corner).round());
             let size = max - min;
@@ -784,7 +800,7 @@ impl Director<'_> {
 
         let mut framed = 1.0;
         if self.shell.covers_screen(id) {
-            let area = self.screen.area;
+            let area = self.shell.whole_screen(id)?;
             let missing = (body.upright_rect().min() - area.min()).length()
                 + (body.upright_rect().max() - area.max()).length();
             framed = (missing / FRAME_FADE).min(1.0);
@@ -959,6 +975,44 @@ impl Director<'_> {
         let painter = &self.stage.painter;
         let sheet = picture.shadow.sheet(painter, Layer::Shadow, mesh, style);
         self.scene.push(sheet.into());
+    }
+
+    /// Shows where the cells of the workspace are, and which one the user would go to.
+    fn cells(&mut self) {
+        let Some((cells, far)) = self.shell.cells_seen(self.index) else {
+            self.stage.cells.remove(&self.output.name());
+            return;
+        };
+        let (theme, border) = (self.theme, self.border());
+        let radius = f64::from(theme.corner_radius) * self.scale;
+        let memories = self.stage.cells.entry(self.output.name()).or_default();
+        for ((place, is_chosen), memory) in cells.into_iter().zip(memories) {
+            let corner = (place.min() - self.screen.area.min()) * self.scale;
+            let place = Rect::from_min_size(corner, place.size() * self.scale);
+            let mesh = Pose::plain(surface::flat(place), place.size()).mesh(0.0);
+            if !mesh.bounds().overlaps(Rectangle::from_size(self.pixels)) {
+                continue;
+            }
+            let fill = fade(theme.background, CELL_FILL);
+            let (colors, fill) = match is_chosen {
+                true => {
+                    let light = fade(theme.border_focused[0], CELL_CHOSEN);
+                    (theme.border_focused, over(light, fill))
+                }
+                false => (theme.border_unfocused, fill),
+            };
+            let style = Style {
+                size: place.size(),
+                radius,
+                border,
+                colors,
+                fill,
+                alpha: far,
+                ..Style::default()
+            };
+            let sheet = memory.sheet(&self.stage.painter, Layer::Fill, mesh, style);
+            self.scene.push(sheet.into());
+        }
     }
 
     /// Marks where the window in the hand would go.

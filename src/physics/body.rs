@@ -29,7 +29,7 @@ const CLING: f64 = 1.7;
 const LEVELING: f64 = 1.9;
 /// How slowly the pull on a tile that sets off sets in, compared to the spring that does
 /// the pulling. At 0 all of it would be there at once, and the tile would start with a jerk.
-const SOFT_START: f64 = 0.8;
+pub(super) const SOFT_START: f64 = 0.8;
 /// How fast a window follows a slot that a hand moves, in Hz, at least. The hand would
 /// notice if it took its time.
 const BY_HAND: f64 = 6.0;
@@ -37,7 +37,7 @@ const BY_HAND: f64 = 6.0;
 /// comes in uneven portions, and a hand is no vice either.
 const SOFT_HAND: f64 = 0.02;
 /// Nothing on screen moves faster than this, in px/s.
-const MAX_SPEED: f64 = 9_000.0;
+pub const MAX_SPEED: f64 = 9_000.0;
 /// Landings slower than this, in px/s, do not register as an impact.
 const MIN_IMPACT_SPEED: f64 = 250.0;
 /// Shortest and longest time, in seconds, a window takes to fall into its slot
@@ -63,13 +63,13 @@ const REST_SPEED: f64 = 1.5;
 
 /// A damped spring, precomputed from a frequency in Hz and a damping ratio.
 #[derive(Debug, Clone, Copy)]
-struct Spring {
-    stiffness: f64,
+pub(super) struct Spring {
+    pub stiffness: f64,
     damping: f64,
 }
 
 impl Spring {
-    fn new(frequency: f64, ratio: f64) -> Self {
+    pub fn new(frequency: f64, ratio: f64) -> Self {
         let omega = TAU * frequency;
         Self {
             stiffness: omega * omega,
@@ -79,7 +79,7 @@ impl Spring {
 
     /// Fraction of velocity left after `h` seconds. Damping is integrated
     /// exactly so that no amount of it can destabilise a step.
-    fn decay(self, h: f64) -> f64 {
+    pub fn decay(self, h: f64) -> f64 {
         (-self.damping * h).exp()
     }
 }
@@ -428,6 +428,34 @@ impl Body {
         self.mode = Mode::Slot(slot);
         self.pace = Pace::Holds;
         self.awake = false;
+    }
+
+    /// Moves the body together with everything it goes by, as if the space around it had
+    /// moved the other way. Whatever it was doing, it goes on with.
+    pub fn shift(&mut self, by: Vec2) {
+        if let Mode::Slot(slot) = self.mode
+            && !self.awake
+        {
+            // One that lies still covers its slot exactly, there as well as here.
+            return self.teleport(slot.translated(by));
+        }
+        for pos in &mut self.pos {
+            *pos += by;
+        }
+        match &mut self.mode {
+            Mode::Slot(rect) | Mode::Falling(rect, _) | Mode::Glide(rect) => {
+                *rect = rect.translated(by);
+            }
+            Mode::Held(grab) => {
+                for point in [&mut grab.from, &mut grab.to, &mut grab.hand] {
+                    *point += by;
+                }
+                grab.slot = grab.slot.map(|slot| slot.translated(by));
+            }
+        }
+        if let Pace::Travels(from) = &mut self.pace {
+            *from = from.translated(by);
+        }
     }
 
     /// Gives the body another slot as if that had been its slot all along: it has the new

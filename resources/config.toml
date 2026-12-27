@@ -150,7 +150,7 @@ carry-fingers = 3
 # [[rule]]
 # app-id = "firefox"       # what the program calls itself, see the log
 # title = "*video*"        # * stands for anything, and case does not matter
-# workspace = 2            # 1 to 9
+# workspace = 2            # 1 to 10, in the cell that it shows
 # fullscreen = false
 # floating = true          # false makes a tile of it. The rest is for true only:
 # size = [480, 270]        # in px
@@ -237,7 +237,8 @@ tiles = 0.1
 
 # The springs that pull a window into its slot.
 [physics.tile]
-# Hz. How fast tiles, new windows and workspaces go to their place. Higher snaps faster.
+# Hz. How fast tiles, new windows and workspaces go to their place, and the screen to
+# another cell or to the overview. Higher snaps faster.
 travel = 4.5
 # Hz. How firmly its slot holds a window that you drop or that a landing shakes. Lower
 # shakes more.
@@ -277,11 +278,22 @@ bounce = 0.0
 #
 # mod + left drag    grab a window, throw it, or tear it out of its tile
 # mod + right drag   resize
+# mod + scroll       look at another cell of the workspace, with shift sideways if you
+#                    have a wheel
 #
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
-# join <side>, next-tab, previous-tab, workspace <1-9>, send-to <1-9>, reload, quit,
-# none. A side is left, right, up or down.
+# join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
+# overview, reload, quit, none. A side is left, right, up or down.
+#
+# Every workspace is three screens wide and three high. "look" shows the one of these
+# nine cells that is on that side. "focus" and "move" go on to the next cell as well,
+# once there is nothing left on this one: "focus" only to where a window is, and "move"
+# anywhere.
+#
+# "overview" shows all nine at once, until you click one or press the same keys again.
+# Drag a window to have it in another cell. The arrow keys or h, j, k and l choose a
+# cell, and return or escape goes there.
 #
 # "toggle-split" puts two tiles that share a split above each other if they are side by
 # side, and the other way round.
@@ -335,6 +347,12 @@ bounce = 0.0
 "mod+ctrl+shift+up" = "join up"
 "mod+ctrl+shift+right" = "join right"
 
+"mod+ctrl+left" = "look left"
+"mod+ctrl+down" = "look down"
+"mod+ctrl+up" = "look up"
+"mod+ctrl+right" = "look right"
+"mod+o" = "overview"
+
 "mod+tab" = "next-tab"
 "mod+shift+tab" = "previous-tab"
 
@@ -347,6 +365,7 @@ bounce = 0.0
 "mod+7" = "workspace 7"
 "mod+8" = "workspace 8"
 "mod+9" = "workspace 9"
+"mod+0" = "workspace 10"
 
 "mod+shift+1" = "send-to 1"
 "mod+shift+2" = "send-to 2"
@@ -357,6 +376,7 @@ bounce = 0.0
 "mod+shift+7" = "send-to 7"
 "mod+shift+8" = "send-to 8"
 "mod+shift+9" = "send-to 9"
+"mod+shift+0" = "send-to 10"
 
 "mod+shift+escape" = "lock"
 "mod+shift+r" = "reload"

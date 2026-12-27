@@ -133,6 +133,16 @@ than people, and there is no release.
   and showed the lock, and when it changed its size. Scripts that wait for changes
   got each one and nothing in between, also across a switch of consoles, and were
   told when their monitor was unplugged. Requests that break the rules did no harm.
+- **Scrolling and the overview**, in a window and in the virtual machine, with a copy of a
+  real touchpad there: slow pulls, flicks, pulls that are not far enough, a held one, a
+  wheel, keys, and a window that is carried meanwhile. In the overview, windows were
+  clicked, carried to other cells and to another monitor with another scale, one monitor
+  was unplugged, the screen locked, and a bar and a launcher used. Programs were never
+  told another size, and got no clicks or keys that were not for them. More than a
+  thousand runs of random use found one fault, which is fixed. Carrying, throwing and moving windows is
+  the same as before, compared frame by frame. On an Intel HD 4600, a frame takes 4 ms while
+  it scrolls between two cells with three terminals each, and 5 ms while the overview opens
+  with twelve. None came late.
 - **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
@@ -173,7 +183,8 @@ than people, and there is no release.
 - X11 programs need xwayland-satellite, which has to be installed separately.
 - X11 programs do not take you along to the workspace a rule sends them to, because
   xwayland-satellite does not pass on who started them.
-- Rules cannot name a monitor, only a workspace.
+- Rules cannot name a monitor or a cell, only a workspace, and bars do not show which cell
+  one looks at.
 - Of Hyprland's options and commands for the dwindle layout, aura only has what
   `preserve_split` and `togglesplit` do.
 - Only whole monitors can be shared, not single windows, and nothing on the screen

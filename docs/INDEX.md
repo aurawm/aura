@@ -24,3 +24,5 @@
   a picture of its own.
 - [ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md) — tiles are divided like in
   Hyprland's dwindle layout.
+- [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md) — a workspace is larger
+  than the screen and seen through a camera.

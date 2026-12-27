@@ -303,7 +303,9 @@ impl Aura {
             }
         }
         for (id, app) in &self.apps {
-            if let Some(root) = app.surface().filter(|_| self.is_in_sight(*id))
+            // In the overview they would be far too large.
+            let is_shown = self.is_in_sight(*id) && self.shell.camera_of(*id).zoom == 1.0;
+            if let Some(root) = app.surface().filter(|_| is_shown)
                 && let Some(origin) = self.shell.contents_now(*id)
             {
                 menus(&root, &Host::Window(*id), origin, &mut guests);

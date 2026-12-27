@@ -961,3 +961,50 @@ fn abuse_does_not_break_the_simulation() {
         }
     }
 }
+
+#[test]
+fn a_body_that_is_shifted_goes_on_with_what_it_was_doing() {
+    let slot = Rect::new(100.0, 100.0, 400.0, 300.0);
+    let way = vec2(1680.0, -980.0);
+    let params = Params::default();
+    for doing in ["travel", "hold", "cling", "fall", "glide"] {
+        let mut bodies = [Body::new(slot, 1.0), Body::new(slot, 1.0)];
+        for body in &mut bodies {
+            body.teleport(slot);
+            match doing {
+                "travel" => body.send_to(slot.translated(vec2(300.0, 0.0))),
+                "hold" | "fall" => body.grab(vec2(0.2, 0.3), slot.center(), None, 0.9, &params),
+                "cling" => body.grab(vec2(0.2, 0.3), slot.center(), Some(slot), 0.9, &params),
+                _ => {
+                    body.set_velocity(vec2(2000.0, 300.0));
+                    body.glide(Rect::new(0.0, 0.0, 1600.0, 900.0));
+                }
+            }
+        }
+        let mut worlds = bodies.map(|body| {
+            let mut world = World::new(params.clone());
+            world.insert(1, body);
+            for _ in 0..4 {
+                world.advance(FRAME);
+            }
+            world
+        });
+        if doing == "fall" {
+            for world in &mut worlds {
+                world.body_mut(1).unwrap().send_to(slot);
+                world.advance(FRAME);
+            }
+        }
+        worlds[1].body_mut(1).unwrap().shift(way);
+        for frame in 0..90 {
+            let [there, shifted] = [0, 1].map(|i| worlds[i].seen(1).unwrap());
+            for (a, b) in there.iter().zip(&shifted) {
+                let off = (*a + way - *b).length();
+                assert!(off < 1e-6, "{doing}: off by {off} in frame {frame}");
+            }
+            for world in &mut worlds {
+                world.advance(FRAME);
+            }
+        }
+    }
+}

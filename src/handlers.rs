@@ -79,7 +79,7 @@ use crate::config::FullscreenKind;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::Purpose;
 use crate::rules::Rule;
-use crate::shell::WindowId;
+use crate::shell::{CellId, WindowId};
 use crate::state::{Aura, Description, Menu, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
@@ -239,7 +239,7 @@ impl CompositorHandler for Aura {
 
 /// How a new window opens.
 pub struct Plan {
-    pub workspace: usize,
+    pub cell: CellId,
     pub floats: bool,
     pub fullscreen: bool,
     /// Whether the program itself wants it to be, whatever the rules say.
@@ -268,14 +268,14 @@ impl Aura {
             }
         };
         let parent = parent.and_then(|parent| self.shell.window(self.window_of(&parent)?));
-        let workspace = (parent.map(|parent| parent.workspace()))
-            .or(rule.workspace)
-            .unwrap_or_else(|| self.shell.active_workspace());
+        let cell = (parent.map(|parent| parent.cell()))
+            .or(rule.workspace.map(|workspace| self.shell.view(workspace)))
+            .unwrap_or_else(|| self.shell.active_cell());
         let asks_for_fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
-        let room = self.shell.room_on(workspace).map(|room| room.size());
+        let room = self.shell.room_on(cell.workspace).map(|room| room.size());
         Plan {
-            workspace,
+            cell,
             floats: rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
             fullscreen: rule.fullscreen.unwrap_or(asks_for_fullscreen),
             asks_for_fullscreen,
@@ -297,13 +297,13 @@ impl Aura {
         let plan = self.plan_for(toplevel);
         let floats = plan.floats;
         if !toplevel.is_initial_configure_sent() {
-            let screen = self.shell.workspace(plan.workspace).screen;
+            let screen = self.shell.workspace(plan.cell.workspace).screen;
             let kind = plan.fullscreen.then_some(self.config.layout.fullscreen);
             let fills = kind == Some(FullscreenKind::Pseudo);
             let covers = kind == Some(FullscreenKind::Real);
             let size = match (kind, floats) {
                 (None, true) => plan.size,
-                _ => (self.shell.contents_for_new(plan.workspace, floats, kind))
+                _ => (self.shell.contents_for_new(plan.cell, floats, kind))
                     .map(|contents| contents.size().into()),
             };
             if let Some(output) = self.output_on(screen) {
@@ -316,7 +316,7 @@ impl Aura {
                 ..Description::default()
             };
             description.prepare(toplevel);
-            let room = self.shell.room_on(plan.workspace);
+            let room = self.shell.room_on(plan.cell.workspace);
             toplevel.with_pending_state(|state| {
                 state.bounds = room.map(|room| room.size().into());
             });

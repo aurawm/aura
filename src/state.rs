@@ -44,12 +44,13 @@ use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
+use crate::input::Scrolling;
 use crate::lock::Lock;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
-use crate::shell::{Floating, Outcome, Shell, WindowId};
+use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sound::{Knock, Sound};
 use crate::wallpaper::{Painted, Wallpaper};
 use crate::x11::X11;
@@ -148,6 +149,7 @@ pub struct Aura {
     pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// When fingers on a touchpad that carry a window moved last.
     pub carried_by_fingers: Option<f64>,
+    pub scrolling: Scrolling,
     /// Keys whose press was a binding, so clients must not see the release.
     pub captured_keys: HashSet<Keycode>,
 
@@ -279,6 +281,7 @@ impl Aura {
             focused_layer: None,
             pointer_focus: None,
             carried_by_fingers: None,
+            scrolling: Scrolling::default(),
             captured_keys: HashSet::new(),
             backend,
             stage,
@@ -386,9 +389,13 @@ impl Aura {
         (self.apps.iter()).find_map(|(id, app)| is_root(app).then_some(*id))
     }
 
-    /// Whether somebody could be looking at a window right now.
+    /// Whether somebody could be looking at a window right now, even if only for as long as
+    /// it takes to get past it.
     pub fn is_in_sight(&self, id: WindowId) -> bool {
-        self.lock.is_none() && self.shell.window(id).is_some_and(|w| w.is_visible())
+        let is_covered = |window: &shell::Window| window.is_covered();
+        self.lock.is_none()
+            && self.shell.is_around(id)
+            && !self.shell.window(id).is_some_and(is_covered)
     }
 
     /// Shows a window that has just drawn its first picture.
@@ -407,7 +414,7 @@ impl Aura {
         let size = self.shell.with_border(size.into());
         let position = plan.position;
         let floating = plan.floats.then_some(Floating { size, position });
-        let id = self.shell.open(plan.workspace, floating);
+        let id = self.shell.open(plan.cell, floating);
         let kind = Some(self.config.layout.fullscreen);
         match (plan.fullscreen, plan.asks_for_fullscreen) {
             (true, true) => self.shell.request_fullscreen(id, kind),
@@ -503,7 +510,9 @@ impl Aura {
             })
         };
         let surface_of = |id, kind| {
-            let window = self.apps.get(&id)?.window.as_ref()?;
+            // In the overview they are pictures of themselves.
+            let app = (self.apps.get(&id)).filter(|_| !self.shell.is_overview())?;
+            let window = app.window.as_ref()?;
             let contents = Point::from(self.shell.contents(id)?.min());
             let at = contents - window.geometry().loc.to_f64();
             let (surface, offset) = window.surface_under(point - at, kind)?;
@@ -535,12 +544,14 @@ impl Aura {
             })
         };
 
+        // In the overview, whatever is not a window belongs to a cell.
+        let below = |layer| (!self.shell.is_overview()).then(|| panel(layer)).flatten();
         panel(Layer::Overlay)
             .or_else(menu)
             .or_else(|| (!covered).then(|| panel(Layer::Top)).flatten())
             .or_else(window)
-            .or_else(|| panel(Layer::Bottom))
-            .or_else(|| panel(Layer::Background))
+            .or_else(|| below(Layer::Bottom))
+            .or_else(|| below(Layer::Background))
             .unwrap_or_default()
     }
 
@@ -621,7 +632,9 @@ impl Aura {
         let Some(menu) = &self.menu else {
             return;
         };
-        let is_hidden = (self.window_of(&menu.root)).is_some_and(|id| !self.is_in_sight(id));
+        let is_gone =
+            |id| self.lock.is_some() || !self.shell.window(id).is_some_and(|w| w.is_visible());
+        let is_hidden = self.window_of(&menu.root).is_some_and(is_gone);
         let is_outdone = self.demanding_panel().is_some_and(|panel| {
             *panel.wl_surface() != menu.root && Some(&panel) != menu.panel.as_ref()
         });

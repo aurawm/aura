@@ -3,6 +3,7 @@
 use std::env;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::Result;
 use smithay::backend::input::{
@@ -13,6 +14,7 @@ use smithay::backend::input::{
 use smithay::input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
 use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use smithay::reexports::rustix::process::{Pid, PidfdFlags, pidfd_open};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -20,8 +22,9 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
-use crate::geom::Vec2;
+use crate::geom::{Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
+use crate::layout::Side;
 use crate::state::{App, Aura, Under};
 
 /// Button codes from linux/input-event-codes.h.
@@ -71,9 +74,28 @@ pub fn is_installed(program: &str) -> bool {
     env::split_paths(&directories).any(|directory| directory.join(program).is_file())
 }
 
+/// How long a device that does not say when it is let go has to be quiet for that, in
+/// seconds.
+const SILENCE: f64 = 0.12;
+/// What a wheel reports for one notch.
+const NOTCH: f64 = 120.0;
+
+/// What becomes of scrolling.
+#[derive(Debug, Default)]
+pub struct Scrolling {
+    /// Whether the fingers on the touchpad pull at a workspace, or scroll in a window.
+    /// They go on with what they have started until they leave.
+    is_workspace: Option<bool>,
+    /// When a workspace was pulled last by something that does not say when it is let go.
+    pulled: Option<f64>,
+    /// How far a wheel is on its way to the next notch, to the right and down.
+    turned: Vec2,
+}
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     Action(Action),
+    Nothing,
     SwitchTerminal(i32),
     Quit,
 }
@@ -147,7 +169,7 @@ impl Aura {
             Some(Intercepted::Action(action)) => self.act(action),
             Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
             Some(Intercepted::Quit) => self.stop.stop(),
-            None => {}
+            Some(Intercepted::Nothing) | None => {}
         }
     }
 
@@ -170,15 +192,42 @@ impl Aura {
             }
         }
         let symbol = key.raw_latin_sym_or_raw_current_sym()?;
-        let action = self
-            .config
-            .binds
-            .action(symbol, modifiers, self.modifier())?;
+        let action = (self.config.binds).action(symbol, modifiers, self.modifier());
+        let Some(action) = action else {
+            return self.command_in_overview(modifiers, symbol);
+        };
         // All that is left to do while the screen is locked is to put somebody
         // in charge of the lock again.
         let allowed =
             (self.lock.as_ref()).is_none_or(|lock| lock.is_abandoned() && *action == Action::Lock);
         allowed.then(|| Intercepted::Action(action.clone()))
+    }
+
+    /// In the overview keys choose a cell. No program gets them, because none is there to
+    /// type into, unless it is a launcher.
+    fn command_in_overview(
+        &self,
+        modifiers: &ModifiersState,
+        symbol: Keysym,
+    ) -> Option<Intercepted> {
+        let is_free =
+            self.lock.is_none() && self.focused_layer.is_none() && self.demanding_panel().is_none();
+        if !self.shell.is_overview() || !is_free || symbol.is_modifier_key() {
+            return None;
+        }
+        if modifiers.ctrl || modifiers.alt || modifiers.logo {
+            return Some(Intercepted::Nothing);
+        }
+        Some(match symbol {
+            Keysym::Left | Keysym::h => Intercepted::Action(Action::Look(Side::Left)),
+            Keysym::Right | Keysym::l => Intercepted::Action(Action::Look(Side::Right)),
+            Keysym::Up | Keysym::k => Intercepted::Action(Action::Look(Side::Top)),
+            Keysym::Down | Keysym::j => Intercepted::Action(Action::Look(Side::Bottom)),
+            Keysym::Return | Keysym::KP_Enter | Keysym::Escape => {
+                Intercepted::Action(Action::Overview)
+            }
+            _ => Intercepted::Nothing,
+        })
     }
 
     fn act(&mut self, action: Action) {
@@ -218,6 +267,13 @@ impl Aura {
             Action::Resize(side) => self.shell.resize_side(side),
             Action::Workspace(index) => takes_cursor = self.shell.switch_to(index),
             Action::SendTo(index) => self.shell.send_to(index),
+            Action::Look(side) => {
+                self.shell.look_side(side);
+            }
+            Action::Overview => {
+                self.close_menu();
+                self.shell.toggle_overview();
+            }
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),
             Action::None => {}
@@ -294,14 +350,15 @@ impl Aura {
 
         let location = Point::from(to);
         let under = self.under(location);
-        self.follow(&under);
+        self.follow(&under, to);
         self.point_at(location, &under, time);
         self.needs_redraw |=
             self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
     }
 
-    /// Focuses the window under the cursor if that is wanted.
-    fn follow(&mut self, under: &Under) {
+    /// Focuses the window under the cursor if that is wanted. In the overview, one can point
+    /// at an empty cell as well.
+    fn follow(&mut self, under: &Under, cursor: Vec2) {
         // Not only when the cursor comes from another window: keys, menus, panels and new
         // windows take the focus away from one that it never leaves. Behind a launcher the
         // focus stays where the next window is meant to open.
@@ -311,6 +368,8 @@ impl Aura {
         if let Some(id) = under.window.filter(|_| follows) {
             self.shell.hover(id);
             self.focused_layer = None;
+        } else if follows && under.layer.is_none() {
+            self.shell.point_out(cursor);
         }
     }
 
@@ -379,18 +438,23 @@ impl Aura {
                 BUTTON_RIGHT if held => Some(Purpose::Resize),
                 _ => None,
             };
+            let start = |focus| GrabStartData {
+                focus,
+                button,
+                location,
+            };
+            let is_panel = under.layer.is_some();
             self.focused_layer = under
                 .layer
                 .filter(|panel| panel.can_receive_keyboard_focus());
-            if let Some(id) = under.tab.or(under.window) {
+            if self.shell.is_overview() && !is_panel {
+                if button == BUTTON_LEFT {
+                    self.grab_in_overview(under.window, start(None), serial);
+                }
+            } else if let Some(id) = under.tab.or(under.window) {
                 self.shell.focus(id);
                 if let Some(purpose) = purpose {
-                    let start = GrabStartData {
-                        focus: None,
-                        button,
-                        location,
-                    };
-                    self.grab_window(id, purpose, start, serial);
+                    self.grab_window(id, purpose, start(None), serial);
                 }
             }
         }
@@ -423,12 +487,15 @@ impl Aura {
             return;
         }
         if self.under(start.location).window != under.window {
-            self.follow(&under);
+            self.follow(&under, location.into());
         }
         self.point_at(location, &under, time);
     }
 
     fn on_axis<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) {
+        if self.pull_workspace::<B>(event) {
+            return;
+        }
         let source = event.source();
         let mut frame = AxisFrame::new(event.time_msec()).source(source);
         for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -451,6 +518,101 @@ impl Aura {
         let pointer = self.pointer.clone();
         pointer.axis(self, frame);
         pointer.frame(self);
+    }
+
+    /// With the modifier held it is the workspace that scrolls, and not what is in a
+    /// window. Says whether that is so.
+    fn pull_workspace<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) -> bool {
+        let is_held = self.modifier().is_pressed(&self.keyboard.modifier_state());
+        let amount = |axis| event.amount(axis).unwrap_or(0.0);
+        let by = vec2(amount(Axis::Horizontal), amount(Axis::Vertical));
+        let source = event.source();
+        let is_wanted = is_held && self.lock.is_none();
+        match source {
+            AxisSource::Finger => {
+                let has_ended = by == Vec2::ZERO;
+                let is_ours = *(self.scrolling.is_workspace).get_or_insert(is_wanted);
+                if has_ended {
+                    self.scrolling.is_workspace = None;
+                }
+                if is_ours {
+                    self.pull(by, event.time_msec());
+                }
+                is_ours
+            }
+            AxisSource::Continuous if is_wanted || self.scrolling.pulled.is_some() => {
+                self.pull(by, event.time_msec());
+                self.await_silence();
+                true
+            }
+            AxisSource::Wheel | AxisSource::WheelTilt if is_wanted => {
+                let steps = |axis| event.amount_v120(axis).unwrap_or(0.0) / NOTCH;
+                let steps = vec2(steps(Axis::Horizontal), steps(Axis::Vertical));
+                self.turn_wheel(steps);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Has the workspace follow by so many px. Nothing at all means that it was let go.
+    fn pull(&mut self, by: Vec2, time: u32) {
+        let now = self.time_of(time);
+        match by {
+            Vec2::ZERO => self.shell.end_scroll(now),
+            _ => self.shell.scroll(by, now),
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Lets go of the workspace once nothing has pulled at it for a while.
+    fn await_silence(&mut self) {
+        let now = self.now();
+        if self.scrolling.pulled.replace(now).is_some() {
+            return;
+        }
+        let silence = Timer::from_duration(Duration::from_secs_f64(SILENCE));
+        let waits = self.event_loop.insert_source(silence, |_, _, state| {
+            let quiet = state.now() - state.scrolling.pulled.unwrap_or_default();
+            if quiet < SILENCE {
+                return TimeoutAction::ToDuration(Duration::from_secs_f64(SILENCE - quiet));
+            }
+            state.scrolling.pulled = None;
+            state.shell.end_scroll(state.now());
+            state.needs_redraw = true;
+            TimeoutAction::Drop
+        });
+        if let Err(err) = waits {
+            warn!("cannot wait for the end of scrolling: {err}");
+            self.scrolling.pulled = None;
+            self.shell.end_scroll(now);
+        }
+    }
+
+    /// Each notch of a wheel shows the next cell. Most have only one direction, so shift
+    /// turns up and down into left and right.
+    fn turn_wheel(&mut self, mut steps: Vec2) {
+        if self.keyboard.modifier_state().shift && self.modifier() != Modifier::Shift {
+            steps = vec2(steps.y, steps.x);
+        }
+        let turned = &mut self.scrolling.turned;
+        // Whoever turns back does not have to undo first what was left over.
+        if turned.dot(steps) < 0.0 {
+            *turned = Vec2::ZERO;
+        }
+        *turned += steps;
+        let whole = vec2(turned.x.trunc(), turned.y.trunc());
+        *turned -= whole;
+        for (count, back, on) in [
+            (whole.x, Side::Left, Side::Right),
+            (whole.y, Side::Top, Side::Bottom),
+        ] {
+            let side = if count < 0.0 { back } else { on };
+            for _ in 0..count.abs() as u32 {
+                self.shell.look_side(side);
+            }
+        }
+        self.needs_redraw = true;
     }
 
     // --- touchpad ----------------------------------------------------------

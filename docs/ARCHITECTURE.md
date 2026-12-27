@@ -20,9 +20,9 @@ simulation animates anything.
 
 | Module | Owns |
 |---|---|
-| `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping |
-| `layout` | How a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go ([ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md)) |
-| `shell` | Which windows exist, on which workspace and screen, their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
+| `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping, and the way of a view from one place to another |
+| `layout` | How a cell of a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go ([ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md)) |
+| `shell` | Which windows exist, in which cell of which workspace and on which screen, what of a workspace can be seen (`view`, [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md)), their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
 | `rules` | What the configuration says about the windows of certain programs, and which windows that means |
@@ -181,6 +181,17 @@ catches up. Until it has, the picture is made of what it drew last, and what is 
 looks like the right edge of that does on average. Then the old contents turn into the new
 ones, unless somebody is pulling at an edge and wants to see what comes of it.
 
+**Cells and the camera.** A workspace has 3×3 cells as large as the screen. Each has its own
+tree, focus and fullscreen window. Slots and bodies are where they are while the
+workspace shows the cell that it looks at, so the other cells are beside the screen. When
+it looks at another cell, all of its slots and bodies are moved there at once. What takes
+time is the `Camera`: it is that much off at first, so that nothing jumps, and
+travels to the new cell like a tile to its slot. Fingers that scroll hold on to the
+camera, and the workspace always belongs to the cell that is closest to it. In the overview
+the camera steps back until all nine cells fit. The bodies do not notice any of this:
+nobody is told another size, and nothing tilts. A window in the hand is where the hand is
+on the screen, and gets a place in a workspace again when it is let go.
+
 **A window that leaves.** If its workspace is not shown any more, it goes on until it is
 out of sight, even if the next switch comes before that. Then it waits next to the screen,
 on the side it belongs to by now.
@@ -201,8 +212,10 @@ damage tracker, and waits for as long as that finds none.
 
 ## Constraints
 
-- Clicks and keys go by a window's slot, not by where its body is at the moment.
-  A window can be used before it has settled.
+- Clicks and keys go by a window's slot, not by where its body is at the moment, and by
+  where the camera will be when it is there. A window can be used before it has settled.
+- In the overview windows are pictures: programs get no clicks and no keys there, except
+  for panels.
 - A body has 4×4 particles and is drawn as one smooth surface through them, on a
   mesh fine enough for its bend. That is enough for swinging, stretching and
   wobbling, but not for folds. A window that is upright and not bent needs only

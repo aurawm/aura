@@ -33,7 +33,8 @@ impl Shell {
 
     /// Starts resizing from the corner closest to the cursor.
     pub fn begin_resize(&mut self, id: WindowId, cursor: Vec2) {
-        if self.drag.is_some() || !self.is_at_hand(id) || self.is_fullscreen(id) {
+        if self.drag.is_some() || self.is_overview || !self.is_at_hand(id) || self.is_fullscreen(id)
+        {
             return;
         }
         let window = &self.windows[&id];
@@ -62,7 +63,7 @@ impl Shell {
             Some(rect) => Grip::Floating(rect, rect),
             None => Grip::Tiled(
                 sides.map(|side| self.edge(id, side)),
-                self.workspaces[window.workspace].tree.clone(),
+                self.cells[window.cell].tree.clone(),
             ),
         }
     }
@@ -72,14 +73,14 @@ impl Shell {
             return;
         };
         let id = resize.id;
-        let index = self.windows[&id].workspace;
+        let index = self.windows[&id].cell;
         let is_seen = self.windows[&id].visible && !self.is_fullscreen(id);
         // It slips out of the hand if nobody can see any more what that does.
-        let Some(area) = self.area_of(index).filter(|_| is_seen) else {
+        let Some(area) = self.area_of(index.workspace).filter(|_| is_seen) else {
             return;
         };
         let is_as_left = match &resize.grip {
-            Grip::Tiled(_, last) => self.workspaces[index].tree == *last,
+            Grip::Tiled(_, last) => self.cells[index].tree == *last,
             Grip::Floating(_, last) => self.windows[&id].floating == Some(*last),
         };
         if !is_as_left {
@@ -92,7 +93,7 @@ impl Shell {
         let moved = cursor - resize.start;
         match &mut resize.grip {
             Grip::Tiled(edges, last) => {
-                let tree = &mut self.workspaces[index].tree;
+                let tree = &mut self.cells[index].tree;
                 for (edge, moved) in edges.iter().zip([moved.x, moved.y]) {
                     if let Some(edge) = edge {
                         tree.move_edge(edge, moved, area, self.gap);
@@ -123,10 +124,10 @@ impl Shell {
             let resized = stretched(rect, [Side::Right, Side::Bottom], step);
             self.float(id, resized.round());
         } else if let Some(edge) = self.edge(id, side)
-            && let index = self.windows[&id].workspace
-            && let Some(area) = self.area_of(index)
+            && let index = self.windows[&id].cell
+            && let Some(area) = self.area_of(index.workspace)
         {
-            let tree = &mut self.workspaces[index].tree;
+            let tree = &mut self.cells[index].tree;
             tree.move_edge(&edge, step.x + step.y, area, self.gap);
         }
         self.arrange();
@@ -135,9 +136,9 @@ impl Shell {
     /// The boundary on the given side of a tile, or the opposite one at the edge of the
     /// screen.
     fn edge(&self, id: WindowId, side: Side) -> Option<Edge> {
-        let index = self.windows[&id].workspace;
-        let area = self.area_of(index)?;
-        (self.workspaces[index].tree).edge(id, side, area, self.gap)
+        let index = self.windows[&id].cell;
+        let area = self.area_of(index.workspace)?;
+        (self.cells[index].tree).edge(id, side, area, self.gap)
     }
 }
 

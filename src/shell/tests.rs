@@ -1,3 +1,4 @@
+use super::view::{GRID, SWIPE};
 use super::*;
 use crate::config::FullscreenKind::{Pseudo, Real};
 use crate::physics::surface;
@@ -28,13 +29,24 @@ impl Desk {
         let mut shell = Shell::new(config);
         shell.add_screen("A".into(), SCREEN);
         for _ in 0..windows {
-            shell.open(0, None);
+            shell.open(shell.active_cell(), None);
         }
         let mut desk = Self {
             shell,
             cursor: Vec2::ZERO,
             now: 100.0,
         };
+        desk.wait(2.0);
+        desk
+    }
+
+    /// The same in the last cell on that side, from which there is no going on.
+    fn at_the_end(side: Side, windows: usize) -> Self {
+        let mut desk = Self::new(0);
+        while desk.shell.look_side(side) {}
+        for _ in 0..windows {
+            desk.open(None);
+        }
         desk.wait(2.0);
         desk
     }
@@ -50,7 +62,7 @@ impl Desk {
     fn open(&mut self, size: Option<Vec2>) -> WindowId {
         let position = vec2(0.5, 0.5);
         let floating = size.map(|size| Floating { size, position });
-        self.shell.open(self.shell.active_workspace(), floating)
+        self.shell.open(self.shell.active_cell(), floating)
     }
 
     fn grab(&mut self, id: u32, uv: Vec2) {
@@ -125,7 +137,9 @@ fn a_client_is_told_the_size_it_will_actually_get() {
                     desk.shell.join_side(Side::Left);
                 }
                 let floats = floating.is_some();
-                let promised = desk.shell.contents_for_new(0, floats, fullscreen);
+                let promised =
+                    desk.shell
+                        .contents_for_new(desk.shell.active_cell(), floats, fullscreen);
                 let id = desk.open(floating);
                 desk.shell.set_fullscreen(id, fullscreen);
                 let tabs = if among_tabs && !floats { 3 } else { 0 };
@@ -806,15 +820,10 @@ fn keyboard_moves_put_windows_above_each_other() {
     let lower = Rect::new(10.0, 455.0, 1580.0, 435.0);
     let mut desk = Desk::new(2);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
-    // The second time there is nothing beyond the edge.
-    for _ in 0..2 {
-        desk.shell.move_side(Side::Bottom);
-        assert_eq!(desk.slots(), [upper, lower]);
-    }
-    for _ in 0..2 {
-        desk.shell.move_side(Side::Top);
-        assert_eq!(desk.slots(), [lower, upper]);
-    }
+    desk.shell.move_side(Side::Bottom);
+    assert_eq!(desk.slots(), [upper, lower]);
+    desk.shell.move_side(Side::Top);
+    assert_eq!(desk.slots(), [lower, upper]);
     desk.shell.move_side(Side::Right);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
@@ -836,7 +845,7 @@ fn keyboard_moves_at_the_edge_go_past_what_is_beside_a_window() {
         (2, vec![Right], last),
         (3, vec![Right], last),
     ] {
-        let mut desk = Desk::new(3);
+        let mut desk = Desk::at_the_end(sides[0], 3);
         desk.shell.focus(WindowId(id));
         for side in &sides {
             desk.shell.move_side(*side);
@@ -1210,7 +1219,7 @@ fn a_resize_moves_only_the_edge_in_the_hand() {
 #[test]
 fn a_resize_goes_on_from_where_the_windows_are_by_then() {
     let changes: [fn(&mut Shell); 9] = [
-        |shell| _ = shell.open(0, None),
+        |shell| _ = shell.open(shell.active_cell(), None),
         |shell| shell.close(WindowId(1)),
         |shell| shell.close(WindowId(3)),
         |shell| _ = shell.move_side(Side::Left),
@@ -1237,7 +1246,7 @@ fn a_resize_goes_on_from_where_the_windows_are_by_then() {
 
             desk.shell.resize_to(cursor + vec2(5.0, 5.0));
             let window = desk.shell.window(WindowId(2)).unwrap();
-            let tree = &desk.shell.workspaces[0].tree;
+            let tree = &desk.shell.cells[desk.shell.view(0)].tree;
             assert_eq!(tree.contains(WindowId(2)), !window.is_floating());
             for (before, after) in before.iter().zip(desk.slots()) {
                 let by = (after.min() - before.min()).length();
@@ -1374,7 +1383,7 @@ fn keys_change_nothing_behind_a_fullscreen_window() {
 #[test]
 fn a_window_closed_out_of_sight_does_not_stay_forever() {
     let mut desk = Desk::new(2);
-    let hidden = desk.shell.open(4, None);
+    let hidden = desk.shell.open(desk.shell.view(4), None);
     desk.shell.close(hidden);
     while desk.shell.is_animating() {
         desk.wait(FRAME);
@@ -1393,6 +1402,8 @@ fn desk_with_tabs() -> Desk {
 }
 
 const WHOLE: Rect = Rect::new(10.0, 10.0, 1580.0, 880.0);
+/// How far fingers scroll for a px on the screen.
+const PULL: f64 = SWIPE / 1680.0;
 
 #[test]
 fn a_tile_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
@@ -1784,16 +1795,17 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(25), any) {
+        match (random(30), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
                 let floating = (random(3) == 0).then_some(Floating { size, position });
-                let workspace = match random(2) {
-                    0 => desk.shell.active_workspace(),
-                    _ => random(4),
+                let cell = match random(3) {
+                    0 => desk.shell.active_cell(),
+                    1 => desk.shell.view(random(4)),
+                    _ => CellId::of(random(4)).nth(random(CELLS)).unwrap(),
                 };
-                desk.shell.open(workspace, floating);
+                desk.shell.open(cell, floating);
             }
             (2, Some(id)) if ids.len() > 4 => desk.shell.close(id),
             (3, Some(id)) => desk.shell.toggle_floating(id),
@@ -1845,14 +1857,23 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
                 desk.shell.show(id);
             }
             (21, _) => desk.shell.toggle_split(),
+            (25, _) => {
+                desk.shell.look_side(sides[random(4)]);
+            }
+            (26, _) if random(3) == 0 => desk.shell.toggle_overview(),
+            (26, _) => desk.shell.point_out(point),
+            (27, _) => {
+                let by = vec2(random(900) as f64 - 450.0, random(500) as f64 - 250.0);
+                desk.shell.scroll(by * PULL, desk.now);
+            }
+            (28, _) => desk.shell.end_scroll(desk.now),
             _ => desk.wait(0.05),
         }
 
         let shell = &desk.shell;
         for (id, window) in &shell.windows {
-            let trees = (shell.workspaces.iter())
-                .filter(|ws| ws.tree.contains(*id))
-                .count();
+            let trees = CellId::all().filter(|cell| shell.cells[*cell].tree.contains(*id));
+            let trees = trees.count();
             let carried = shell
                 .drag
                 .as_ref()
@@ -1860,8 +1881,8 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             let expected = window.floating.is_none() && window.closing.is_none() && !carried;
             assert_eq!(trees, usize::from(expected), "step {step}: {id:?}");
             assert!(shell.body(*id).is_some(), "step {step}: {id:?}");
-            let focusable = (shell.workspaces.iter())
-                .filter(|ws| ws.focus.contains(id))
+            let focusable = CellId::all()
+                .filter(|cell| shell.cells[*cell].focus.contains(id))
                 .count();
             assert_eq!(
                 focusable,
@@ -1875,11 +1896,13 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
         let active = &shell.screens[shell.active_screen];
         let middle = shell.middle().expect("there is a screen");
         assert!(active.area.contains(middle), "step {step}: {middle:?}");
-        for (index, workspace) in shell.workspaces.iter().enumerate() {
+        for index in CellId::all() {
+            let (cell, workspace) = (&shell.cells[index], &shell.workspaces[index.workspace]);
             let on_screen = workspace.screen < shell.screens.len()
-                && shell.screens[workspace.screen].workspace == index;
-            for (ids, _) in workspace.tree.arrange(SCREEN, 0.0) {
-                let shown = workspace.shown(ids);
+                && shell.screens[workspace.screen].workspace == index.workspace
+                && (shell.is_overview || workspace.view == index);
+            for (ids, _) in cell.tree.arrange(SCREEN, 0.0) {
+                let shown = cell.shown(ids);
                 most_tabs = most_tabs.max(ids.len());
                 for id in ids.iter().filter(|id| !shell.is_dragging(**id)) {
                     let window = &shell.windows[id];
@@ -1893,21 +1916,39 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
                     assert_eq!(tabs, expected, "step {step}: {id:?}");
                 }
             }
-            if let Some(Fullscreen { id, .. }) = workspace.fullscreen {
+            if let Some(Fullscreen { id, .. }) = cell.fullscreen {
                 let covered = shell.windows[&id].covered;
                 assert!(!covered, "step {step}: {id:?} is fullscreen");
             }
         }
         for index in 0..WORKSPACES {
             let used = (shell.windows.values())
-                .any(|window| window.workspace == index && window.closing.is_none());
+                .any(|window| window.cell.workspace == index && window.closing.is_none());
             assert_eq!(shell.workspace(index).is_empty, !used, "step {step}");
         }
     }
     desk.shell.end_drag(desk.now);
     desk.shell.end_resize();
+    desk.shell.end_scroll(desk.now);
+    if desk.shell.is_overview() {
+        desk.shell.toggle_overview();
+    }
     desk.wait(8.0);
     desk.assert_at_rest();
+    for workspace in 0..WORKSPACES {
+        assert!(desk.shell.camera(workspace).is_plain());
+    }
+    for (id, window) in &desk.shell.windows {
+        let area = desk.shell.area_around(window.cell.workspace);
+        let is_there = window.slot.overlaps(area);
+        assert!(is_there || !window.visible, "{id:?} is not on its screen");
+        // One that floats may stick out, but not from a cell further away.
+        let is_tile = window.floating.is_none();
+        assert!(
+            !is_there || window.visible || window.covered || !is_tile,
+            "{id:?}"
+        );
+    }
     most_tabs
 }
 
@@ -1915,7 +1956,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
 fn a_window_can_open_out_of_sight() {
     let mut desk = Desk::new(2);
     let before = desk.slots();
-    let there = desk.shell.open(3, None);
+    let there = desk.shell.open(desk.shell.view(3), None);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     assert_eq!(desk.shell.active_workspace(), 0);
     assert_eq!(desk.slots()[..2], before);
@@ -1928,7 +1969,9 @@ fn a_window_can_open_out_of_sight() {
 
     let position = vec2(1.0, 0.0);
     let size = vec2(400.0, 300.0);
-    let floating = desk.shell.open(3, Some(Floating { size, position }));
+    let floating = desk
+        .shell
+        .open(desk.shell.view(3), Some(Floating { size, position }));
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     desk.shell.switch_to(3);
     assert_eq!(desk.shell.focused(), Some(floating));
@@ -1955,7 +1998,7 @@ fn a_window_appears_and_disappears_gradually() {
     assert!(desk.now < 102.2, "took until {}", desk.now);
     // Nobody waits for one that opens out of sight, and it is all there when
     // somebody goes to look.
-    let hidden = desk.shell.open(4, None);
+    let hidden = desk.shell.open(desk.shell.view(4), None);
     assert_eq!(opacity(&desk, hidden), Some(1.0));
     // One that is closed at once does not become more visible before it goes.
     let id = desk.open(None);
@@ -1974,7 +2017,7 @@ fn a_window_that_opens_on_another_screen_leaves_the_focus_alone() {
     let right = SCREEN.translated(vec2(1600.0, 0.0));
     desk.shell.add_screen("B".into(), right);
     let there = desk.shell.workspaces.iter().position(|w| w.screen == 1);
-    let id = desk.shell.open(there.unwrap(), None);
+    let id = desk.shell.open(desk.shell.view(there.unwrap()), None);
     assert!(desk.shell.window(id).unwrap().is_visible());
     assert_eq!(desk.slot(2), right.inset(10.0));
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
@@ -1987,14 +2030,15 @@ fn a_floating_window_opens_on_the_screen_whatever_its_size() {
     for (size, at) in [(vec2(300.0, 200.0), 0.0), (vec2(4000.0, 2000.0), 1.0)] {
         let mut desk = Desk::new(0);
         let position = vec2(at, at);
-        desk.shell.open(0, Some(Floating { size, position }));
+        desk.shell
+            .open(desk.shell.view(0), Some(Floating { size, position }));
         assert!(SCREEN.contains(desk.slot(1).min()), "{size:?}");
     }
 }
 
 #[test]
 fn the_cursor_has_a_place_to_go_to_with_the_focus() {
-    let mut desk = Desk::new(2);
+    let mut desk = Desk::at_the_end(Side::Left, 2);
     let middle = |desk: &Desk| desk.shell.middle().unwrap();
     assert!(desk.shell.focus_side(Side::Left));
     assert_eq!(middle(&desk), LEFT.center());
@@ -2012,10 +2056,10 @@ fn the_cursor_has_a_place_to_go_to_with_the_focus() {
     // One that is mostly out of sight.
     let floating = desk.open(Some(vec2(400.0, 300.0)));
     for _ in 0..20 {
-        desk.shell.move_side(Side::Right);
+        desk.shell.move_side(Side::Left);
     }
     assert_eq!(desk.shell.focused(), Some(floating));
-    assert_eq!(middle(&desk), vec2(1599.0, 450.0));
+    assert_eq!(middle(&desk), vec2(0.0, 450.0));
 
     // Another screen without any windows.
     let next = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
@@ -2075,12 +2119,15 @@ fn a_dialog_gives_the_focus_back_to_where_it_came_from() {
     desk.shell.hover(WindowId(1));
     let size = vec2(300.0, 200.0);
     let position = vec2(0.9, 0.5);
-    let dialog = desk.shell.open(0, Some(Floating { size, position }));
+    let dialog = desk
+        .shell
+        .open(desk.shell.view(0), Some(Floating { size, position }));
     desk.shell.close(dialog);
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
 
     // Whoever sends it away goes on with what was behind it.
-    desk.shell.open(0, Some(Floating { size, position }));
+    desk.shell
+        .open(desk.shell.view(0), Some(Floating { size, position }));
     desk.shell.send_to(4);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
 }
@@ -2143,11 +2190,459 @@ fn keys_lose_no_window_while_every_screen_is_off() {
         }
         desk.shell.add_screen("A".into(), SCREEN);
         for id in [WindowId(1), WindowId(2)] {
-            let index = desk.shell.window(id).unwrap().workspace;
-            let workspace = &desk.shell.workspaces[index];
-            assert!(workspace.focus.contains(&id));
+            let cell = &desk.shell.cells[desk.shell.window(id).unwrap().cell];
+            assert!(cell.focus.contains(&id));
             let is_tile = !desk.shell.window(id).unwrap().is_floating();
-            assert_eq!(workspace.tree.contains(id), is_tile);
+            assert_eq!(cell.tree.contains(id), is_tile);
         }
     }
+}
+
+// --- cells, scrolling and the overview -------------------------------------
+
+/// Where a window can be seen, however its workspace is looked at.
+fn on_screen(desk: &Desk, id: u32) -> Rect {
+    let nodes = desk.shell.seen(WindowId(id)).unwrap();
+    let (min, max) = (nodes[0], nodes[nodes.len() - 1]);
+    Rect::from_min_size(min, max - min)
+}
+
+/// Windows 1 and 2 are in the cell in the middle, and 3 is in the one to the right of it,
+/// which is the one that can be seen.
+fn desk_with_two_cells() -> Desk {
+    let mut desk = Desk::new(2);
+    assert!(desk.shell.look_side(Side::Right));
+    desk.open(None);
+    desk.wait(2.0);
+    desk
+}
+
+#[test]
+fn every_workspace_has_nine_cells_that_are_tiled_for_themselves() {
+    let mut desk = Desk::new(0);
+    let sides = [Side::Left, Side::Top, Side::Right, Side::Bottom];
+    // Once around the one in the middle.
+    let around = [
+        Side::Top,
+        Side::Right,
+        Side::Bottom,
+        Side::Bottom,
+        Side::Left,
+        Side::Left,
+        Side::Top,
+        Side::Top,
+    ];
+    desk.open(None);
+    for (count, side) in around.into_iter().enumerate() {
+        assert!(desk.shell.look_side(side));
+        assert_eq!(desk.shell.focused(), None);
+        let id = desk.open(None);
+        assert_eq!(desk.shown(), [count as u32 + 2]);
+        assert_eq!(desk.shell.window(id).unwrap().slot(), WHOLE);
+    }
+    desk.wait(2.0);
+    desk.assert_at_rest();
+    let summary = desk.shell.workspace(0);
+    assert!(summary.is_shown && !summary.is_empty);
+    for side in sides {
+        let ends = (0..5).filter(|_| desk.shell.look_side(side)).count();
+        assert!(ends < GRID, "there is an end on every side");
+    }
+}
+
+#[test]
+fn looking_around_moves_everything_as_one() {
+    let mut desk = desk_with_two_cells();
+    assert_eq!(on_screen(&desk, 3), WHOLE);
+    desk.shell.look_side(Side::Left);
+    assert_eq!(
+        desk.slots(),
+        [LEFT, RIGHT, WHOLE.translated(vec2(1680.0, 0.0))]
+    );
+    assert_eq!(desk.shown(), [1, 2], "clicks go by where windows belong");
+    let mut last = -1680.0;
+    for frame in 0..60 {
+        let x = on_screen(&desk, 1).x - LEFT.x;
+        assert!(x >= last, "frame {frame}: {x} after {last}");
+        assert!((on_screen(&desk, 2).x - RIGHT.x - x).abs() < 1e-6);
+        assert!((on_screen(&desk, 3).x - WHOLE.x - 1680.0 - x).abs() < 1e-6);
+        if frame == 0 {
+            assert_eq!(x, -1680.0, "nothing jumps");
+        }
+        // What passes by has to be drawn.
+        for id in 1..=3 {
+            let is_seen = on_screen(&desk, id).overlaps(SCREEN);
+            assert!(!is_seen || desk.shell.is_around(WindowId(id)), "{id}");
+        }
+        last = x;
+        desk.wait(FRAME);
+    }
+    desk.assert_at_rest();
+    assert_eq!(on_screen(&desk, 1), LEFT);
+    assert!(!desk.shell.is_around(WindowId(3)));
+}
+
+#[test]
+fn fingers_pull_a_workspace_which_then_goes_on_to_a_cell() {
+    // How far they pull, how fast, and how many cells further that is.
+    for (by, seconds, expected) in [
+        (vec2(300.0, 0.0), 0.5, vec2(0.0, 0.0)),
+        (vec2(1000.0, 0.0), 0.5, vec2(1.0, 0.0)),
+        (vec2(-1000.0, 40.0), 0.5, vec2(-1.0, 0.0)),
+        (vec2(500.0, 0.0), 0.1, vec2(1.0, 0.0)),
+        (vec2(60.0, 560.0), 0.5, vec2(0.0, 1.0)),
+        (vec2(900.0, -600.0), 0.3, vec2(1.0, -1.0)),
+        // Not further than one, however hard.
+        (vec2(800.0, 0.0), 0.05, vec2(1.0, 0.0)),
+    ] {
+        let mut desk = Desk::new(2);
+        let start = desk.shell.view(0).place();
+        let frames = (seconds / FRAME).ceil();
+        for _ in 0..frames as u32 {
+            desk.shell.scroll(by * PULL / frames, desk.now);
+            desk.wait(FRAME);
+        }
+        let seen = LEFT.min() - on_screen(&desk, 1).min();
+        assert!((seen - by).length() < 1e-6, "{seen:?} for {by:?}");
+        // Holding still is not letting go.
+        if seconds > 0.4 {
+            desk.wait(0.5);
+            assert_eq!(LEFT.min() - on_screen(&desk, 1).min(), seen);
+            assert!(!desk.shell.is_animating());
+        }
+        desk.shell.end_scroll(desk.now);
+        assert_eq!(desk.shell.view(0).place() - start, expected, "{by:?}");
+        desk.wait(2.0);
+        desk.assert_at_rest();
+        assert!(desk.shell.camera(0).is_plain());
+    }
+}
+
+#[test]
+fn a_workspace_gives_a_little_beyond_its_last_cell() {
+    let mut desk = Desk::at_the_end(Side::Left, 1);
+    for _ in 0..40 {
+        desk.shell.scroll(vec2(-100.0, 0.0) * PULL, desk.now);
+        desk.wait(FRAME);
+    }
+    let x = on_screen(&desk, 1).x - WHOLE.x;
+    assert!((50.0..250.0).contains(&x), "{x}");
+    // The way back begins at once.
+    desk.shell.scroll(vec2(600.0, 0.0) * PULL, desk.now);
+    assert!(on_screen(&desk, 1).x < WHOLE.x + 40.0);
+    desk.wait(0.2);
+    desk.shell.end_scroll(desk.now);
+    desk.wait(2.0);
+    assert_eq!(on_screen(&desk, 1), WHOLE);
+}
+
+#[test]
+fn keys_go_on_to_the_next_cell() {
+    let mut desk = desk_with_two_cells();
+    let next_door = desk.shell.active_cell();
+    // The focus goes where a window is, and there to the one that is closest.
+    assert!(desk.shell.focus_side(Side::Left));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    assert!(!desk.shell.focus_side(Side::Top));
+    assert_eq!(desk.shell.active_cell(), desk.shell.view(0));
+    assert!(desk.shell.focus_side(Side::Right));
+    assert_eq!(desk.shell.active_cell(), next_door);
+    assert!(!desk.shell.focus_side(Side::Right), "there is nothing");
+    assert_eq!(desk.shell.focused(), Some(WindowId(3)));
+
+    // From an empty cell, over another empty one.
+    desk.shell.look_side(Side::Top);
+    assert_eq!(desk.shell.focused(), None);
+    assert!(desk.shell.focus_side(Side::Bottom));
+    assert_eq!(desk.shell.focused(), Some(WindowId(3)));
+    desk.shell.focus_side(Side::Left);
+    desk.shell.look_side(Side::Left);
+    desk.wait(2.0);
+    assert!(desk.shell.focus_side(Side::Right));
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+
+    // A window goes on once there is nothing left on its way, even to where nothing is.
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.shell.active_cell(), next_door);
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    desk.wait(2.0);
+    assert_eq!(desk.slots()[1..], [LEFT, RIGHT], "it comes in on the left");
+    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left);
+    assert_eq!(desk.shown(), [2]);
+    desk.shell.move_side(Side::Left);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(2), WHOLE, "this is where the workspace ends");
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_tile_that_goes_to_the_next_cell_never_leaves_the_screen() {
+    let mut desk = Desk::new(1);
+    desk.shell.move_side(Side::Right);
+    for _ in 0..60 {
+        // It is as large there, so all that moves is what is behind it.
+        let (body, camera) = (desk.shell.body(WindowId(1)).unwrap(), desk.shell.camera(0));
+        let off = (camera.show(body.center()) - WHOLE.center()).length();
+        assert!(off < 5.0, "{off}");
+        desk.wait(FRAME);
+    }
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_floating_window_goes_on_to_the_next_cell_when_most_of_it_is_over_the_edge() {
+    let mut desk = Desk::new(1);
+    let id = desk.open(Some(vec2(400.0, 300.0)));
+    let start = desk.shell.active_cell();
+    let mut presses = 0;
+    while desk.shell.active_cell() == start {
+        desk.shell.move_side(Side::Right);
+        presses += 1;
+        assert!(presses < 30);
+    }
+    assert_eq!(presses, 17, "from the middle to the edge");
+    assert_eq!(desk.shell.focused(), Some(id));
+    desk.wait(2.0);
+    let slot = desk.slot(id.0);
+    assert!(slot.overlaps(SCREEN) && slot.x < 0.0, "{slot:?}");
+    desk.assert_at_rest();
+}
+
+#[test]
+fn the_overview_shows_all_cells_and_goes_to_the_one_that_is_picked() {
+    let mut desk = desk_with_two_cells();
+    desk.shell.set_fullscreen(WindowId(3), Some(Real));
+    assert_eq!(desk.shell.covering(0), Some(WindowId(3)));
+    desk.shell.toggle_overview();
+    assert_eq!(desk.shell.covering(0), None);
+    desk.wait(2.0);
+    assert!(!desk.shell.is_animating());
+    let (cells, far) = desk.shell.cells_seen(0).unwrap();
+    assert_eq!(far, 1.0);
+    for (i, (cell, is_chosen)) in cells.iter().enumerate() {
+        assert_eq!(SCREEN.nearest(cell.min()), cell.min(), "{cell:?}");
+        assert!(SCREEN.contains(cell.max()), "{cell:?}");
+        assert!(!cells[..i].iter().any(|(other, _)| other.overlaps(*cell)));
+        assert_eq!(*is_chosen, i == 5);
+    }
+    // Every window can be seen in its cell, as it is but smaller.
+    for (id, cell) in [(1, 4), (2, 4), (3, 5)] {
+        let seen = on_screen(&desk, id);
+        assert!(cells[cell].0.inset(-0.1).contains(seen.min()), "{id}");
+        assert!(cells[cell].0.inset(-0.1).contains(seen.max()), "{id}");
+        assert_eq!(desk.shell.window_at(seen.center()), Some(WindowId(id)));
+        assert!((seen.w / seen.h - desk.slot(id).w / desk.slot(id).h).abs() < 1e-9);
+    }
+    assert_eq!(desk.shown(), [1, 2, 3]);
+
+    // Pointing at an empty cell chooses it, and at a window as well.
+    desk.shell.point_out(cells[6].0.center());
+    assert!(desk.shell.cells_seen(0).unwrap().0[6].1);
+    assert_eq!(desk.shell.focused(), None);
+    assert!(!desk.shell.is_animating(), "nothing has moved");
+    desk.shell.focus(WindowId(1));
+    let before = on_screen(&desk, 1);
+    desk.shell.toggle_overview();
+    assert!((on_screen(&desk, 1).min() - before.min()).length() < 1e-6);
+    desk.wait(2.0);
+    assert_eq!(on_screen(&desk, 1), LEFT);
+    assert_eq!(desk.shown(), [1, 2]);
+    assert_eq!(desk.shell.cells_seen(0), None);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn the_overview_leaves_room_for_bars() {
+    let mut desk = Desk::new(1);
+    let usable = Rect::new(0.0, 40.0, 1600.0, 860.0);
+    desk.shell.update_screen("A", SCREEN, usable);
+    desk.shell.toggle_overview();
+    desk.wait(2.0);
+    for (cell, _) in desk.shell.cells_seen(0).unwrap().0 {
+        assert!(usable.contains(cell.min()) && usable.contains(cell.max()));
+    }
+}
+
+#[test]
+fn a_window_is_carried_to_another_cell_in_the_overview() {
+    for floats in [false, true] {
+        let mut desk = desk_with_two_cells();
+        if floats {
+            desk.shell.toggle_floating(WindowId(3));
+        }
+        desk.shell.toggle_overview();
+        desk.wait(2.0);
+        let (cells, _) = desk.shell.cells_seen(0).unwrap();
+        desk.cursor = on_screen(&desk, 3).center();
+        let before = on_screen(&desk, 3);
+        desk.shell.begin_drag(WindowId(3), desk.cursor, desk.now);
+        assert!((on_screen(&desk, 3).min() - before.min()).length() < 1e-6);
+        desk.move_to(cells[1].0.center(), 0.5);
+        desk.wait(0.3);
+        let carried = on_screen(&desk, 3);
+        assert!(
+            (carried.center() - desk.cursor).length() < 30.0,
+            "{carried:?}"
+        );
+        assert!(
+            carried.w < 500.0,
+            "it is as small as the others: {carried:?}"
+        );
+        assert!(
+            desk.shell.cells_seen(0).unwrap().0[1].1,
+            "it would go there"
+        );
+        assert!(!desk.shell.cells_seen(0).unwrap().0[5].1);
+        desk.shell.end_drag(desk.now);
+        let dropped = on_screen(&desk, 3);
+        assert!((carried.min() - dropped.min()).length() < 1e-6, "no jump");
+        desk.wait(2.0);
+        assert!(
+            cells[1].0.contains(on_screen(&desk, 3).center()),
+            "{floats}"
+        );
+        assert!(desk.shell.cells_seen(0).unwrap().0[1].1, "it is chosen now");
+        desk.shell.toggle_overview();
+        desk.wait(2.0);
+        assert_eq!(desk.shown(), [3]);
+        assert_eq!(
+            desk.shell.window(WindowId(3)).unwrap().is_floating(),
+            floats
+        );
+        if !floats {
+            assert_eq!(desk.slot(3), WHOLE);
+        }
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
+fn a_window_in_the_hand_comes_along_when_the_workspace_scrolls() {
+    let mut desk = Desk::new(2);
+    desk.grab(2, vec2(0.5, 0.5));
+    // Even one that still clings to its slot.
+    desk.shell.look_side(Side::Bottom);
+    for _ in 0..40 {
+        let held = on_screen(&desk, 2);
+        assert!(held.contains(desk.cursor), "{held:?}");
+        desk.wait(FRAME);
+    }
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert_eq!(desk.shown(), [2]);
+    assert_eq!(desk.slot(2), WHOLE);
+    desk.shell.look_side(Side::Top);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(1), WHOLE, "the other one has the room to itself");
+    desk.assert_at_rest();
+}
+
+#[test]
+fn another_workspace_takes_the_place_of_all_that_can_be_seen() {
+    for overview in [false, true] {
+        let mut desk = desk_with_two_cells();
+        let there = desk.shell.open(desk.shell.view(1), None);
+        if overview {
+            desk.shell.toggle_overview();
+        } else {
+            // On the way from one cell to the other both can be seen.
+            desk.shell.look_side(Side::Left);
+        }
+        desk.wait(if overview { 2.0 } else { 0.1 });
+        desk.shell.switch_to(1);
+        let mut last: Vec<_> = (1..=4).map(|id| on_screen(&desk, id).x).collect();
+        for _ in 0..90 {
+            desk.wait(FRAME);
+            for id in 1..=4 {
+                let (seen, last) = (on_screen(&desk, id), &mut last[id as usize - 1]);
+                let is_drawn = desk.shell.is_around(WindowId(id));
+                let is_near = seen.overlaps(SCREEN) || *last > -1600.0 && *last < 1600.0;
+                if is_drawn && is_near {
+                    assert!((seen.x - *last).abs() < 500.0, "{id} jumped");
+                }
+                *last = seen.x;
+            }
+        }
+        assert_eq!(desk.shown(), [there.0]);
+        for id in 1..=3 {
+            assert!(!desk.shell.is_around(WindowId(id)), "{id} is still there");
+        }
+        assert!(on_screen(&desk, there.0).overlaps(SCREEN));
+        if overview {
+            desk.shell.toggle_overview();
+            desk.wait(2.0);
+        }
+        desk.assert_at_rest();
+    }
+}
+
+#[test]
+fn a_window_is_shown_in_whatever_cell_it_is() {
+    let mut desk = desk_with_two_cells();
+    desk.shell.show(WindowId(1));
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    desk.wait(2.0);
+    assert_eq!(on_screen(&desk, 1), LEFT);
+    // From another workspace it comes like any other, and does not scroll meanwhile.
+    desk.shell.switch_to(4);
+    desk.wait(2.0);
+    desk.shell.show(WindowId(3));
+    assert!(on_screen(&desk, 3).y == WHOLE.y);
+    desk.wait(2.0);
+    assert_eq!(on_screen(&desk, 3), WHOLE);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn each_screen_looks_at_a_cell_of_its_own() {
+    let mut desk = Desk::new(1);
+    let area = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), area);
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    let there = desk.open(None);
+    assert!(desk.shell.look_side(Side::Right));
+    let next = desk.open(None);
+    desk.wait(2.0);
+    assert_eq!(on_screen(&desk, 1), WHOLE);
+    assert_eq!(on_screen(&desk, next.0), area.inset(10.0));
+    assert!(!desk.shell.is_around(there));
+
+    // In the overview each has its own, and a window goes from one to the other.
+    desk.shell.toggle_overview();
+    desk.wait(2.0);
+    let [here, over_there] = [0, 1].map(|screen| desk.shell.cells_seen(screen).unwrap().0);
+    assert!(area.contains(on_screen(&desk, there.0).center()));
+    desk.cursor = on_screen(&desk, 1).center();
+    desk.shell.begin_drag(WindowId(1), desk.cursor, desk.now);
+    desk.move_to(over_there[0].0.center(), 0.5);
+    desk.wait(0.2);
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert!(over_there[0].0.contains(on_screen(&desk, 1).center()));
+    assert!(
+        !here
+            .iter()
+            .any(|(cell, _)| cell.contains(on_screen(&desk, 1).center()))
+    );
+    desk.shell.toggle_overview();
+    desk.wait(2.0);
+    assert_eq!(desk.slot(1), area.inset(10.0));
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_workspace_that_is_left_while_fingers_pull_at_it_still_goes_to_a_cell() {
+    let mut desk = Desk::new(2);
+    desk.shell.scroll(vec2(300.0, -90.0) * PULL, desk.now);
+    desk.wait(FRAME);
+    let before = on_screen(&desk, 1);
+    desk.shell.switch_to(1);
+    assert_eq!(on_screen(&desk, 1), before, "nothing jumps");
+    desk.shell.end_scroll(desk.now);
+    desk.wait(2.0);
+    assert!(desk.shell.camera(0).is_plain());
+    desk.assert_at_rest();
 }

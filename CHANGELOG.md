@@ -97,7 +97,7 @@ headings that have no entries for a release.
   window is clicked, which gets the focus at once.
 - The cursor moves along with its monitor when monitors are rearranged, and goes to the
   focused window when its monitor is unplugged.
-- Nine workspaces, floating and fullscreen windows, and key bindings to focus,
+- Ten workspaces, floating and fullscreen windows, and key bindings to focus,
   move and resize them. An empty workspace opens on the monitor from which you send a
   window there. A floating window always stays within reach, whether you or its program
   change its size or place.
@@ -112,6 +112,12 @@ headings that have no entries for a release.
   aura without any setup when it has the screen to itself.
 - Bars, launchers, wallpapers and notifications through the layer-shell protocol,
   clipboard managers, and input methods such as fcitx5.
+- Every workspace is three screens wide and three high. `mod` and scrolling moves around
+  in it: it follows two fingers and stops at a screen, and a mouse wheel goes from one to
+  the next. So do the new action `look` with `mod+ctrl` and the arrow keys, and `focus`
+  and `move` at the edge of a screen.
+- An overview shows all nine screens of a workspace, with `mod+o`. Click one to go there, or
+  drag a window from one to another.
 - Bars such as waybar show the workspaces of each monitor and switch between them.
 - X11 programs, if xwayland-satellite 0.7 or newer is installed. It starts
   together with the first of them.

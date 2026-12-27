@@ -18,7 +18,7 @@ use crate::rules::{self, Rule};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../resources/config.toml");
 
-pub const WORKSPACES: usize = 9;
+pub const WORKSPACES: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
@@ -469,6 +469,9 @@ pub enum Action {
     /// Workspaces are counted from zero internally.
     Workspace(usize),
     SendTo(usize),
+    /// Shows the next cell of the workspace on that side.
+    Look(Side),
+    Overview,
     Reload,
     Quit,
     None,
@@ -512,6 +515,7 @@ impl FromStr for Action {
             "move" => return Ok(Self::Move(side()?)),
             "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
+            "look" => return Ok(Self::Look(side()?)),
             "workspace" => return Ok(Self::Workspace(workspace()?)),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
             "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
@@ -523,6 +527,7 @@ impl FromStr for Action {
             "toggle-split" => Self::ToggleSplit,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,
+            "overview" => Self::Overview,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
             "none" => Self::None,
@@ -845,6 +850,20 @@ mod tests {
     }
 
     #[test]
+    fn every_workspace_and_every_cell_has_a_key() {
+        let binds = Binds::default();
+        let logo = pressed(false, false, false, true);
+        let action = |key| binds.action(key, &logo, Modifier::Super).cloned();
+        assert_eq!(action(Keysym::_1), Some(Action::Workspace(0)));
+        assert_eq!(action(Keysym::_0), Some(Action::Workspace(WORKSPACES - 1)));
+        assert_eq!(action(Keysym::o), Some(Action::Overview));
+        let held = pressed(true, false, false, true);
+        let action = |key| binds.action(key, &held, Modifier::Super).cloned();
+        assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));
+        assert_eq!(action(Keysym::Right), Some(Action::Look(Side::Right)));
+    }
+
+    #[test]
     fn mistakes_are_reported_and_not_ignored() {
         for (text, expected) in [
             ("[physics.jelly]\nfrequncy = 3", "frequncy"),
@@ -867,8 +886,9 @@ mod tests {
             ),
             ("[binds]\n\"mod+nokey\" = \"close\"", "nokey"),
             ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
-            ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 9"),
+            ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 10"),
             ("[binds]\n\"mod+x\" = \"focus sideways\"", "needs a side"),
+            ("[binds]\n\"mod+x\" = \"look\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"close all\"", "takes no argument"),
             (
                 "[binds]\n\"mod+x\" = \"toggle-fullscreen half\"",

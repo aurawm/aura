@@ -14,10 +14,11 @@ so what happens follows from how you move it. If you prefer jelly to glass, six
 lines in the [configuration](#configuration) make windows stretch, swing from the
 cursor, squash and bounce.
 
-The rest of the time aura is a keyboard-driven tiling window manager with
-workspaces, tabs, floating and fullscreen windows, several monitors, and support
-for the usual bars, launchers and input methods. It is for people who like tiling
-but want moving a window to feel like something.
+The rest of the time aura is a keyboard-driven tiling window manager with ten
+workspaces that are each three screens wide and three high, an overview of them,
+tabs, floating and fullscreen windows, several monitors, and support for the usual
+bars, launchers and input methods. It is for people who like tiling but want moving
+a window to feel like something.
 
 [docs/STATUS.md](docs/STATUS.md) says what works, how that was checked, and what
 is missing.
@@ -89,7 +90,9 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+space`, `mod+q` | float, close |
 | `mod+f` | fill the screen, but keep bars, margin and border |
 | `mod+shift+f` | give the window the whole screen |
-| `mod+1` to `9` | show a workspace, with `shift` send the window there |
+| `mod+1` to `0` | show one of ten workspaces, with `shift` send the window there |
+| `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
+| `mod+o` | see all nine: click one to go there, drag a window to another |
 | `mod+shift+escape` | lock the screen |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
 
@@ -124,6 +127,16 @@ The file explains every option. `[physics]` is about how windows feel, and
   `mod+shift+j` and `k` put a window below or above the one beside it, and `h` and `l` put
   it beside the one above or below it. Press again at the edge of the screen, and it goes
   past what is next to it there, up to the whole width or height.
+- Every workspace is three screens wide and three high, and each of these nine screens has
+  tiles of its own. You start in the middle. Hold `mod` and scroll with two fingers: the
+  workspace follows them and stops at a screen when you let go. Each notch of a mouse
+  wheel goes one screen up or down, and with `shift` to the left or right.
+- `mod` and a direction goes on to the next of these screens that has a window, once there
+  is none left on this one. With `shift`, the window goes on to the next screen when there
+  is nothing left to go past.
+- In the overview, `mod+o`, the arrow keys choose a screen as well, and `return` or
+  `escape` goes there. A window that you carry can also be taken along: scroll while you
+  hold it.
 - A tile that you hold over the middle of another one for half a second makes that one
   darker: let go now, and both share the place, with a tab for each. If you let go
   earlier, or elsewhere, it is divided. Windows that have tabs already do not make you
