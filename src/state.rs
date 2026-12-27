@@ -33,7 +33,7 @@ use smithay::utils::{
 };
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
-use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+use smithay::wayland::shell::wlr_layer::Layer;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{debug, info, warn};
@@ -45,7 +45,7 @@ use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, is_mapped};
 use crate::lock::Lock;
-use crate::panels::Panels;
+use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
@@ -477,10 +477,11 @@ impl Aura {
             };
         }
 
+        let covered = self.shell.covering(index).is_some();
         let panel = |layer| {
             let panels = layer_map_for_output(output);
             let origin = Point::from(screen.area.min());
-            panels.layers_on(layer).rev().find_map(|panel| {
+            shown_in(&panels, layer, covered).find_map(|panel| {
                 let at = origin + panels.layer_geometry(panel)?.loc.to_f64();
                 let (surface, offset) = panel.surface_under(point - at, WindowSurfaceType::ALL)?;
                 Some(Under {
@@ -523,7 +524,6 @@ impl Aura {
             })
         };
 
-        let covered = self.shell.covering(index).is_some();
         panel(Layer::Overlay)
             .or_else(menu)
             .or_else(|| (!covered).then(|| panel(Layer::Top)).flatten())
@@ -567,14 +567,8 @@ impl Aura {
         self.outputs.iter().find_map(|output| {
             let panels = layer_map_for_output(output);
             [Layer::Overlay, Layer::Top].into_iter().find_map(|layer| {
-                panels
-                    .layers_on(layer)
-                    .rev()
-                    .find(|panel| {
-                        panel.cached_state().keyboard_interactivity
-                            == KeyboardInteractivity::Exclusive
-                            && is_mapped(panel.wl_surface())
-                    })
+                (panels.layers_on(layer).rev())
+                    .find(|panel| is_demanding(panel))
                     .cloned()
             })
         })

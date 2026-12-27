@@ -135,7 +135,9 @@ waves and nothing tilts: it is drawn into place from the edge of the screen it i
 grows. When it is taken away its last picture goes the same way back. They are frosted
 glass where they are transparent, but not where there is hardly anything, such as in the
 shadow around a menu. What covers the whole screen is left alone, because it may be there
-to select a part of it, and so are panels below the windows.
+to select a part of it, and so are panels below the windows. Real fullscreen hides the
+layer that most launchers are on. While one of them has the keyboard it counts as a part
+of the layer above, for the eye as well as for the cursor (`shown_in` in `panels`).
 
 **A wallpaper.** A thread reads the file, brings the picture to the exact size of the
 output and hands it over. Until then the last one stays, or the background colour. There

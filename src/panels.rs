@@ -8,11 +8,11 @@
 //! belongs all the time.
 
 use smithay::desktop::utils::bbox_from_surface_tree;
-use smithay::desktop::{PopupKind, PopupManager, layer_map_for_output};
+use smithay::desktop::{LayerMap, LayerSurface, PopupKind, PopupManager, layer_map_for_output};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Rectangle};
-use smithay::wayland::shell::wlr_layer::{Anchor, Layer};
+use smithay::wayland::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::is_mapped;
@@ -267,6 +267,28 @@ fn entrance(anchor: Anchor, size: Vec2) -> Entrance {
     }
 }
 
+/// Whether a panel wants every key while it is there, such as a launcher.
+pub fn is_demanding(panel: &LayerSurface) -> bool {
+    panel.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+        && is_mapped(panel.wl_surface())
+}
+
+/// The panels in a layer, front to back. On a screen that is `covered` by a window one
+/// cannot see the top layer. A panel there that gets every key counts as an overlay then,
+/// or nobody would know where the keys go.
+pub fn shown_in(
+    panels: &LayerMap,
+    layer: Layer,
+    covered: bool,
+) -> impl Iterator<Item = &LayerSurface> {
+    let is_raised =
+        move |panel: &&LayerSurface| covered && panel.layer() == Layer::Top && is_demanding(panel);
+    let own = panels.layers_on(layer).rev();
+    let top = panels.layers_on(Layer::Top).rev();
+    own.filter(move |panel| !is_raised(panel))
+        .chain(top.filter(move |panel| layer == Layer::Overlay && is_raised(panel)))
+}
+
 impl Aura {
     /// Lets panels and menus come and go. Returns whether any of them is still moving.
     pub fn animate_panels(&mut self, dt: f64) -> bool {
@@ -296,9 +318,10 @@ impl Aura {
             return;
         };
         let area = self.shell.screens()[screen].area;
+        let covered = self.shell.covering(screen).is_some();
         let host = Host::Layer(output.name(), layer);
         let panels = layer_map_for_output(output);
-        for panel in panels.layers_on(layer).rev() {
+        for panel in shown_in(&panels, layer, covered) {
             let surface = panel.wl_surface();
             let Some(geometry) = panels.layer_geometry(panel).filter(|_| is_mapped(surface)) else {
                 continue;

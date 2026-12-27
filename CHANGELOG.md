@@ -103,8 +103,8 @@ headings that have no entries for a release.
   change its size or place.
 - Fullscreen keeps bars, the margin and the border, on `mod+f` and for programs that
   ask for it. `mod+shift+f` gives a window the whole screen, and `fullscreen =
-  "real"` under `[layout]` makes that the default. Keys do not move or resize a fullscreen
-  window, nor the tiles that it hides.
+  "real"` under `[layout]` makes that the default. A launcher comes up in front of either.
+  Keys do not move or resize a fullscreen window, nor the tiles that it hides.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and
   position can be configured.
 - Notifications, screen sharing and other services that D-Bus or systemd start find
