@@ -104,6 +104,13 @@ another size stays flat.
 The tilt is also what the light goes by: `sheet.frag` shows a reflection that wanders
 across a tilted window, so there is none on one that lies flat.
 
+**A tile on its way.** A spring pulls it, but not to its slot: it pulls it to a rectangle
+that sets off where the tile was and gets to the slot a little sooner than the tile does.
+So the pull grows from nothing instead of being strongest at first. All edges go through
+the same two filters, which keeps the gaps between tiles as they are. A slot that a hand
+moves, by resizing with the mouse, pulls at once and harder, because there it is lag that
+one notices (`Pace` in `physics::body`).
+
 **What is hidden is not drawn.** An element says which of its pixels are opaque, and
 Smithay leaves out whatever is behind them. A window can say so while it moves as well.
 If it is tilted or bent, that goes for the largest upright rectangle that is certain to

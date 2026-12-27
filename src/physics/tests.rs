@@ -453,8 +453,64 @@ fn a_tile_leans_a_little_on_its_way_to_another_slot() {
     assert_eq!(lean(params, away), 0.0);
 }
 
+/// How much of its way a tile covers in each frame when it goes to another slot.
+fn strides(send: fn(&mut Body, Rect)) -> Vec<f64> {
+    let to = SLOT.translated(vec2(400.0, 0.0));
+    let mut world = world_with(&[SLOT]);
+    send(world.body_mut(0).unwrap(), to);
+    let mut before = 0.0;
+    let stride = |_| {
+        world.advance(FRAME);
+        let way = (world.body(0).unwrap().center().x - SLOT.center().x) / 400.0;
+        way - std::mem::replace(&mut before, way)
+    };
+    (0..60).map(stride).collect()
+}
+
 #[test]
-fn a_tile_goes_to_another_slot_quickly_and_is_level_when_it_is_there() {
+fn a_tile_sets_off_gently_and_never_jumps() {
+    let strides = strides(Body::send_to);
+    assert!(strides[0] < 0.03, "it starts with a jerk: {strides:?}");
+    let most = strides.iter().copied().fold(0.0, f64::max);
+    assert!(most < 0.15, "it goes too far in one frame: {strides:?}");
+    let mut changes = strides.windows(2).map(|two| (two[1] - two[0]).abs());
+    assert!(changes.all(|change| change < 0.07), "{strides:?}");
+    assert!(strides.iter().all(|stride| *stride > -1e-9), "{strides:?}");
+}
+
+#[test]
+fn a_tile_that_changes_its_mind_on_the_way_does_not_jerk() {
+    let mut world = world_with(&[SLOT]);
+    let mut speeds = vec![0.0];
+    for frame in 0..60 {
+        let to = match frame {
+            0 => SLOT.translated(vec2(400.0, 0.0)),
+            6 => SLOT.translated(vec2(400.0, 300.0)),
+            _ => SLOT,
+        };
+        if [0, 6, 12].contains(&frame) {
+            world.body_mut(0).unwrap().send_to(to);
+        }
+        world.advance(FRAME);
+        speeds.push(world.body(0).unwrap().velocity().y);
+    }
+    let first = speeds[7] - speeds[6];
+    let most = speeds.windows(2).map(|two| (two[1] - two[0]).abs());
+    assert!(first < most.fold(0.0, f64::max) * 0.7, "{speeds:?}");
+}
+
+#[test]
+fn a_window_keeps_up_with_a_slot_that_a_hand_moves() {
+    let covered = |strides: Vec<f64>| strides[..4].iter().sum::<f64>();
+    let (by_hand, alone) = (
+        covered(strides(Body::follow)),
+        covered(strides(Body::send_to)),
+    );
+    assert!(by_hand > 0.6 && by_hand > alone * 1.5, "{by_hand} {alone}");
+}
+
+#[test]
+fn a_tile_goes_to_another_slot_soon_and_is_level_when_it_is_there() {
     let to = SLOT.translated(vec2(400.0, 0.0));
     for travel in [3.4, Params::default().tile.travel, 12.0] {
         let mut params = Params::default();
@@ -471,7 +527,7 @@ fn a_tile_goes_to_another_slot_quickly_and_is_level_when_it_is_there() {
         let leans = world.body(0).unwrap().swung().length().to_degrees();
         assert!(leans < 2.0, "{leans} degrees at {travel} Hz");
         if travel == Params::default().tile.travel {
-            assert!(time < 0.25, "it took {time} s");
+            assert!((0.2..0.33).contains(&time), "it took {time} s");
         }
     }
 }

@@ -1311,7 +1311,9 @@ impl Shell {
             return;
         };
         body.tangible = visible && id != LANDING_SPOT;
-        if visible || leaves || id == LANDING_SPOT {
+        if self.resize.is_some() && visible {
+            body.follow(slot);
+        } else if visible || leaves || id == LANDING_SPOT {
             body.send_to(slot);
         } else {
             // Nobody sees it move, so it must not fly across the screen.

@@ -27,6 +27,12 @@ const CLING: f64 = 1.7;
 /// How much faster than it goes to its slot a tile leans and levels out again, at least.
 /// Otherwise it would still be tilted when it is there already.
 const LEVELING: f64 = 1.9;
+/// How slowly the pull on a tile that sets off sets in, compared to the spring that does
+/// the pulling. At 0 all of it would be there at once, and the tile would start with a jerk.
+const SOFT_START: f64 = 0.8;
+/// How fast a window follows a slot that a hand moves, in Hz, at least. The hand would
+/// notice if it took its time.
+const BY_HAND: f64 = 6.0;
 /// Seconds it takes the pane to notice what the hand does. The position of a mouse
 /// comes in uneven portions, and a hand is no vice either.
 const SOFT_HAND: f64 = 0.02;
@@ -187,6 +193,18 @@ enum Mode {
     Glide(Rect),
 }
 
+/// What a slot does with its window.
+#[derive(Debug, Clone, Copy)]
+enum Pace {
+    /// It holds the window, which is there already or was dropped into it.
+    Holds,
+    /// It has the window keep up with a hand, or takes it back from one.
+    Follows,
+    /// It has the window come by itself. What pulls is this rectangle, which sets off
+    /// where the window was and soon is where the slot is.
+    Travels(Rect),
+}
+
 /// A window hitting its slot, or the edge of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Impact {
@@ -234,8 +252,7 @@ pub struct Body {
     /// the sides and up and down.
     touching: Vec2,
     mode: Mode,
-    /// Whether it is on its way to its slot by itself. If not, the slot only holds it.
-    travels: bool,
+    pace: Pace,
     awake: bool,
     /// Whether shock waves affect this body. Off for windows nobody can see.
     pub tangible: bool,
@@ -258,7 +275,7 @@ impl Body {
             glow: 0.0,
             touching: Vec2::ZERO,
             mode: Mode::Slot(slot),
-            travels: true,
+            pace: Pace::Travels(slot),
             awake: true,
             tangible: true,
         }
@@ -368,14 +385,31 @@ impl Body {
     /// Sends the body to `slot`. Whatever momentum it has, it keeps: coming from
     /// the hand it slams into the slot, otherwise it is drawn there smoothly.
     pub fn send_to(&mut self, slot: Rect) {
-        let mode = match &self.mode {
+        let (mode, pace) = match &self.mode {
             Mode::Slot(current) | Mode::Falling(current, _) if *current == slot => return,
-            Mode::Slot(_) | Mode::Held(Grab { slot: Some(_), .. }) => Mode::Slot(slot),
-            Mode::Falling(..) | Mode::Held(_) | Mode::Glide(_) => Mode::Falling(slot, None),
+            Mode::Slot(_) => {
+                let from = match self.pace {
+                    Pace::Travels(from) => from,
+                    Pace::Holds | Pace::Follows => self.upright_rect(),
+                };
+                (Mode::Slot(slot), Pace::Travels(from))
+            }
+            Mode::Held(Grab { slot: Some(_), .. }) => (Mode::Slot(slot), Pace::Follows),
+            Mode::Falling(..) | Mode::Held(_) | Mode::Glide(_) => {
+                (Mode::Falling(slot, None), Pace::Holds)
+            }
         };
-        self.travels = matches!(mode, Mode::Slot(_));
         self.mode = mode;
+        self.pace = pace;
         self.awake = true;
+    }
+
+    /// The same for a slot that a hand moves right now, so the body keeps up with it.
+    pub fn follow(&mut self, slot: Rect) {
+        self.send_to(slot);
+        if let Pace::Travels(_) = self.pace {
+            self.pace = Pace::Follows;
+        }
     }
 
     /// Moves the body and its slot together, without any visible motion
@@ -392,7 +426,7 @@ impl Body {
         self.stature = 1.0;
         self.glow = 0.0;
         self.mode = Mode::Slot(slot);
-        self.travels = false;
+        self.pace = Pace::Holds;
         self.awake = false;
     }
 
@@ -406,6 +440,10 @@ impl Body {
         let size = slot.size() * self.zoom.value;
         self.pos = surface::flat(Rect::from_center_size(center, size));
         self.extent = Follower::at(slot.size());
+        if let Pace::Travels(from) = &mut self.pace {
+            let center = slot.center() + (from.center() - old.center());
+            *from = Rect::from_center_size(center, slot.size());
+        }
         self.mode = Mode::Slot(slot);
     }
 
@@ -441,7 +479,7 @@ impl Body {
             size,
             zoom,
         });
-        self.travels = false;
+        self.pace = Pace::Holds;
         self.awake = true;
     }
 
@@ -461,7 +499,7 @@ impl Body {
     /// Lets the body fly until friction stops it.
     pub fn glide(&mut self, bounds: Rect) {
         self.mode = Mode::Glide(bounds);
-        self.travels = false;
+        self.pace = Pace::Holds;
         self.awake = true;
     }
 
@@ -489,7 +527,8 @@ impl Body {
     /// Advances by `h` seconds, ending `progress` (0..=1) through the frame.
     pub(super) fn step(&mut self, h: f64, progress: f64, params: &Params) -> Option<Event> {
         let jelly = Spring::new(params.jelly.frequency, params.jelly.damping);
-        let tile = Spring::new(self.eagerness(params), params.tile.damping);
+        let eagerness = self.eagerness(params);
+        let tile = Spring::new(eagerness, params.tile.damping);
         let hanging = Spring::new(params.hold.upright, params.hold.upright_damping);
 
         let size = self.extent.value * self.zoom.value;
@@ -497,6 +536,10 @@ impl Body {
             self.extent.velocity * self.zoom.value + self.extent.value * self.zoom.velocity;
         let pose = self.pose(size, params.hold.rotate);
         let (sin, cos) = pose.angle.sin_cos();
+        if let (Mode::Slot(slot), Pace::Travels(from)) = (&self.mode, &mut self.pace) {
+            *from = from.lerp(*slot, 1.0 - (-h * TAU * eagerness / SOFT_START).exp());
+        }
+        let pulling = self.pulling();
 
         // What acts on the body as a whole.
         let mut slot = None;
@@ -505,6 +548,7 @@ impl Body {
         let mut upright = None;
         match &mut self.mode {
             Mode::Slot(rect) => {
+                let rect = pulling.unwrap_or(*rect);
                 let place = Rect::from_center_size(rect.center(), rect.size() * self.stature);
                 slot = Some((surface::flat(place), tile));
             }
@@ -623,7 +667,10 @@ impl Body {
     /// so a window that merely changes size is never under tension.
     fn resize(&mut self, tile: Spring, h: f64) {
         let (extent, zoom, lift) = match &self.mode {
-            Mode::Slot(slot) | Mode::Falling(slot, _) => (slot.size(), self.stature, 0.0),
+            Mode::Slot(slot) | Mode::Falling(slot, _) => {
+                let slot = self.pulling().unwrap_or(*slot);
+                (slot.size(), self.stature, 0.0)
+            }
             Mode::Held(grab) if grab.slot.is_some() => (grab.size, 1.0, 0.35),
             Mode::Held(grab) => (grab.size, grab.zoom, 1.0),
             Mode::Glide(_) => (self.extent.value, 1.0, 1.0),
@@ -635,9 +682,18 @@ impl Body {
 
     /// How fast the slot pulls it in, in Hz.
     fn eagerness(&self, params: &Params) -> f64 {
-        match self.travels {
-            true => params.tile.travel,
-            false => params.tile.frequency,
+        match self.pace {
+            Pace::Holds => params.tile.frequency,
+            Pace::Follows => params.tile.travel.max(BY_HAND),
+            Pace::Travels(_) => params.tile.travel,
+        }
+    }
+
+    /// What it is pulled to instead of its slot while it travels.
+    fn pulling(&self) -> Option<Rect> {
+        match self.pace {
+            Pace::Travels(from) => Some(from),
+            Pace::Holds | Pace::Follows => None,
         }
     }
 

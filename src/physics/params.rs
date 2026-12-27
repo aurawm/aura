@@ -122,7 +122,7 @@ impl Default for Swing {
             stretch: 0.5,
             bend: 0.15,
             distance: 1.2,
-            tiles: 0.3,
+            tiles: 0.1,
         }
     }
 }
@@ -143,7 +143,7 @@ impl Default for Tile {
     fn default() -> Self {
         Self {
             frequency: 3.4,
-            travel: 6.0,
+            travel: 4.5,
             damping: 1.0,
         }
     }

@@ -233,12 +233,12 @@ distance = 1.2
 # How much of this the air alone does to windows that are on their way to another place,
 # or that a landing shakes, compared to one in your hand. From 0, which keeps them flat,
 # to 1.
-tiles = 0.3
+tiles = 0.1
 
 # The springs that pull a window into its slot.
 [physics.tile]
 # Hz. How fast tiles, new windows and workspaces go to their place. Higher snaps faster.
-travel = 6.0
+travel = 4.5
 # Hz. How firmly its slot holds a window that you drop or that a landing shakes. Lower
 # shakes more.
 frequency = 3.4

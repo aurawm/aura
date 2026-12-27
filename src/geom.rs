@@ -188,6 +188,11 @@ impl Rect {
         )
     }
 
+    /// Goes from here to there as `t` goes from 0 to 1.
+    pub fn lerp(self, to: Self, t: f64) -> Self {
+        Self::from_min_size(self.min().lerp(to.min(), t), self.size().lerp(to.size(), t))
+    }
+
     pub fn translated(self, by: Vec2) -> Self {
         Self::new(self.x + by.x, self.y + by.y, self.w, self.h)
     }
