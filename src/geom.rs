@@ -217,6 +217,15 @@ impl Rect {
         )
     }
 
+    /// The part of the rectangle that is inside `bounds`.
+    pub fn within(self, bounds: Rect) -> Option<Self> {
+        let (min, max) = (bounds.min(), bounds.max());
+        let min = vec2(self.x.max(min.x), self.y.max(min.y));
+        let max = vec2((self.x + self.w).min(max.x), (self.y + self.h).min(max.y));
+        self.overlaps(bounds)
+            .then(|| Self::from_min_size(min, max - min))
+    }
+
     /// Moves the rectangle the shortest distance that puts it inside `bounds`.
     /// A rectangle larger than `bounds` is aligned to the top left.
     pub fn moved_inside(self, bounds: Rect) -> Self {
@@ -300,5 +309,14 @@ mod tests {
             vec2(100.0, 10.0),
             "no room at all"
         );
+    }
+
+    #[test]
+    fn what_is_within_something_is_what_both_have() {
+        let screen = Rect::new(0.0, 0.0, 100.0, 50.0);
+        let part = |x, y| Rect::new(x, y, 40.0, 40.0).within(screen);
+        assert_eq!(part(10.0, 5.0), Some(Rect::new(10.0, 5.0, 40.0, 40.0)));
+        assert_eq!(part(-10.0, 30.0), Some(Rect::new(0.0, 30.0, 30.0, 20.0)));
+        assert_eq!(part(200.0, 0.0), None);
     }
 }

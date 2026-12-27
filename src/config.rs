@@ -929,6 +929,21 @@ mod tests {
     }
 
     #[test]
+    fn there_are_three_kinds_of_pictures() {
+        let binds = Binds::default();
+        let command = |shift, logo| {
+            let modifiers = pressed(false, false, shift, logo);
+            match binds.action(Keysym::Print, &modifiers, Modifier::Super) {
+                Some(Action::Spawn(command)) => command.clone(),
+                other => panic!("the key is bound to {other:?}"),
+            }
+        };
+        assert!(command(false, false).contains("$AURA_OUTPUT"));
+        assert!(command(true, false).contains("slurp"));
+        assert!(command(false, true).contains("$AURA_WINDOW"));
+    }
+
+    #[test]
     fn mistakes_are_reported_and_not_ignored() {
         for (text, expected) in [
             ("[physics.jelly]\nfrequncy = 3", "frequncy"),

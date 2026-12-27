@@ -24,7 +24,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
-use crate::geom::{Vec2, vec2};
+use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
 use crate::layout::Side;
 use crate::shell::{HELD_STEP, KEY_STEP};
@@ -75,6 +75,11 @@ pub fn when_ended(
 /// done something else before.
 const NOT_FOUND: i32 = 127;
 const FAILING_TIME: Duration = Duration::from_secs(2);
+
+/// A part of the screens, in the way that programs like grim and slurp write it.
+fn geometry(place: Rect) -> String {
+    format!("{},{} {}x{}", place.x, place.y, place.w, place.h)
+}
 
 /// Whether there is a program with this name.
 pub fn is_installed(program: &str) -> bool {
@@ -425,11 +430,22 @@ impl Aura {
     }
 
     /// Runs a command that somebody has just asked for, so its window may take
-    /// them to where it opens.
+    /// them to where it opens. It also hears where that somebody is.
     fn spawn(&mut self, command: &str) {
         let token = self.protocols.invitation();
-        let names = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
-        self.run(command, &names.map(|name| (name, token.as_str())));
+        let mut env = vec![
+            ("XDG_ACTIVATION_TOKEN", token.clone()),
+            ("DESKTOP_STARTUP_ID", token),
+        ];
+        if let Some(screen) = self.shell.screens().get(self.shell.active_screen()) {
+            env.push(("AURA_OUTPUT", screen.name.clone()));
+        }
+        let focused = self.shell.focused();
+        if let Some(place) = focused.and_then(|id| self.shell.contents_in_view(id)) {
+            env.push(("AURA_WINDOW", geometry(place)));
+        }
+        let env: Vec<_> = env.iter().map(|(name, value)| (*name, &**value)).collect();
+        self.run(command, &env);
     }
 
     pub fn run(&self, command: &str, env: &[(&str, &str)]) {
@@ -786,5 +802,16 @@ impl Aura {
         let pointer = self.pointer.clone();
         pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
         pointer.frame(self);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_are_written_like_grim_reads_them() {
+        let place = Rect::new(808.0, 10.0, 782.0, 880.0);
+        assert_eq!(geometry(place), "808,10 782x880");
     }
 }

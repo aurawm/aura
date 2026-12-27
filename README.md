@@ -93,6 +93,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+1` to `0` | show one of ten workspaces, with `shift` send the window there |
 | `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
 | `mod+o` | see all nine: click one to go there, drag a window to another |
+| `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
 | `mod+shift+escape` | lock the screen |
 | volume, brightness and media keys | what they say, also while the screen is locked |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
@@ -114,7 +115,8 @@ mistake in it, a message at the top of the screen says where.
   [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) 0.7 or
   newer is installed when aura starts: `sudo pacman -S xwayland-satellite`.
 - The keys for volume, brightness and players run `wpctl`, `brightnessctl` and
-  `playerctl`, if those are installed. `[binds]` in the configuration can change that.
+  `playerctl`, if those are installed, and the ones for pictures `grim`, `slurp` and
+  `wl-copy`. `[binds]` in the configuration can change that.
 - Carrying windows with a touchpad works when aura has the screen to itself, not
   in a window. `carry-fingers` in the configuration changes the number of fingers.
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.

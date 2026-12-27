@@ -729,6 +729,19 @@ impl Shell {
         })
     }
 
+    /// The part of its contents that can be seen, and where on the screens, unless they are
+    /// shown smaller than they are.
+    pub fn contents_in_view(&self, id: WindowId) -> Option<Rect> {
+        let window = self.windows.get(&id)?;
+        let screen = self.screens.get(self.screen_of(id)?)?;
+        let camera = self.lies_at(screen.workspace);
+        let is_here = !window.covered && window.cell == self.view(screen.workspace);
+        let contents = self
+            .contents(id)
+            .filter(|_| is_here && camera.is_life_size())?;
+        camera.show_rect(contents).round().within(screen.area)
+    }
+
     /// Where those of a new window will belong, so that the client can draw at the right
     /// size before it is shown. Only a floating window that is not fullscreen may choose
     /// for itself, and gets none.

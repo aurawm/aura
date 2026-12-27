@@ -143,3 +143,6 @@ headings that have no entries for a release.
   screen says what is wrong and where, until it is put right.
 - A message says so if a key or `autostart` runs a program that is not installed. `alert`
   under `[theme]` is the colour around messages.
+- The print key copies a picture of the screen, with `shift` of a part that you choose, and
+  with `mod` of the focused window, if `grim`, `slurp` and `wl-copy` are installed. Commands
+  of your own find the screen and the window in `$AURA_OUTPUT` and `$AURA_WINDOW`.

@@ -309,6 +309,9 @@ bounce = 0.0
 #
 # "resize" goes on for as long as its key is held, and so does "move" if the window floats.
 #
+# "spawn" runs its command in a shell. $AURA_OUTPUT is the name of the screen you are on,
+# and $AURA_WINDOW is where the contents of the focused window are, as "x,y WxH".
+#
 # "reload" reads this file again. That is only needed if aura has not seen it change.
 #
 # While the screen is locked no binding works, with two exceptions: if the program
@@ -403,3 +406,10 @@ bounce = 0.0
 "XF86AudioPause" = "spawn playerctl play-pause"
 "XF86AudioNext" = "spawn playerctl next"
 "XF86AudioPrev" = "spawn playerctl previous"
+
+# Pictures of the screen, of a part that you choose, and of the focused window, to paste
+# somewhere. These need grim, slurp and wl-clipboard. To save one in a file as well, put
+# "| tee ~/Pictures/$(date +%F_%H-%M-%S).png" before the last "|".
+"Print" = 'spawn grim -o "$AURA_OUTPUT" - | wl-copy --type image/png'
+"shift+Print" = 'spawn part=$(slurp) && grim -g "$part" - | wl-copy --type image/png'
+"mod+Print" = 'spawn [ -n "$AURA_WINDOW" ] && grim -g "$AURA_WINDOW" - | wl-copy --type image/png'

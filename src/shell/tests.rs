@@ -2938,3 +2938,31 @@ fn a_held_key_moves_in_smaller_steps() {
     let expected = before.translated(vec2(0.0, -HELD_STEP));
     assert_eq!(desk.slot(2), expected);
 }
+
+#[test]
+fn a_window_knows_what_can_be_seen_of_it() {
+    let mut desk = Desk::new(2);
+    let right = desk.shell.contents(WindowId(2)).unwrap();
+    assert_eq!(desk.shell.contents_in_view(WindowId(2)), Some(right));
+    // Only the part that is on the screen, if it hangs over the edge.
+    let id = desk.open(Some(vec2(400.0, 300.0)));
+    desk.shell.begin_resize(id, vec2(610.0, 310.0), CORNER);
+    desk.shell.end_resize();
+    for _ in 0..25 {
+        desk.shell.move_side(Side::Bottom, HELD_STEP);
+    }
+    let seen = desk.shell.contents_in_view(id).unwrap();
+    assert!(seen.h < desk.shell.contents(id).unwrap().h, "{seen:?}");
+    assert_eq!(seen.max().y, SCREEN.max().y);
+
+    // The same place on the screen in another cell, and nothing from elsewhere.
+    desk.shell.look_side(Side::Right);
+    desk.wait(1.0);
+    assert_eq!(desk.shell.contents_in_view(WindowId(2)), None);
+    let there = desk.open(None);
+    let seen = desk.shell.contents_in_view(there).unwrap();
+    assert_eq!(seen, seen.within(SCREEN).unwrap());
+    // They are smaller in the overview.
+    desk.shell.toggle_overview();
+    assert_eq!(desk.shell.contents_in_view(there), None);
+}
