@@ -43,8 +43,10 @@ const CLOSING_TIME: f64 = 0.16;
 /// to see of the tab behind it.
 const AIRBORNE: f64 = 0.02;
 const IN_SIGHT: f64 = 0.2;
-/// Step of the move and resize key bindings, in px.
-const KEY_STEP: f64 = 48.0;
+/// How far a key moves a floating window or an edge, in px, when it is pressed, and each
+/// time it repeats because it is held.
+pub const KEY_STEP: f64 = 48.0;
+pub const HELD_STEP: f64 = 16.0;
 /// Part of a floating window that has to stay on screen, in px.
 const REACHABLE: f64 = 48.0;
 
@@ -1066,8 +1068,9 @@ impl Shell {
     /// Moves the focused window: a tab leaves its slot, and other tiles go past their
     /// neighbour or divide it, as [`Tree::shift`] says. At the edge of a screen they go
     /// on to the next one, or to the next cell of the workspace once there is nothing left
-    /// to go past. Says whether there is a window to move.
-    pub fn move_side(&mut self, side: Side) -> bool {
+    /// to go past. One that floats moves by `step` px. Says whether there is a window to
+    /// move.
+    pub fn move_side(&mut self, side: Side, step: f64) -> bool {
         // Nobody would see it behind a fullscreen window. Hyprland does not move one either.
         let is_free = |id: &WindowId| !self.is_dragging(*id) && !self.is_fullscreen(*id);
         let Some(id) = self.focused().filter(is_free) else {
@@ -1075,7 +1078,7 @@ impl Shell {
         };
         let index = self.windows[&id].cell;
         if let Some(rect) = self.windows[&id].floating {
-            self.move_floating(id, rect.translated(side.direction() * KEY_STEP), side);
+            self.move_floating(id, rect.translated(side.direction() * step), side);
         } else if self.cells[index].tree.tabs(id).len() > 1 {
             let tree = &mut self.cells[index].tree;
             if let Some(place) = tree.remove(id) {

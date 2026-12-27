@@ -221,7 +221,7 @@ fn changing_your_mind_restores_the_layout() {
     for preview in [false, true] {
         let mut desk = Desk::with_preview(preview, 4);
         desk.shell.focus(WindowId(1));
-        desk.shell.resize_side(Side::Left);
+        desk.shell.resize_side(Side::Left, KEY_STEP);
         let before = desk.slots();
         for id in 1..=4 {
             desk.grab(id, vec2(0.4, 0.4));
@@ -806,13 +806,13 @@ fn keyboard_moves_go_past_the_neighbour_or_divide_it() {
     // 1 on the left; 2 above 3 on the right.
     let mut desk = Desk::new(3);
     assert_eq!(desk.slots(), [LEFT, upper, lower]);
-    desk.shell.move_side(Side::Top);
+    desk.shell.move_side(Side::Top, KEY_STEP);
     assert_eq!(desk.slots(), [LEFT, lower, upper]);
-    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left, KEY_STEP);
     assert_eq!(desk.slot(2), RIGHT);
     assert_eq!(desk.slot(3), Rect::new(10.0, 10.0, 785.0, 435.0));
     assert_eq!(desk.slot(1), Rect::new(10.0, 455.0, 785.0, 435.0));
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     assert_eq!(desk.slots(), [LEFT, lower, upper]);
     assert_eq!(desk.shell.focused(), Some(WindowId(3)));
     desk.wait(2.0);
@@ -825,11 +825,11 @@ fn keyboard_moves_put_windows_above_each_other() {
     let lower = Rect::new(10.0, 455.0, 1580.0, 435.0);
     let mut desk = Desk::new(2);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
-    desk.shell.move_side(Side::Bottom);
+    desk.shell.move_side(Side::Bottom, KEY_STEP);
     assert_eq!(desk.slots(), [upper, lower]);
-    desk.shell.move_side(Side::Top);
+    desk.shell.move_side(Side::Top, KEY_STEP);
     assert_eq!(desk.slots(), [lower, upper]);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     desk.wait(2.0);
@@ -853,12 +853,12 @@ fn keyboard_moves_at_the_edge_go_past_what_is_beside_a_window() {
         let mut desk = Desk::at_the_end(sides[0], 3);
         desk.shell.focus(WindowId(id));
         for side in &sides {
-            desk.shell.move_side(*side);
+            desk.shell.move_side(*side, KEY_STEP);
         }
         assert_eq!(desk.slot(id), expected, "{id} to {sides:?}");
         // There is nothing left to go past.
         let before = desk.slots();
-        desk.shell.move_side(sides[sides.len() - 1]);
+        desk.shell.move_side(sides[sides.len() - 1], KEY_STEP);
         assert_eq!(desk.slots(), before, "{id} to {sides:?}");
         assert_eq!(desk.shell.focused(), Some(WindowId(id)));
         desk.wait(2.0);
@@ -867,10 +867,10 @@ fn keyboard_moves_at_the_edge_go_past_what_is_beside_a_window() {
 
     // Out of a row that has another one below it, which makes room as well.
     let mut desk = Desk::new(3);
-    desk.shell.move_side(Bottom);
+    desk.shell.move_side(Bottom, KEY_STEP);
     assert_eq!(desk.slot(3), lower);
     desk.shell.focus(WindowId(1));
-    desk.shell.move_side(Left);
+    desk.shell.move_side(Left, KEY_STEP);
     assert_eq!(desk.slot(1), LEFT);
     assert_eq!(desk.slot(3), Rect::new(805.0, 455.0, 785.0, 435.0));
 }
@@ -884,7 +884,7 @@ fn a_split_can_be_turned() {
         Rect::new(10.0, 455.0, 1580.0, 435.0),
     ];
     assert_eq!(desk.slots(), stacked);
-    desk.shell.move_side(Side::Top);
+    desk.shell.move_side(Side::Top, KEY_STEP);
     assert_eq!(
         desk.slots(),
         [stacked[1], stacked[0]],
@@ -924,10 +924,10 @@ fn a_keyboard_move_to_the_next_screen_arrives_at_the_same_height() {
         desk.shell.focus(WindowId(2));
         desk.shell.focus_side(height);
         let id = desk.shell.focused().unwrap();
-        desk.shell.move_side(Side::Right);
+        desk.shell.move_side(Side::Right, KEY_STEP);
         assert_eq!(desk.shell.screen_of(id), Some(1));
         assert_eq!(desk.slot(id.0), Rect::new(1610.0, y, 785.0, 435.0));
-        desk.shell.move_side(Side::Left);
+        desk.shell.move_side(Side::Left, KEY_STEP);
         assert_eq!(desk.shell.screen_of(id), Some(0));
         assert_eq!(desk.slot(id.0), Rect::new(805.0, y, 785.0, 435.0));
     }
@@ -1139,7 +1139,7 @@ fn a_floating_window_that_was_moved_meanwhile_stays_there() {
     away(&mut desk);
     let there = desk.slot(1);
     desk.shell.focus(WindowId(1));
-    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left, KEY_STEP);
     let moved = desk.slot(1);
     assert!(moved.x < there.x);
     back(&mut desk);
@@ -1160,7 +1160,7 @@ fn a_second_screen_is_reached_by_dragging_and_by_keyboard() {
 
     desk.shell.focus_side(Side::Left);
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     assert_eq!(desk.shell.screen_of(WindowId(1)), Some(1));
 
     desk.shell.remove_screen("B");
@@ -1183,7 +1183,7 @@ fn both_ways_of_resizing_move_the_same_boundary() {
     assert_eq!((desk.slot(1).w, desk.slot(2).w), (885.0, 685.0));
 
     desk.shell.focus(WindowId(2));
-    desk.shell.resize_side(Side::Left);
+    desk.shell.resize_side(Side::Left, KEY_STEP);
     assert_eq!((desk.slot(1).w, desk.slot(2).w), (837.0, 733.0));
 
     let id = desk.open(Some(vec2(400.0, 300.0)));
@@ -1229,12 +1229,12 @@ fn a_resize_goes_on_from_where_the_windows_are_by_then() {
         |shell| _ = shell.open(shell.active_cell(), None),
         |shell| shell.close(WindowId(1)),
         |shell| shell.close(WindowId(3)),
-        |shell| _ = shell.move_side(Side::Left),
-        |shell| _ = shell.move_side(Side::Top),
+        |shell| _ = shell.move_side(Side::Left, KEY_STEP),
+        |shell| _ = shell.move_side(Side::Top, KEY_STEP),
         |shell| _ = shell.join_side(Side::Left),
         |shell| shell.toggle_split(),
         |shell| shell.toggle_floating(WindowId(2)),
-        |shell| shell.resize_side(Side::Left),
+        |shell| shell.resize_side(Side::Left, KEY_STEP),
     ];
     for (index, change) in changes.into_iter().enumerate() {
         for (corner, floats) in [(0.1, false), (0.9, false), (0.1, true), (0.9, true)] {
@@ -1332,8 +1332,8 @@ fn a_floating_window_stays_within_reach() {
     let changes: [fn(&mut Desk, WindowId); 3] = [
         |desk, _| {
             for _ in 0..20 {
-                desk.shell.resize_side(Side::Left);
-                desk.shell.resize_side(Side::Top);
+                desk.shell.resize_side(Side::Left, KEY_STEP);
+                desk.shell.resize_side(Side::Top, KEY_STEP);
             }
         },
         |desk, id| {
@@ -1351,7 +1351,7 @@ fn a_floating_window_stays_within_reach() {
             let mut desk = Desk::new(1);
             let id = desk.open(Some(vec2(400.0, 300.0)));
             for _ in 0..60 {
-                desk.shell.move_side(side);
+                desk.shell.move_side(side, KEY_STEP);
             }
             assert!(!SCREEN.contains(desk.slot(id.0).center()), "{side:?}");
             for _ in 0..2 {
@@ -1377,9 +1377,12 @@ fn keys_change_nothing_behind_a_fullscreen_window() {
             desk.shell.focus(WindowId(1));
             let before = desk.slots();
             desk.shell.set_fullscreen(WindowId(1), Some(kind));
-            desk.shell.resize_side(Side::Right);
+            desk.shell.resize_side(Side::Right, KEY_STEP);
             desk.shell.toggle_split();
-            assert!(!desk.shell.move_side(Side::Right), "there is nowhere to go");
+            assert!(
+                !desk.shell.move_side(Side::Right, KEY_STEP),
+                "there is nowhere to go"
+            );
             assert!(desk.shell.is_fullscreen(WindowId(1)));
             desk.shell.set_fullscreen(WindowId(1), None);
             assert_eq!(desk.slots(), before);
@@ -1420,7 +1423,7 @@ fn a_tile_dropped_on_the_middle_of_tabs_becomes_one_of_them() {
     let mut desk = desk_with_tabs();
     // 3 is on the right of the other two.
     desk.open(None);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     desk.wait(2.0);
     desk.grab(3, vec2(0.5, 0.1));
     desk.move_to(vec2(1400.0, 700.0), 0.3);
@@ -1460,7 +1463,7 @@ fn only_a_tile_that_stayed_for_a_moment_becomes_a_tab() {
         let mut desk = Desk::with_preview(preview, 2);
         desk.shell.join_side(Side::Left);
         desk.open(None);
-        desk.shell.move_side(Side::Right);
+        desk.shell.move_side(Side::Right, KEY_STEP);
         desk.wait(2.0);
         assert_eq!((desk.tabs(1), desk.slot(3)), (vec![1, 2], RIGHT));
         desk
@@ -1583,7 +1586,7 @@ fn tabs_say_that_they_would_take_in_what_is_over_them() {
     let mut desk = Desk::new(2);
     desk.shell.join_side(Side::Left);
     desk.open(None);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     desk.wait(2.0);
     desk.grab(3, vec2(0.5, 0.5));
     desk.move_to(SCREEN.center(), 0.3);
@@ -1605,7 +1608,7 @@ fn another_tab_is_there_at_once_and_moves_like_the_last_one() {
 
     // While the slot is being resized.
     desk.open(None);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     desk.shell.focus_side(Side::Left);
     desk.wait(0.05);
     let before = *desk.shell.body(WindowId(1)).unwrap().nodes();
@@ -1697,7 +1700,7 @@ fn a_slot_shows_the_tab_used_last_when_one_goes_away() {
     assert_eq!(desk.shell.focused(), Some(WindowId(3)));
 
     // Out of the slot, and into it again.
-    desk.shell.move_side(Side::Top);
+    desk.shell.move_side(Side::Top, KEY_STEP);
     assert_eq!(desk.shown(), [2, 3]);
     assert!(desk.slot(3).y < desk.slot(2).y);
     desk.shell.toggle_floating(WindowId(3));
@@ -1852,12 +1855,12 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             }
             (6, _) => desk.shell.send_to(random(4)),
             (7, _) => {
-                desk.shell.move_side(sides[random(4)]);
+                desk.shell.move_side(sides[random(4)], KEY_STEP);
             }
             (8, _) => {
                 desk.shell.focus_side(sides[random(4)]);
             }
-            (9, _) => desk.shell.resize_side(sides[random(4)]),
+            (9, _) => desk.shell.resize_side(sides[random(4)], KEY_STEP),
             (10 | 11, Some(id)) => {
                 desk.shell.end_resize();
                 desk.shell
@@ -2090,7 +2093,10 @@ fn the_cursor_has_a_place_to_go_to_with_the_focus() {
     assert_eq!(middle(&desk), LEFT.center());
     assert!(!desk.shell.focus_side(Side::Left), "nothing is there");
     assert!(!desk.shell.join_side(Side::Left));
-    assert!(desk.shell.move_side(Side::Left), "it stays, but is meant");
+    assert!(
+        desk.shell.move_side(Side::Left, KEY_STEP),
+        "it stays, but is meant"
+    );
     assert!(!desk.shell.switch_to(0), "the screen is the same");
 
     // Tabs are not a part of the contents.
@@ -2102,7 +2108,7 @@ fn the_cursor_has_a_place_to_go_to_with_the_focus() {
     // One that is mostly out of sight.
     let floating = desk.open(Some(vec2(400.0, 300.0)));
     for _ in 0..20 {
-        desk.shell.move_side(Side::Left);
+        desk.shell.move_side(Side::Left, KEY_STEP);
     }
     assert_eq!(desk.shell.focused(), Some(floating));
     assert_eq!(middle(&desk), vec2(0.0, 450.0));
@@ -2227,12 +2233,12 @@ fn a_window_sent_to_an_empty_workspace_stays_on_its_screen() {
 fn keys_lose_no_window_while_every_screen_is_off() {
     let keys: [fn(&mut Shell); 7] = [
         |shell| shell.send_to(4),
-        |shell| _ = shell.move_side(Side::Left),
+        |shell| _ = shell.move_side(Side::Left, KEY_STEP),
         |shell| _ = shell.join_side(Side::Left),
         |shell| _ = shell.switch_to(3),
         |shell| shell.toggle_floating(WindowId(2)),
         |shell| shell.toggle_split(),
-        |shell| shell.resize_side(Side::Left),
+        |shell| shell.resize_side(Side::Left, KEY_STEP),
     ];
     for floats in [false, true] {
         let mut desk = Desk::new(2);
@@ -2417,17 +2423,17 @@ fn keys_go_on_to_the_next_cell() {
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
 
     // A window goes on once there is nothing left on its way, even to where nothing is.
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     assert_eq!(desk.shell.active_cell(), next_door);
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     desk.wait(2.0);
     assert_eq!(desk.slots()[1..], [LEFT, RIGHT], "it comes in on the left");
-    desk.shell.move_side(Side::Left);
-    desk.shell.move_side(Side::Left);
-    desk.shell.move_side(Side::Left);
-    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left, KEY_STEP);
+    desk.shell.move_side(Side::Left, KEY_STEP);
+    desk.shell.move_side(Side::Left, KEY_STEP);
+    desk.shell.move_side(Side::Left, KEY_STEP);
     assert_eq!(desk.shown(), [2]);
-    desk.shell.move_side(Side::Left);
+    desk.shell.move_side(Side::Left, KEY_STEP);
     desk.wait(2.0);
     assert_eq!(desk.slot(2), WHOLE, "this is where the workspace ends");
     desk.assert_at_rest();
@@ -2436,7 +2442,7 @@ fn keys_go_on_to_the_next_cell() {
 #[test]
 fn a_tile_that_goes_to_the_next_cell_never_leaves_the_screen() {
     let mut desk = Desk::new(1);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     for _ in 0..60 {
         // It is as large there, so all that moves is what is behind it.
         let (body, camera) = (desk.shell.body(WindowId(1)).unwrap(), desk.shell.camera(0));
@@ -2454,7 +2460,7 @@ fn a_floating_window_goes_on_to_the_next_cell_when_most_of_it_is_over_the_edge()
     let start = desk.shell.active_cell();
     let mut presses = 0;
     while desk.shell.active_cell() == start {
-        desk.shell.move_side(Side::Right);
+        desk.shell.move_side(Side::Right, KEY_STEP);
         presses += 1;
         assert!(presses < 30);
     }
@@ -2803,7 +2809,7 @@ fn a_dialog_leaves_its_window_as_large_as_it_is() {
         assert_eq!(desk.slot(dialog.0).center(), large.center());
 
         // Whoever moves it, with a key or by hand, has not asked for anything else.
-        desk.shell.move_side(Side::Left);
+        desk.shell.move_side(Side::Left, KEY_STEP);
         desk.grab(dialog.0, vec2(0.5, 0.5));
         desk.move_to(vec2(400.0, 300.0), 0.3);
         desk.shell.end_drag(desk.now);
@@ -2852,8 +2858,8 @@ fn a_window_floats_again_where_it_did() {
     let mut desk = Desk::new(2);
     let id = WindowId(2);
     desk.shell.toggle_floating(id);
-    desk.shell.resize_side(Side::Left);
-    desk.shell.move_side(Side::Top);
+    desk.shell.resize_side(Side::Left, KEY_STEP);
+    desk.shell.move_side(Side::Top, KEY_STEP);
     let before = desk.slot(2);
     desk.shell.toggle_floating(id);
     assert_eq!(desk.slots(), [LEFT, RIGHT]);
@@ -2864,7 +2870,7 @@ fn a_window_floats_again_where_it_did() {
     desk.shell.toggle_floating(id);
     let right = Rect::new(1600.0, 0.0, 640.0, 480.0);
     desk.shell.add_screen("B".into(), right);
-    desk.shell.move_side(Side::Right);
+    desk.shell.move_side(Side::Right, KEY_STEP);
     assert_eq!(desk.shell.screen_of(id), Some(1));
     desk.shell.toggle_floating(id);
     let there = desk.slot(2);
@@ -2917,4 +2923,18 @@ fn the_hand_knows_which_edges_can_move() {
     desk.shell.begin_resize(id, corner, CORNER);
     let expected = [Some(Side::Right), Some(Side::Top)];
     assert_eq!(desk.shell.edges_in_hand(), expected);
+}
+
+#[test]
+fn a_held_key_moves_in_smaller_steps() {
+    let mut desk = Desk::new(2);
+    desk.shell.resize_side(Side::Left, KEY_STEP);
+    assert_eq!(desk.slot(2).w, RIGHT.w + KEY_STEP);
+    desk.shell.resize_side(Side::Left, HELD_STEP);
+    assert_eq!(desk.slot(2).w, RIGHT.w + KEY_STEP + HELD_STEP);
+    desk.shell.toggle_floating(WindowId(2));
+    let before = desk.slot(2);
+    desk.shell.move_side(Side::Top, HELD_STEP);
+    let expected = before.translated(vec2(0.0, -HELD_STEP));
+    assert_eq!(desk.slot(2), expected);
 }

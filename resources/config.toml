@@ -111,7 +111,8 @@ layout = ""
 variant = ""
 model = ""
 options = ""
-# Repeats per second, and ms before a held key starts repeating.
+# Repeats per second, and ms before a held key starts repeating. That goes for the keys
+# of aura that do something in small steps as well. 0 repeats per second is never.
 repeat-rate = 30
 repeat-delay = 300
 
@@ -303,6 +304,8 @@ bounce = 0.0
 #
 # "join" puts a window into the slot on that side, where both become tabs. "move"
 # takes a tab out again and puts it on that side of the slot.
+#
+# "resize" goes on for as long as its key is held, and so does "move" if the window floats.
 #
 # While the screen is locked no binding works, with one exception: if the program
 # that locked it has crashed, "lock" starts it again.

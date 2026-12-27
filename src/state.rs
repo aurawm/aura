@@ -44,7 +44,7 @@ use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
-use crate::input::Scrolling;
+use crate::input::{HeldKey, Scrolling};
 use crate::lock::Lock;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
@@ -150,6 +150,8 @@ pub struct Aura {
     /// When fingers on a touchpad that carry a window moved last.
     pub carried_by_fingers: Option<f64>,
     pub scrolling: Scrolling,
+    /// The key that repeats because it is held.
+    pub held_key: Option<HeldKey>,
     /// Keys whose press was a binding, so clients must not see the release.
     pub captured_keys: HashSet<Keycode>,
 
@@ -282,6 +284,7 @@ impl Aura {
             pointer_focus: None,
             carried_by_fingers: None,
             scrolling: Scrolling::default(),
+            held_key: None,
             captured_keys: HashSet::new(),
             backend,
             stage,

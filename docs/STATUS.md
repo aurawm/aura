@@ -42,8 +42,9 @@ than people, and there is no release.
   went fullscreen by itself, and went back to the size it had before. A GTK dialog opened
   over a window with either kind, which kept its size and had the focus again afterwards.
   A program that activated its window with a token could be seen, and got the keys.
-- **Resizing.** A test program named edges and corners, and only those moved; pictures
-  show the cursor for them.
+- **Resizing and held keys.** A test program named edges and corners, and only those
+  moved; pictures show the cursor for them. Keys that resize and that move a floating window
+  went on while they were held and stopped when they came up.
 - **Carrying with a touchpad**, in the virtual machine with a copy of an Elantech
   touchpad that a script moved its fingers on. Windows were carried, thrown and
   pulled out of fullscreen, also when the fingers left one after the other. No
@@ -206,7 +207,6 @@ than people, and there is no release.
 - A slot with tabs cannot be carried as a whole, only one window at a time. Floating
   windows cannot have tabs. Something dragged from one program to another does not
   bring a tab to the front.
-- Key bindings do not repeat while they are held.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
 - Opacity cannot be set for a single program.

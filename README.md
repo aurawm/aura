@@ -85,7 +85,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | … with `shift` | move the window to that side, out of its tabs if it has any |
 | … with `ctrl+shift` | make it a tab of the window on that side |
 | `mod+tab` | show the next tab, with `shift` the previous one |
-| `mod+ctrl+h` `j` `k` `l` | move the window's edge |
+| `mod+ctrl+h` `j` `k` `l` | move the window's edge, for as long as you hold it |
 | `mod+v` | put two tiles above each other instead of side by side, or back |
 | `mod+space`, `mod+q` | float, close |
 | `mod+f` | fill the screen, but keep bars, margin and border |

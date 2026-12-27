@@ -1,6 +1,6 @@
 //! Resizing windows, with the mouse and from the keyboard.
 
-use super::{KEY_STEP, Shell, WindowId};
+use super::{Shell, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::{Edge, Side, Tree};
 
@@ -136,13 +136,13 @@ impl Shell {
         self.resize = None;
     }
 
-    /// Moves the edge of the focused window towards `side`.
-    pub fn resize_side(&mut self, side: Side) {
+    /// Moves the edge of the focused window by `step` px towards `side`.
+    pub fn resize_side(&mut self, side: Side, step: f64) {
         // Nobody would see it behind a fullscreen window.
         let Some(id) = self.focused().filter(|id| !self.is_fullscreen(*id)) else {
             return;
         };
-        let step = side.direction() * KEY_STEP;
+        let step = side.direction() * step;
         if let Some(rect) = self.windows[&id].floating {
             let edges = [Some(Side::Right), Some(Side::Bottom)];
             let resized = stretched(rect, edges, step);

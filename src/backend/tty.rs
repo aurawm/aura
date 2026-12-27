@@ -591,6 +591,7 @@ fn place(state: &mut Aura) {
 
 /// Somebody switched to another terminal.
 fn pause(state: &mut Aura) {
+    state.let_go_of_key();
     if let Some(tty) = state.backend.tty() {
         tty.libinput.suspend();
         tty.manager.pause();

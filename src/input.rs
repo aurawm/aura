@@ -11,11 +11,13 @@ use smithay::backend::input::{
     GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
     PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
-use smithay::input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms};
+use smithay::input::keyboard::{
+    FilterResult, Keycode, Keysym, KeysymHandle, ModifiersState, keysyms,
+};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use smithay::reexports::rustix::process::{Pid, PidfdFlags, pidfd_open};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
@@ -25,6 +27,7 @@ use crate::config::{Action, Modifier};
 use crate::geom::{Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
 use crate::layout::Side;
+use crate::shell::{HELD_STEP, KEY_STEP};
 use crate::state::{App, Aura, Under};
 
 /// Button codes from linux/input-event-codes.h.
@@ -92,9 +95,17 @@ pub struct Scrolling {
     turned: Vec2,
 }
 
+/// A key whose binding repeats for as long as it is held.
+#[derive(Debug)]
+pub struct HeldKey {
+    code: Keycode,
+    timer: RegistrationToken,
+}
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
-    Action(Action),
+    /// Together with the key, in case it repeats.
+    Action(Action, Keysym),
     Nothing,
     SwitchTerminal(i32),
     Quit,
@@ -141,6 +152,15 @@ impl Aura {
     fn on_key<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.keyboard.clone();
+        let is_pressed = event.state() == KeyState::Pressed;
+        if is_pressed
+            || self
+                .held_key
+                .as_ref()
+                .is_some_and(|key| key.code == event.key_code())
+        {
+            self.let_go_of_key();
+        }
         if self.lock.is_some() {
             // An input method can grab it at any time and would get the password.
             keyboard.unset_grab(self);
@@ -166,7 +186,12 @@ impl Aura {
             },
         );
         match command.flatten() {
-            Some(Intercepted::Action(action)) => self.act(action),
+            Some(Intercepted::Action(action, symbol)) => {
+                if self.repeats(&action) {
+                    self.hold_key(event.key_code(), symbol, action.clone());
+                }
+                self.act(action, KEY_STEP);
+            }
             Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
             Some(Intercepted::Quit) => self.stop.stop(),
             Some(Intercepted::Nothing) | None => {}
@@ -192,15 +217,73 @@ impl Aura {
             }
         }
         let symbol = key.raw_latin_sym_or_raw_current_sym()?;
-        let action = (self.config.binds).action(symbol, modifiers, self.modifier());
-        let Some(action) = action else {
+        if (self.config.binds)
+            .action(symbol, modifiers, self.modifier())
+            .is_none()
+        {
             return self.command_in_overview(modifiers, symbol);
-        };
+        }
+        let action = self.action_for(modifiers, symbol)?;
+        Some(Intercepted::Action(action.clone(), symbol))
+    }
+
+    /// What a key is bound to, if that may happen now.
+    fn action_for(&self, modifiers: &ModifiersState, symbol: Keysym) -> Option<&Action> {
+        let action = (self.config.binds).action(symbol, modifiers, self.modifier())?;
         // All that is left to do while the screen is locked is to put somebody
         // in charge of the lock again.
-        let allowed =
+        let is_allowed =
             (self.lock.as_ref()).is_none_or(|lock| lock.is_abandoned() && *action == Action::Lock);
-        allowed.then(|| Intercepted::Action(action.clone()))
+        is_allowed.then_some(action)
+    }
+
+    /// Whether something happens again and again while its key is held: what goes on in
+    /// small steps does.
+    fn repeats(&self, action: &Action) -> bool {
+        match action {
+            Action::Resize(_) => true,
+            // A tile goes past a whole window each time.
+            Action::Move(_) => (self.shell.focused())
+                .and_then(|id| self.shell.window(id))
+                .is_some_and(|window| window.is_floating()),
+            _ => false,
+        }
+    }
+
+    /// Has the binding of a key repeat like the letters in a program do.
+    fn hold_key(&mut self, code: Keycode, symbol: Keysym, action: Action) {
+        let (rate, delay) = {
+            let keyboard = &self.config.input.keyboard;
+            (keyboard.repeat_rate, keyboard.repeat_delay)
+        };
+        if rate == 0 {
+            return;
+        }
+        let interval = Duration::from_secs(1) / rate.into();
+        let delay = Timer::from_duration(Duration::from_millis(delay.into()));
+        let timer = self.event_loop.insert_source(delay, move |_, _, state| {
+            // Other keys, the lock or a new configuration may have changed what it does.
+            let goes_on = state.keyboard.pressed_keys().contains(&code)
+                && state.action_for(&state.keyboard.modifier_state(), symbol) == Some(&action)
+                && state.repeats(&action);
+            if !goes_on {
+                state.held_key = None;
+                return TimeoutAction::Drop;
+            }
+            state.act(action.clone(), HELD_STEP);
+            TimeoutAction::ToDuration(interval)
+        });
+        match timer {
+            Ok(timer) => self.held_key = Some(HeldKey { code, timer }),
+            Err(err) => warn!("cannot repeat a key: {err}"),
+        }
+    }
+
+    /// Has to be called when it may be that nobody says when a key comes up again.
+    pub fn let_go_of_key(&mut self) {
+        if let Some(key) = self.held_key.take() {
+            self.event_loop.remove(key.timer);
+        }
     }
 
     /// In the overview keys choose a cell. No program gets them, because none is there to
@@ -218,19 +301,20 @@ impl Aura {
         if modifiers.ctrl || modifiers.alt || modifiers.logo {
             return Some(Intercepted::Nothing);
         }
-        Some(match symbol {
-            Keysym::Left | Keysym::h => Intercepted::Action(Action::Look(Side::Left)),
-            Keysym::Right | Keysym::l => Intercepted::Action(Action::Look(Side::Right)),
-            Keysym::Up | Keysym::k => Intercepted::Action(Action::Look(Side::Top)),
-            Keysym::Down | Keysym::j => Intercepted::Action(Action::Look(Side::Bottom)),
-            Keysym::Return | Keysym::KP_Enter | Keysym::Escape => {
-                Intercepted::Action(Action::Overview)
-            }
-            _ => Intercepted::Nothing,
-        })
+        let action = match symbol {
+            Keysym::Left | Keysym::h => Action::Look(Side::Left),
+            Keysym::Right | Keysym::l => Action::Look(Side::Right),
+            Keysym::Up | Keysym::k => Action::Look(Side::Top),
+            Keysym::Down | Keysym::j => Action::Look(Side::Bottom),
+            Keysym::Return | Keysym::KP_Enter | Keysym::Escape => Action::Overview,
+            _ => return Some(Intercepted::Nothing),
+        };
+        Some(Intercepted::Action(action, symbol))
     }
 
-    fn act(&mut self, action: Action) {
+    /// `step` is how far windows and edges move, in px, if they do not go to a place of
+    /// their own.
+    fn act(&mut self, action: Action, step: f64) {
         self.needs_redraw = true;
         let focused = self.shell.focused();
         // Which actions take the cursor along is the same as in Hyprland.
@@ -262,9 +346,9 @@ impl Aura {
             Action::NextTab => self.shell.focus_tab(true),
             Action::PreviousTab => self.shell.focus_tab(false),
             Action::Focus(side) => takes_cursor = self.shell.focus_side(side),
-            Action::Move(side) => takes_cursor = self.shell.move_side(side),
+            Action::Move(side) => takes_cursor = self.shell.move_side(side, step),
             Action::Join(side) => takes_cursor = self.shell.join_side(side),
-            Action::Resize(side) => self.shell.resize_side(side),
+            Action::Resize(side) => self.shell.resize_side(side, step),
             Action::Workspace(index) => takes_cursor = self.shell.switch_to(index),
             Action::SendTo(index) => self.shell.send_to(index),
             Action::Look(side) => {
