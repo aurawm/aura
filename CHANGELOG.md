@@ -146,3 +146,5 @@ headings that have no entries for a release.
 - The print key copies a picture of the screen, with `shift` of a part that you choose, and
   with `mod` of the focused window, if `grim`, `slurp` and `wl-copy` are installed. Commands
   of your own find the screen and the window in `$AURA_OUTPUT` and `$AURA_WINDOW`.
+- Programs hear of gestures on a touchpad, so one can pinch to zoom in a browser. Swipes with
+  as many fingers as carry a window are left out.

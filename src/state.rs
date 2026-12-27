@@ -153,6 +153,8 @@ pub struct Aura {
     pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// When fingers on a touchpad that carry a window moved last.
     pub carried_by_fingers: Option<f64>,
+    /// Whether a program hears of the fingers that move on a touchpad together.
+    pub passes_swipe: bool,
     pub scrolling: Scrolling,
     /// The key that repeats because it is held.
     pub held_key: Option<HeldKey>,
@@ -289,6 +291,7 @@ impl Aura {
             focused_layer: None,
             pointer_focus: None,
             carried_by_fingers: None,
+            passes_swipe: false,
             scrolling: Scrolling::default(),
             held_key: None,
             captured_keys: HashSet::new(),

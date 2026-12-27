@@ -8,13 +8,18 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
-    GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
-    PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _, InputBackend,
+    InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    PointerMotionEvent,
 };
 use smithay::input::keyboard::{
     FilterResult, Keycode, Keysym, KeysymHandle, ModifiersState, keysyms,
 };
-use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData};
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
+    GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
+    GestureSwipeUpdateEvent, GrabStartData,
+};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
@@ -167,7 +172,55 @@ impl Aura {
                 let to = self.pointer.current_location() + event.delta();
                 self.on_motion(to, event.time_msec());
             }
-            InputEvent::GestureSwipeEnd { event } => self.on_swipe_end(event.time_msec()),
+            InputEvent::GestureSwipeUpdate { event } if self.passes_swipe => {
+                let (time, delta) = (event.time_msec(), event.delta());
+                let event = GestureSwipeUpdateEvent { time, delta };
+                self.pointer.clone().gesture_swipe_update(self, &event);
+            }
+            InputEvent::GestureSwipeEnd { event } => {
+                self.on_swipe_end(event.time_msec(), event.cancelled());
+            }
+            InputEvent::GesturePinchBegin { event } => {
+                let event = GesturePinchBeginEvent {
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: event.time_msec(),
+                    fingers: event.fingers(),
+                };
+                self.pointer.clone().gesture_pinch_begin(self, &event);
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                let event = GesturePinchUpdateEvent {
+                    time: event.time_msec(),
+                    delta: event.delta(),
+                    scale: event.scale(),
+                    rotation: event.rotation(),
+                };
+                self.pointer.clone().gesture_pinch_update(self, &event);
+            }
+            InputEvent::GesturePinchEnd { event } => {
+                let event = GesturePinchEndEvent {
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: event.time_msec(),
+                    cancelled: event.cancelled(),
+                };
+                self.pointer.clone().gesture_pinch_end(self, &event);
+            }
+            InputEvent::GestureHoldBegin { event } => {
+                let event = GestureHoldBeginEvent {
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: event.time_msec(),
+                    fingers: event.fingers(),
+                };
+                self.pointer.clone().gesture_hold_begin(self, &event);
+            }
+            InputEvent::GestureHoldEnd { event } => {
+                let event = GestureHoldEndEvent {
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: event.time_msec(),
+                    cancelled: event.cancelled(),
+                };
+                self.pointer.clone().gesture_hold_end(self, &event);
+            }
             _ => {}
         }
     }
@@ -769,10 +822,20 @@ impl Aura {
     // --- touchpad ----------------------------------------------------------
 
     /// Fingers that start to move together pick up the window under the cursor,
-    /// which then follows them.
+    /// which then follows them. If it takes another number of them, the program there may
+    /// make something of it.
     fn on_swipe_begin<B: InputBackend>(&mut self, event: &B::GestureSwipeBeginEvent) {
         let pointer = self.pointer.clone();
-        if event.fingers() != self.config.input.touchpad.carry_fingers || pointer.is_grabbed() {
+        self.passes_swipe = event.fingers() != self.config.input.touchpad.carry_fingers;
+        if self.passes_swipe {
+            let event = GestureSwipeBeginEvent {
+                serial: SERIAL_COUNTER.next_serial(),
+                time: event.time_msec(),
+                fingers: event.fingers(),
+            };
+            return pointer.gesture_swipe_begin(self, &event);
+        }
+        if pointer.is_grabbed() {
             return;
         }
         let location = pointer.current_location();
@@ -789,7 +852,16 @@ impl Aura {
         }
     }
 
-    fn on_swipe_end(&mut self, time: u32) {
+    fn on_swipe_end(&mut self, time: u32, cancelled: bool) {
+        if std::mem::take(&mut self.passes_swipe) {
+            let serial = SERIAL_COUNTER.next_serial();
+            let event = GestureSwipeEndEvent {
+                serial,
+                time,
+                cancelled,
+            };
+            return self.pointer.clone().gesture_swipe_end(self, &event);
+        }
         let Some(moved) = self.carried_by_fingers else {
             return;
         };

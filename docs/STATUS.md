@@ -188,6 +188,8 @@ than people, and there is no release.
   over a window that has the whole screen, and at a scale of 1.5.
 - **Pictures with the print key**, with the real `grim`, `slurp` and `wl-copy`: the screen,
   the focused window and a part had the right size when they were pasted.
+- **Gestures**, in the virtual machine with the copy of a touchpad: a test program heard of
+  pinching, resting fingers and a swipe with four, and of none that carries a window.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -209,8 +211,8 @@ than people, and there is no release.
 - Screens never turn off by themselves, and programs that would do that, dim the
   colours at night or arrange monitors find no support for it.
 - Games cannot lock the pointer.
-- Carrying windows is the only touchpad gesture. Programs do not hear of any, so
-  they cannot zoom by pinching. Touchscreens and drawing tablets do nothing.
+- Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
+  tablets do nothing.
 - Only windows that were in the hand make a sound, because the others are moved
   without an impact.
 - A slot with tabs cannot be carried as a whole, only one window at a time. Floating
