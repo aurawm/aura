@@ -17,12 +17,17 @@ aura divides tiles by the rules of Hyprland's dwindle layout with `preserve_spli
 is one for all of them: a window that comes in takes half of one tile, across its longer
 side, and the half is the one at a point. That point is the cursor for windows that open,
 are dropped, sent somewhere or stop floating, and right behind the edge it crosses for one
-that is moved with a key. `toggle-split` turns a split, which nothing else does.
+that is moved with a key. `toggle-split` turns a split.
 
 aura goes its own way where dwindle has no answer. Letting go within the tear distance of
 where a tile was picked up puts it back. Tabs take in what is dropped on their middle.
 A tile without tabs does so only once the cursor has rested there for a moment, and says
 so by getting darker, so nobody makes tabs who only wants to divide it.
+
+A key that moves a window up or down turns a split as well, if the window would otherwise
+divide the same tile again that it is already next to. By the longer side alone, two
+windows side by side on a wide screen stay where they are, and two above each other go
+back to being side by side at the edge of the screen. Left and right follow dwindle.
 
 ## Consequences
 

@@ -21,7 +21,10 @@ than people, and there is no release.
   share out gaps differently. There were two exceptions. A window that is moved with a key
   to exactly between two others goes to the upper or left one, and in Hyprland to the
   older one. And with gaps Hyprland does not resize a window by the half that faces the
-  edge of the screen, while aura moves the opposite edge, as both do without gaps.
+  edge of the screen, while aura moves the opposite edge, as both do without gaps. Since
+  then aura also goes its own way when a key moves a window up or down and it would stay
+  beside the same one: it goes above or below it. Unit tests cover that, and a script
+  pressed the keys for it with two windows in a headless sway.
 - **Handling windows.** Scripts moved a virtual pointer and pressed keys in a
   headless sway, and the resulting pictures were looked at: tearing a tile out,
   swinging, making room, landing, throwing, bouncing off edges, resizing, floating,

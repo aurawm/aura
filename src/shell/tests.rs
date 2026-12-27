@@ -804,6 +804,28 @@ fn keyboard_moves_go_past_the_neighbour_or_divide_it() {
 }
 
 #[test]
+fn keyboard_moves_put_windows_above_each_other() {
+    let upper = Rect::new(10.0, 10.0, 1580.0, 435.0);
+    let lower = Rect::new(10.0, 455.0, 1580.0, 435.0);
+    let mut desk = Desk::new(2);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    // The second time there is nothing beyond the edge.
+    for _ in 0..2 {
+        desk.shell.move_side(Side::Bottom);
+        assert_eq!(desk.slots(), [upper, lower]);
+    }
+    for _ in 0..2 {
+        desk.shell.move_side(Side::Top);
+        assert_eq!(desk.slots(), [lower, upper]);
+    }
+    desk.shell.move_side(Side::Right);
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
 fn a_split_can_be_turned() {
     let mut desk = Desk::new(2);
     desk.shell.toggle_split();

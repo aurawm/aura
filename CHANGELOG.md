@@ -63,8 +63,8 @@ headings that have no entries for a release.
 - Tiles are divided as in Hyprland's dwindle layout with `preserve_split`. A window that
   opens or is dropped takes the half at the cursor of the focused tile, or of the one
   under it, across its longer side. `move` takes a tile past its neighbour or into what
-  is next to it, resizing moves only the edge in your hand, and `mod+v` puts two tiles
-  above each other or side by side.
+  is next to it, or above or below the one beside it. Resizing moves only the edge in
+  your hand, and `mod+v` puts two tiles above each other or side by side.
 - While a tile is carried the others close the gap and wait until it is dropped. With
   `drop-preview = true` under `[layout]` they make room under the cursor instead, and
   an outline shows where it would land.

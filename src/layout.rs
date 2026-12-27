@@ -307,6 +307,10 @@ impl<Id: Copy + PartialEq> Tree<Id> {
     /// Moves a window that has a slot to itself towards `side`. It changes places with
     /// the slot it shares a split with, if that is where it goes. Otherwise it leaves,
     /// and divides whatever is next to where it was once the others have taken its room.
+    ///
+    /// If that is the slot it already shares a split with, it goes above or below it,
+    /// though that may not be across the longer side. Two windows on a wide screen would
+    /// stay side by side otherwise, whatever one does.
     pub fn shift(&mut self, id: Id, side: Side, area: Rect, gap: f64) {
         let slots = self.arrange(area, gap);
         let Some((_, slot)) = slots.into_iter().find(|(ids, _)| ids.contains(&id)) else {
@@ -320,9 +324,11 @@ impl<Id: Copy + PartialEq> Tree<Id> {
         let Some(old) = self.remove(id) else { return };
         let other = self.follow(&old.beside, area, gap);
         let trades = old.side == side.opposite() && matches!(other, Some((Node::Slot(_), _)));
-        let place = match trades {
+        let place = self.place_at(beyond, area, gap, None);
+        let turns = side.axis() == Axis::Y && place.beside == old.beside;
+        let place = match trades || turns {
             true => old.outside(side),
-            false => self.place_at(beyond, area, gap, None),
+            false => place,
         };
         self.insert(id, &place);
     }
@@ -885,6 +891,38 @@ mod tests {
         let mut alone = grown(1);
         alone.shift(0, Left, AREA, GAP);
         assert_eq!(alone, grown(1));
+    }
+
+    #[test]
+    fn a_window_goes_above_or_below_the_one_beside_it() {
+        use Side::{Bottom, Left, Right, Top};
+        for (id, side, expected) in [
+            (0, Top, [[0], [1]]),
+            (0, Bottom, [[1], [0]]),
+            (1, Top, [[1], [0]]),
+            (1, Bottom, [[0], [1]]),
+        ] {
+            let mut tree = grown(2);
+            tree.shift(id, side, AREA, GAP);
+            assert_tiles(&tree);
+            assert_eq!(rows(&tree), expected, "{id} to {side:?}");
+            let stacked = tree.clone();
+            tree.shift(id, side, AREA, GAP);
+            assert_eq!(tree, stacked, "there is nothing beyond the edge");
+            // The other two sides put them next to each other again.
+            tree.shift(id, Left, AREA, GAP);
+            assert_eq!(rows(&tree), [[id, 1 - id]]);
+            tree.shift(id, Right, AREA, GAP);
+            assert_eq!(rows(&tree), [[1 - id, id]]);
+        }
+
+        // Only the split around the window turns.
+        let mut tree = grown(3);
+        tree.turn(2);
+        assert_eq!(rows(&tree), [[0, 1, 2]]);
+        tree.shift(1, Bottom, AREA, GAP);
+        assert_eq!(rows(&tree), [vec![0, 2], vec![1]]);
+        assert_eq!(rect_of(&tree, 0).h, AREA.h);
     }
 
     #[test]
