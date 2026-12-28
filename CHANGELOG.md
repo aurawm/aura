@@ -169,8 +169,10 @@ headings that have no entries for a release.
 - The print key copies a picture of the screen, with `shift` of a part that you choose, and
   with `mod` of the focused window, if `grim`, `slurp` and `wl-copy` are installed. Commands
   of your own find the screen and the window in `$AURA_OUTPUT` and `$AURA_WINDOW`.
+- Four fingers on a touchpad go to the workspace beside this one, which follows them, or
+  open and close the overview. `workspace-fingers` under `[input.touchpad]` changes how many.
 - Programs hear of gestures on a touchpad, so one can pinch to zoom in a browser. Swipes with
-  as many fingers as carry a window are left out.
+  as many fingers as carry a window or change the workspace are left out.
 - `aura do` does from a terminal or a script what a key can do, `aura state` prints the
   screens, workspaces and windows as JSON, and `aura watch` does so whenever they change.
 - aura can lock the screen and switch the screens off when nobody has touched anything for a

@@ -18,6 +18,7 @@ use crate::physics::{Body, Event, Impact, Travel, World};
 mod drag;
 mod resize;
 mod scratchpad;
+mod slide;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -25,6 +26,7 @@ mod view;
 use drag::Drag;
 pub use resize::Edges;
 use resize::Resize;
+use slide::{Rise, Slide};
 pub use view::{CELLS, Camera, CellId};
 use view::{Cells, SCRATCHPAD, Scroll};
 
@@ -339,6 +341,8 @@ pub struct Shell {
     drag: Option<Drag>,
     resize: Option<Resize>,
     scroll: Option<Scroll>,
+    slide: Option<Slide>,
+    rise: Option<Rise>,
     /// Whether all cells of the workspaces on screen are to be seen at once.
     is_overview: bool,
     /// How far that is, from 0 to 1.
@@ -367,6 +371,8 @@ impl Shell {
             drag: None,
             resize: None,
             scroll: None,
+            slide: None,
+            rise: None,
             is_overview: false,
             zoom: Travel::at(0.0),
             gap: config.layout.gap.into(),
@@ -574,6 +580,7 @@ impl Shell {
     /// A screen that was here before gets its workspaces back, except for those
     /// that are shown somewhere else by now.
     pub fn add_screen(&mut self, name: String, area: Rect) {
+        self.stop_slide(0.0);
         let taken = |ws: usize| self.screens.iter().any(|s| s.workspace == ws);
         let Some(mut workspace) = (0..WORKSPACES).find(|ws| !taken(*ws)) else {
             return;
@@ -623,6 +630,7 @@ impl Shell {
         }
         let old = std::mem::replace(&mut screen.area, area);
         screen.usable = usable;
+        self.stop_slide(0.0);
         for workspace in 0..=SCRATCHPAD {
             if self.workspaces[workspace].screen == index {
                 self.take_over_floating(workspace, old);
@@ -636,6 +644,7 @@ impl Shell {
         let Some(removed) = self.screen_named(name) else {
             return;
         };
+        self.stop_slide(0.0);
         let gone = self.screens.remove(removed);
         self.dark = gone.area;
         self.active_screen = match self.active_screen.cmp(&removed) {
@@ -1420,6 +1429,7 @@ impl Shell {
         };
         let last = last.workspace;
         // Fingers that still pull at it have to let go.
+        self.stop_slide(0.0);
         self.look_at(self.view(last));
         // What was only passing by leaves as well.
         for id in self.windows.keys().copied().collect::<Vec<_>>() {

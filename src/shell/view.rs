@@ -28,16 +28,16 @@ pub const CELLS: usize = GRID * GRID;
 /// cell that has the screen to itself.
 const CELL_GAP: f64 = 24.0;
 /// Space between neighbouring workspaces, in px.
-const WORKSPACE_GAP: f64 = 80.0;
+pub(super) const WORKSPACE_GAP: f64 = 80.0;
 /// How far the shadow of a window reaches beyond it, in px.
 const SHADOW: f64 = 40.0;
 /// How far fingers have to scroll for one screen to the side, in what a touchpad calls px.
 /// Following them exactly would take the whole touchpad for less than that.
 pub(super) const SWIPE: f64 = 400.0;
 /// Where a flick ends: this many seconds after the fingers have left, had it gone on.
-const FLICK: f64 = 0.25;
+pub(super) const FLICK: f64 = 0.25;
 /// How far one can pull a workspace beyond its last cell, in cells.
-const GIVE: f64 = 0.12;
+pub(super) const GIVE: f64 = 0.12;
 
 /// One of the cells of a workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -234,7 +234,8 @@ impl Shell {
     pub(super) fn is_in_sight(&self, cell: CellId) -> bool {
         let way = cell.place() - self.looks_at(cell.workspace);
         let is_near = way.x.abs() < 1.0 && way.y.abs() < 1.0;
-        self.is_shown(cell.workspace) && (self.zoom.value() > 0.0 || is_near)
+        let is_shown = self.is_shown(cell.workspace) && (self.zoom.value() > 0.0 || is_near);
+        is_shown || self.looks_in(cell)
     }
 
     /// Whether some of a window may be seen right now, if it is not a tab behind another
@@ -325,7 +326,11 @@ impl Shell {
 
     /// How a workspace can be seen right now.
     pub fn camera(&self, workspace: usize) -> Camera {
-        self.camera_at(workspace, self.looks_at(workspace), self.zoom.value())
+        let camera = self.camera_at(workspace, self.looks_at(workspace), self.zoom.value());
+        Camera {
+            shift: camera.shift + self.slid(workspace),
+            ..camera
+        }
     }
 
     /// How a workspace will be seen when everything has come to rest. That is what the
@@ -568,6 +573,8 @@ impl Shell {
     /// Steps back until all cells can be seen, or goes back to one of them.
     pub fn toggle_overview(&mut self) {
         self.scroll = None;
+        self.rise = None;
+        self.stop_slide(0.0);
         self.end_resize();
         self.is_overview = !self.is_overview;
         self.zoom.send_to(f64::from(u8::from(self.is_overview)));

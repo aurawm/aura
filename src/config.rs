@@ -354,6 +354,9 @@ pub struct Touchpad {
     /// How many fingers carry a window. 0 for never.
     #[serde(deserialize_with = "fingers")]
     pub carry_fingers: u32,
+    /// How many fingers go to other workspaces and to the overview. 0 for never.
+    #[serde(deserialize_with = "fingers")]
+    pub workspace_fingers: u32,
 }
 
 impl Default for Touchpad {
@@ -365,6 +368,7 @@ impl Default for Touchpad {
             tap: true,
             disable_while_typing: true,
             carry_fingers: 3,
+            workspace_fingers: 4,
         }
     }
 }
@@ -374,7 +378,7 @@ fn fingers<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> 
     match u32::deserialize(deserializer)? {
         number @ (0 | 3 | 4) => Ok(number),
         number => Err(de::Error::custom(format!(
-            "windows can be carried with 3 or 4 fingers, or with 0 for never, but not with {number}"
+            "it takes 3 or 4 fingers, or 0 for never, but not {number}"
         ))),
     }
 }

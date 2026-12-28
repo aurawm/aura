@@ -196,7 +196,9 @@ than people, and there is no release.
 - **Pictures with the print key**, with the real `grim`, `slurp` and `wl-copy`: the screen,
   the focused window and a part had the right size when they were pasted.
 - **Gestures**, in the virtual machine with the copy of a touchpad: a test program heard of
-  pinching, resting fingers and a swipe with four, and of none that carries a window.
+  pinching, resting fingers and a swipe with four, and of none that carries a window. Four
+  fingers now go to the next workspace, to an empty one after the last and back, slowly and
+  with a flick, and open and close the overview. Pictures show it following them.
 - **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
   another workspace, in front of a fullscreen window, and made a tile again. The test that
   uses the shell at random does all of that as well, and passed with 200 more seeds. One
@@ -304,8 +306,8 @@ than people, and there is no release.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
-- Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
-  tablets do nothing.
+- Gestures on a touchpad carry windows, change the workspace and open the overview, and
+  cannot be bound to anything else. Touchscreens and drawing tablets do nothing.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -331,6 +333,7 @@ than people, and there is no release.
 - Fullscreen windows without a copy on a real screen. aura writes "shows a window without
   copying it" into its log when that happens.
 - The lid of a real laptop, wlsunset and gammastep, Flatpak, and wayvnc.
+- Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.

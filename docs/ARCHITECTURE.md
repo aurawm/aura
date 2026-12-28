@@ -22,7 +22,7 @@ simulation animates anything.
 |---|---|
 | `physics` | How windows move, and whether they bend and turn: bodies, shock waves, all time stepping, and the way of a view from one place to another |
 | `layout` | How a cell of a workspace is divided: a tree of splits, the windows in each slot of it, and the places where another one can go ([ADR-0007](adr/0007-tiles-are-divided-like-in-dwindle.md)) |
-| `shell` | Which windows exist, in which cell of which workspace and on which screen, what of a workspace can be seen (`view`, [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md)), their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
+| `shell` | Which windows exist, in which cell of which workspace and on which screen, what of a workspace can be seen (`view`, [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md)) and how it follows fingers to the next one (`slide`), their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
 | `rules` | What the configuration says about the windows of certain programs, and which windows that means |
@@ -39,6 +39,7 @@ simulation animates anything.
 | `mouse` | What programs do with the mouse in place of the user |
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
+| `browse` | What fingers on a touchpad mean that change the workspace or open the overview |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
@@ -63,7 +64,7 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `tear_off`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it.
+  `grabs`, `browse`, `tear_off`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it.
   What `remote` is asked for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings
@@ -227,13 +228,15 @@ workspace shows the cell that it looks at, so the other cells are beside the scr
 it looks at another cell, all of its slots and bodies are moved there at once. What takes
 time is the `Camera`: it is that much off at first, so that nothing jumps, and
 travels to the new cell like a tile to its slot. Fingers that scroll hold on to the
-camera, and the workspace always belongs to the cell that is closest to it. In the overview
-the camera steps back until all nine cells fit, with the same space around them as between
-them. For that it shows them a little wider or higher than they are, by about 2 %. The
-bodies do not notice any of this: nobody is told another size, and nothing tilts. Borders
-keep their place but fade away, and the focused window gets an outline that is not made
-smaller with it. A window in the hand is where the hand is on the screen, and gets a place
-in a workspace again when it is let go.
+camera, and the workspace always belongs to the cell that is closest to it. Fingers that
+go to another workspace push the camera of this one aside, and that of the next comes in
+beside it. Only when they let go does the screen show the other one, or this one again.
+In the overview the camera steps back until all nine cells fit, with the same space
+around them as between them. For that it shows them a little wider or higher than they
+are, by about 2 %. The bodies do not notice any of this: nobody is told another size,
+and nothing tilts. Borders keep their place but fade away, and the focused window gets
+an outline that is not made smaller with it. A window in the hand is where the hand is
+on the screen, and gets a place in a workspace again when it is let go.
 
 **A window that leaves.** If its workspace is not shown any more, it goes on until it is
 out of sight, even if the next switch comes before that. Then it waits next to the screen,

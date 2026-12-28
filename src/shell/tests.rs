@@ -1,3 +1,4 @@
+use super::slide::RISE;
 use super::view::{GRID, SWIPE};
 use super::*;
 use crate::config::FullscreenKind::{Pseudo, Real};
@@ -1964,6 +1965,14 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (29, _) => desk.shell.toggle_scratchpad(),
             (30, Some(id)) => desk.shell.stow(id),
             (31, Some(id)) => desk.shell.toggle_own(id),
+            (32 | 33, _) => {
+                desk.shell.slide(random(700) as f64 - 350.0, desk.now);
+            }
+            (34, _) => {
+                desk.shell.end_slide(desk.now);
+            }
+            (35, _) => desk.shell.rise(random(500) as f64 - 250.0, desk.now),
+            (36, _) => desk.shell.end_rise(desk.now),
             (37, _) if ids.len() < 9 => {
                 let (cell, size) = (desk.shell.active_cell(), vec2(500.0, 300.0));
                 let (floats, held_at) = (random(4) == 0, vec2(40.0, 20.0));
@@ -2039,6 +2048,8 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
     desk.shell.end_drag(desk.now);
     desk.shell.end_resize();
     desk.shell.end_scroll(desk.now);
+    desk.shell.end_slide(desk.now);
+    desk.shell.end_rise(desk.now);
     if desk.shell.is_overview() {
         desk.shell.toggle_overview();
     }
@@ -3239,6 +3250,175 @@ fn a_torn_off_window_can_float() {
     desk.wait(2.0);
     assert_eq!(desk.slot(id.0), Rect::new(650.0, 280.0, 600.0, 400.0));
     assert_eq!(desk.slot(1), Rect::new(10.0, 10.0, 1580.0, 880.0));
+}
+
+/// Fingers that pull so far sideways, in what a touchpad calls px, and do not let go.
+fn slide(desk: &mut Desk, by: f64, seconds: f64) {
+    let frames = (seconds / FRAME).ceil();
+    for _ in 0..frames as u32 {
+        desk.shell.slide(by / frames, desk.now);
+        desk.wait(FRAME);
+    }
+}
+
+/// Where the left edge of a window can be seen on the screen.
+fn left_edge(desk: &Desk, id: u32) -> f64 {
+    desk.shell.seen(WindowId(id)).unwrap()[0].x
+}
+
+/// A window on each of the first two workspaces, and the user on the first one.
+fn two_workspaces() -> Desk {
+    let mut desk = Desk::new(1);
+    desk.shell.open(CellId::middle_of(1), None);
+    desk.wait(1.0);
+    desk
+}
+
+#[test]
+fn a_workspace_follows_the_fingers_and_the_next_one_looks_in() {
+    let mut desk = two_workspaces();
+    let around = |desk: &Desk| [1, 2].map(|id| desk.shell.is_around(WindowId(id)));
+    assert_eq!(around(&desk), [true, false]);
+    slide(&mut desk, 0.25 * SWIPE, 0.3);
+    assert_eq!(around(&desk), [true, true]);
+    let way = 1600.0 + 80.0;
+    assert!((left_edge(&desk, 1) - (10.0 - 0.25 * way)).abs() < 0.1);
+    assert!((left_edge(&desk, 2) - (10.0 + 0.75 * way)).abs() < 0.1);
+    // Nothing is decided yet, and clicks go where they went before.
+    assert_eq!(desk.shell.active_workspace(), 0);
+    assert_eq!(desk.slot(1), Rect::new(10.0, 10.0, 1580.0, 880.0));
+
+    // Back where it was, nothing has happened.
+    slide(&mut desk, -0.25 * SWIPE, 0.3);
+    desk.wait(0.2);
+    assert!(!desk.shell.end_slide(desk.now));
+    desk.wait(1.0);
+    assert_eq!(around(&desk), [true, false]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_workspace_goes_on_from_where_the_fingers_left_it() {
+    // Slowly for more than half of the way, or for less but fast.
+    for (share, seconds, rest, there) in [
+        (0.6, 0.5, 0.2, true),
+        (0.3, 0.1, 0.0, true),
+        (0.3, 0.5, 0.2, false),
+    ] {
+        let mut desk = two_workspaces();
+        slide(&mut desk, share * SWIPE, seconds);
+        desk.wait(rest);
+        let before = [1, 2].map(|id| left_edge(&desk, id));
+        assert_eq!(desk.shell.end_slide(desk.now), there);
+        let after = [1, 2].map(|id| left_edge(&desk, id));
+        for (before, after) in before.into_iter().zip(after) {
+            assert!((before - after).abs() < 1e-6, "{share}: {before} {after}");
+        }
+        assert_eq!(desk.shell.active_workspace(), usize::from(there));
+        // It does not turn around on the way.
+        let mut last = after[1];
+        for _ in 0..90 {
+            desk.wait(FRAME);
+            let now = left_edge(&desk, 2);
+            let is_onwards = if there {
+                now < last + 0.5
+            } else {
+                now > last - 60.0
+            };
+            assert!(is_onwards, "{share}: {last} {now}");
+            last = now;
+        }
+        let shown = if there { 2 } else { 1 };
+        assert_eq!(desk.shown(), [shown]);
+        assert_eq!(left_edge(&desk, shown), 10.0);
+        desk.assert_at_rest();
+        assert_eq!(desk.shell.last_workspace(), there.then_some(0));
+    }
+}
+
+#[test]
+fn fingers_find_an_empty_workspace_behind_the_last_one() {
+    let mut desk = two_workspaces();
+    // There is nothing before the first one, so it resists.
+    slide(&mut desk, -SWIPE, 0.3);
+    let edge = left_edge(&desk, 1);
+    assert!((100.0..230.0).contains(&edge), "{edge}");
+    assert!(!desk.shell.end_slide(desk.now));
+    desk.wait(1.0);
+    for (at, there) in [(1, true), (2, true), (2, false)] {
+        slide(&mut desk, SWIPE, 0.2);
+        assert_eq!(desk.shell.end_slide(desk.now), there);
+        assert_eq!(desk.shell.active_workspace(), at);
+        desk.wait(1.0);
+    }
+    // And the way back leads past nothing but windows.
+    slide(&mut desk, -SWIPE, 0.2);
+    assert!(desk.shell.end_slide(desk.now));
+    assert_eq!(desk.shell.active_workspace(), 1);
+}
+
+#[test]
+fn a_key_is_faster_than_fingers_that_still_pull() {
+    let mut desk = two_workspaces();
+    desk.shell.open(CellId::middle_of(4), None);
+    desk.wait(1.0);
+    slide(&mut desk, 0.4 * SWIPE, 0.2);
+    let before = [1, 2].map(|id| left_edge(&desk, id));
+    desk.shell.switch_to(4);
+    let after = [1, 2].map(|id| left_edge(&desk, id));
+    assert!((before[0] - after[0]).abs() < 1e-6 && (before[1] - after[1]).abs() < 1e-6);
+    assert!(!desk.shell.end_slide(desk.now));
+    desk.wait(1.5);
+    assert_eq!(desk.shown(), [3]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn fingers_pull_the_overview_open_and_shut() {
+    let mut desk = Desk::new(2);
+    let rise = |desk: &mut Desk, by: f64| {
+        for _ in 0..20 {
+            desk.shell.rise(by * RISE / 20.0, desk.now);
+            desk.wait(FRAME);
+        }
+        desk.wait(0.1);
+    };
+    // Downwards there is nothing.
+    rise(&mut desk, -1.0);
+    assert!(!desk.shell.is_overview());
+    rise(&mut desk, 0.3);
+    assert!((desk.shell.far() - 0.3).abs() < 1e-6);
+    desk.shell.end_rise(desk.now);
+    desk.wait(1.0);
+    assert!(!desk.shell.is_overview() && desk.shell.far() == 0.0);
+
+    rise(&mut desk, 0.7);
+    desk.shell.end_rise(desk.now);
+    desk.wait(1.0);
+    assert!(desk.shell.is_overview() && desk.shell.far() == 1.0);
+
+    rise(&mut desk, -0.7);
+    desk.shell.end_rise(desk.now);
+    desk.wait(1.0);
+    assert!(!desk.shell.is_overview());
+    assert_eq!(desk.slots(), [LEFT, RIGHT]);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn fingers_go_through_workspaces_in_the_overview_step_by_step() {
+    let mut desk = two_workspaces();
+    desk.shell.toggle_overview();
+    desk.wait(1.0);
+    slide(&mut desk, 0.4 * SWIPE, 0.2);
+    assert_eq!(desk.shell.active_workspace(), 0);
+    slide(&mut desk, 0.4 * SWIPE, 0.2);
+    assert_eq!(desk.shell.active_workspace(), 1);
+    assert!(desk.shell.is_overview());
+    desk.shell.end_slide(desk.now);
+    desk.shell.toggle_overview();
+    desk.wait(1.0);
+    assert_eq!(desk.shown(), [2]);
 }
 
 #[test]

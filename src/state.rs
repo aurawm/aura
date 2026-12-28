@@ -45,6 +45,7 @@ use tracing::{debug, info, warn};
 
 use crate::backend::{self, Backend};
 use crate::bars::Bar;
+use crate::browse::Browse;
 use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::docks::Dock;
@@ -199,6 +200,8 @@ pub struct Aura {
     /// The app id of a window that will belong to the scratchpad, and since when it is
     /// awaited.
     pub summoned: Option<(String, f64)>,
+    /// What fingers do that go through the workspaces.
+    pub browses: Option<Browse>,
     pub scrolling: Scrolling,
     /// The key that repeats because it is held.
     pub held_key: Option<HeldKey>,
@@ -356,6 +359,7 @@ impl Aura {
             carried_by_fingers: None,
             passes_swipe: false,
             summoned: None,
+            browses: None,
             scrolling: Scrolling::default(),
             held_key: None,
             captured_keys: HashSet::new(),

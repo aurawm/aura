@@ -149,6 +149,9 @@ disable-while-typing = true
 # Moving this many fingers together carries the window under the cursor: 3, 4, or
 # 0 for never.
 carry-fingers = 3
+# Moving this many fingers sideways goes to the next or the previous workspace of the
+# screen, and up or down opens and closes the overview: 3, 4, or 0 for never.
+workspace-fingers = 4
 
 # One section per screen. All but the wallpaper only matters when aura is not running in
 # a window, whose name is "nested".

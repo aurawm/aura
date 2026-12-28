@@ -77,6 +77,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 |---|---|
 | `mod` + left drag | grab a window to carry, drop or throw it |
 | three fingers on a touchpad | the same, without a key |
+| four fingers sideways, or up and down | go to the workspace beside this one, or see all nine screens of it |
 | … onto the middle of a window, and wait until it gets darker | share its place, with a tab for each |
 | click a tab, or drag it | show it, or pull it out |
 | `mod` + right drag | resize, by the closest corner |
@@ -139,7 +140,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `playerctl`, if those are installed, and the ones for pictures `grim`, `slurp` and
   `wl-copy`. `[binds]` in the configuration can change that.
 - Carrying windows with a touchpad works when aura has the screen to itself, not
-  in a window. `carry-fingers` in the configuration changes the number of fingers.
+  in a window, and so does changing the workspace. `carry-fingers` and
+  `workspace-fingers` in the configuration change the number of fingers.
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
   `[sound]` in the configuration makes them louder, softer or deeper, and
   `volume = 0` turns them off.

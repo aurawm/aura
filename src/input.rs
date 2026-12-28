@@ -217,6 +217,9 @@ impl Aura {
                 let to = self.pointer.current_location() + event.delta();
                 self.on_motion(to, event.time_msec());
             }
+            InputEvent::GestureSwipeUpdate { event } if self.browses.is_some() => {
+                self.browse(event.delta(), event.time_msec());
+            }
             InputEvent::GestureSwipeUpdate { event } if self.passes_swipe => {
                 let (time, delta) = (event.time_msec(), event.delta());
                 let event = GestureSwipeUpdateEvent { time, delta };
@@ -1085,26 +1088,34 @@ impl Aura {
 
     // --- touchpad ----------------------------------------------------------
 
-    /// Fingers that start to move together pick up the window under the cursor,
-    /// which then follows them. If it takes another number of them, the program there may
-    /// make something of it.
+    /// Fingers that swipe together take hold of the window under the cursor, which then
+    /// follows them, or of the whole workspace. If either takes another number of them, the
+    /// program there may make something of it.
     fn on_swipe_begin<B: InputBackend>(&mut self, event: &B::GestureSwipeBeginEvent) {
         let pointer = self.pointer.clone();
-        self.passes_swipe = event.fingers() != self.config.input.touchpad.carry_fingers;
+        let fingers = event.fingers();
+        let touchpad = &self.config.input.touchpad;
+        let carries = fingers == touchpad.carry_fingers;
+        let browses = fingers == touchpad.workspace_fingers;
+        self.passes_swipe = !carries && !browses;
         if self.passes_swipe {
             let event = GestureSwipeBeginEvent {
                 serial: SERIAL_COUNTER.next_serial(),
                 time: event.time_msec(),
-                fingers: event.fingers(),
+                fingers,
             };
             return pointer.gesture_swipe_begin(self, &event);
+        }
+        let location = pointer.current_location();
+        let under = self.under(location);
+        let window = under.tab.or(under.window).filter(|_| carries);
+        if window.is_none() && browses {
+            self.begin_browsing();
         }
         if pointer.is_grabbed() {
             return;
         }
-        let location = pointer.current_location();
-        let under = self.under(location);
-        if let Some(id) = under.tab.or(under.window) {
+        if let Some(id) = window {
             let start = GrabStartData {
                 focus: None,
                 button: FINGERS,
@@ -1125,6 +1136,9 @@ impl Aura {
                 cancelled,
             };
             return self.pointer.clone().gesture_swipe_end(self, &event);
+        }
+        if self.browses.is_some() {
+            return self.end_browsing(time);
         }
         let Some(moved) = self.carried_by_fingers else {
             return;

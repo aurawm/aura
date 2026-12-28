@@ -19,6 +19,7 @@ use state::Aura;
 mod attention;
 mod backend;
 mod bars;
+mod browse;
 mod capture;
 mod config;
 mod convert;
