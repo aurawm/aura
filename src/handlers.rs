@@ -91,6 +91,7 @@ use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
 use crate::mouse;
+use crate::power;
 use crate::rules::Rule;
 use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
@@ -143,6 +144,7 @@ impl Protocols {
         docks::announce(display);
         gamma::announce(display);
         mouse::announce(display);
+        power::announce(display);
         tear_off::announce(display);
 
         let mut dmabuf = DmabufState::new();

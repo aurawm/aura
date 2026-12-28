@@ -37,6 +37,7 @@ simulation animates anything.
 | `listing` | The names by which programs can tell windows apart that they want pictures of |
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |
+| `power` | Which programs switch single screens off and on, or want to know about it |
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
 | `browse` | What fingers on a touchpad mean that change the workspace or open the overview |

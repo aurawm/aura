@@ -247,6 +247,9 @@ than people, and there is no release.
   closed: workspaces went to the other monitor and came back, also after a switch of
   consoles and when that monitor was unplugged meanwhile. Closing did not light up dark
   screens, and opening did.
+- **Single screens off and on**, in the virtual machine with two monitors, by what the kernel
+  said and with a test program: one stayed off while somebody worked on the other, and a
+  touch brought both back once all were off. The program heard of every change.
 - **Ending by a signal**, in a window and in the virtual machine, with SIGTERM, SIGINT and
   SIGHUP: the log said so, the sockets were gone, and aura could start again at once. A
   signal that was to be ignored when aura was started, as with `nohup`, still was.
@@ -299,8 +302,8 @@ than people, and there is no release.
   has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
-- All screens go dark together. Programs that switch them off themselves or arrange monitors
-  find no support for it.
+- When nobody is there all screens go dark together. Programs that arrange monitors find no
+  support for it.
 - If the lid of a laptop is closed without another monitor, its screen stays on until the
   computer sleeps.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
@@ -332,7 +335,7 @@ than people, and there is no release.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Fullscreen windows without a copy on a real screen. aura writes "shows a window without
   copying it" into its log when that happens.
-- The lid of a real laptop, wlsunset and gammastep, Flatpak, and wayvnc.
+- The lid of a real laptop, wlsunset and gammastep, wlopm, Flatpak, and wayvnc.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.

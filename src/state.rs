@@ -61,6 +61,7 @@ use crate::lock::Lock;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
+use crate::power::Switch;
 use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Mood, Picture, Stage};
@@ -170,6 +171,7 @@ pub struct Aura {
     pub docks: Vec<Dock>,
     /// Who makes the colours of an output warmer.
     pub tints: Vec<Tint>,
+    pub switches: Vec<Switch>,
     pub listing: Listing,
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
@@ -342,6 +344,7 @@ impl Aura {
             docks: Vec::new(),
             listing,
             tints: Vec::new(),
+            switches: Vec::new(),
             watchers: Vec::new(),
             idle,
             sleep: Sleep::default(),
@@ -807,6 +810,7 @@ impl Aura {
         backend::tty::draw(self);
         self.update_bars();
         self.update_docks();
+        self.update_switches();
         self.update_listing();
         self.update_shared_windows();
         self.update_watchers();

@@ -113,6 +113,21 @@ impl Backend {
         }
     }
 
+    /// Whether an output shows anything. Nothing can be done about that in a window.
+    pub fn is_on(&self, output: &Output) -> Option<bool> {
+        match self {
+            Self::Winit(_) => None,
+            Self::Tty(tty) => tty.is_on(output),
+        }
+    }
+
+    /// Switches a single output on or off.
+    pub fn switch(&mut self, output: &Output, is_on: bool) {
+        if let Some(tty) = self.tty() {
+            tty.switch(output, is_on);
+        }
+    }
+
     /// In how many steps the colours of an output can be changed, if at all.
     pub fn gamma_steps(&mut self, output: &Output) -> Option<usize> {
         self.tty()?.gamma_steps(output)

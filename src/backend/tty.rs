@@ -78,7 +78,8 @@ pub struct Tty {
     monitors: Vec<Monitor>,
     /// What draws, as programs know it.
     gpu: Option<DrmNode>,
-    /// Whether the screens are switched off for as long as nobody is there.
+    /// Whether all screens are switched off for as long as nobody is there, also those that
+    /// have not been plugged in yet.
     is_dark: bool,
     is_lid_closed: bool,
     manager: Manager,
@@ -109,6 +110,7 @@ struct Monitor {
     /// Whether that frame, or the one on its way, shows more than the lock.
     shows_session: bool,
     failing: bool,
+    is_dark: bool,
     /// The colours that a program has asked for.
     ramps: Option<Ramps>,
     /// The window that covers all of it, and which buffers its program should use so that the
@@ -168,6 +170,15 @@ impl Monitor {
             Frame::Shown { again: false } | Frame::Idle => Frame::Idle,
             Frame::Shown { again: true } | Frame::Due => Frame::Due,
         };
+    }
+
+    fn switch(&mut self, is_on: bool) {
+        self.is_dark = !is_on;
+        match is_on {
+            // The screen may never have said that it got the last frame.
+            true => self.frame = Frame::Due,
+            false => self.darken(),
+        }
     }
 
     /// Switches the screen off. The next frame switches it on again.
@@ -376,17 +387,27 @@ impl Tty {
     }
 
     pub fn is_dark(&self) -> bool {
-        self.is_dark
+        let is_any = !self.monitors.is_empty();
+        self.is_dark || (is_any && self.monitors.iter().all(|monitor| monitor.is_dark))
     }
 
     pub fn set_dark(&mut self, is_dark: bool) {
         self.is_dark = is_dark;
         for monitor in &mut self.monitors {
-            match is_dark {
-                true => monitor.darken(),
-                // The screen may never have said that it got the last frame.
-                false => monitor.frame = Frame::Due,
-            }
+            monitor.switch(!is_dark);
+        }
+    }
+
+    pub fn is_on(&self, output: &Output) -> Option<bool> {
+        let monitor = self.monitors.iter().find(|m| m.output == *output)?;
+        Some(!monitor.is_dark)
+    }
+
+    pub fn switch(&mut self, output: &Output, is_on: bool) {
+        // Then it is no longer because nobody is there.
+        self.is_dark &= !is_on;
+        if let Some(monitor) = self.monitor(output) {
+            monitor.switch(is_on);
         }
     }
 
@@ -677,6 +698,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         refreshed: Duration::ZERO,
         shows_session: false,
         failing: false,
+        is_dark: tty.is_dark,
         ramps: None,
         covering: None,
         direct,
@@ -796,7 +818,7 @@ fn resume(state: &mut Aura) {
     state.on_touch();
     if let Some(tty) = state.backend.tty() {
         for monitor in &mut tty.monitors {
-            monitor.frame = Frame::Due;
+            monitor.switch(true);
         }
     }
 }
@@ -809,11 +831,11 @@ pub fn draw(state: &mut Aura) {
     let Some(tty) = state.backend.tty() else {
         return;
     };
-    if !tty.manager.device().is_active() || tty.is_dark {
+    if !tty.manager.device().is_active() {
         return;
     }
     let due: Vec<_> = (tty.monitors.iter())
-        .filter(|monitor| monitor.frame == Frame::Due)
+        .filter(|monitor| monitor.frame == Frame::Due && !monitor.is_dark)
         .map(|monitor| monitor.output.clone())
         .collect();
     if due.is_empty() {

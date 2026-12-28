@@ -42,6 +42,7 @@ mod mouse;
 mod notices;
 mod panels;
 mod physics;
+mod power;
 mod remote;
 mod render;
 mod rules;

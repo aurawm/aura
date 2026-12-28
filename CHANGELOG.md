@@ -152,6 +152,7 @@ headings that have no entries for a release.
   choose one.
 - Closing a laptop that is connected to another monitor moves its workspaces there, and
   opening it brings them back.
+- Programs such as wlopm can switch single monitors off and on.
 - Programs such as wlsunset and gammastep can make the colours warmer at night.
 - A window that has the whole screen, on `mod+shift+f`, is shown without being copied first
   if the screen can do that, which leaves more of the GPU to games and videos.
