@@ -178,6 +178,8 @@ headings that have no entries for a release.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
 - `mod+shift+/` shows what all the keys do, as they are configured.
+- If the session ends or somebody stops aura with a signal, it closes everything as it does
+  on `mod+shift+e`, and gives the screens back with their usual colours.
 - aura goes on when it cannot write its log, for example because the disk is full.
 - A program that hangs for a while keeps its windows, also when the mouse moves over them.
 - However many windows and programs are open, aura does not run out of files. Programs that

@@ -238,6 +238,9 @@ than people, and there is no release.
   closed: workspaces went to the other monitor and came back, also after a switch of
   consoles and when that monitor was unplugged meanwhile. Closing did not light up dark
   screens, and opening did.
+- **Ending by a signal**, in a window and in the virtual machine, with SIGTERM, SIGINT and
+  SIGHUP: the log said so, the sockets were gone, and aura could start again at once. A
+  signal that was to be ignored when aura was started, as with `nohup`, still was.
 - **Fullscreen windows without a copy**, in the virtual machine with the GPU of the computer:
   the kernel said that the buffers on the screen were those of the window, and pictures of
   it were right, also after a switch of consoles, with the cursor over it and on the way to

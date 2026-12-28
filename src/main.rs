@@ -23,6 +23,7 @@ mod capture;
 mod config;
 mod convert;
 mod docks;
+mod ending;
 mod files;
 mod gamma;
 mod geom;
@@ -151,6 +152,9 @@ fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<(
         state
     };
 
+    if let Err(err) = ending::listen(&state) {
+        warn!("aura cannot end properly if it is asked to by a signal: {err:#}");
+    }
     state.watch_config();
     if let Some(mistake) = mistake {
         state.show_mistake(Some(format!(

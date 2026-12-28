@@ -37,6 +37,7 @@ simulation animates anything.
 | `listing` | The names by which programs can tell windows apart that they want pictures of |
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |
+| `ending` | The signals that ask aura to end |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
