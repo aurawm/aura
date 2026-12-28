@@ -548,13 +548,15 @@ impl Shell {
         Some(window.tabs[index]).filter(|id| *id != LANDING_SPOT)
     }
 
-    /// The topmost window at `point`, going by where windows belong.
+    /// The topmost window at `point`, going by where windows belong. The one in the hand is
+    /// in front of all of them, but nobody points at that.
     pub fn window_at(&self, point: Vec2) -> Option<WindowId> {
         let screen = self.screen_at(point)?;
         let point = (self.lies_at(self.screens[screen].workspace)).find(point);
         self.stacking().into_iter().find(|id| {
             let window = &self.windows[id];
             window.visible
+                && !self.is_dragging(*id)
                 && window.closing.is_none()
                 && window.slot.contains(point)
                 && self.workspaces[window.cell.workspace].screen == screen
@@ -842,8 +844,6 @@ impl Shell {
 
     /// Adds a window to a cell, as the focused one there. The user stays where they are.
     pub fn open(&mut self, index: CellId, floating: Option<Floating>) -> WindowId {
-        self.last_id += 1;
-        let id = WindowId(self.last_id);
         let screen = self.workspaces[index.workspace].screen;
         let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
         let area = usable.inset(self.margin);
@@ -866,22 +866,32 @@ impl Shell {
             rect.round().moved_inside(usable)
         });
         let place = (floating.is_none()).then(|| self.place_for_new(index, area));
-        let cell = &mut self.cells[index];
+        let id = self.add(index, floating, floating.unwrap_or(usable));
+        self.known(id).from_scratchpad = from_scratchpad;
         if let Some(place) = place {
+            let cell = &mut self.cells[index];
             cell.tree.insert(id, &place);
             // One that floats is in front of whatever is fullscreen.
             cell.fullscreen = None;
         }
-        cell.promote(id);
+        self.arrange();
+        id
+    }
+
+    /// Adds a window that still needs a place in the tree, if it does not float.
+    fn add(&mut self, index: CellId, floating: Option<Rect>, slot: Rect) -> WindowId {
+        self.last_id += 1;
+        let id = WindowId(self.last_id);
+        self.cells[index].promote(id);
         self.windows.insert(
             id,
             Window {
                 cell: index,
                 floating,
                 floated: None,
-                from_scratchpad,
+                from_scratchpad: false,
                 before: None,
-                slot: floating.unwrap_or(usable),
+                slot,
                 tabs: Vec::new(),
                 covered: false,
                 arriving: false,
@@ -892,7 +902,6 @@ impl Shell {
             },
         );
         self.stack.push(id);
-        self.arrange();
         id
     }
 

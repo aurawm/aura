@@ -103,6 +103,9 @@ headings that have no entries for a release.
   change its size or place.
 - A scratchpad: `mod+shift+s` puts the focused window away, and `mod+s` brings everything
   from there in front of whatever you are looking at, or puts it away again.
+- A tab that you pull out of a browser is a window in your hand at once, which swings,
+  lands and can be thrown like any other. Hold it over the tabs of another window of that
+  browser to put it there.
 - `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and a list
   shows all windows, the last used one first.
 - A window that floats again gets back the size and place it had when it floated last.

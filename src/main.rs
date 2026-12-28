@@ -50,6 +50,7 @@ mod sleep;
 mod sound;
 mod state;
 mod switcher;
+mod tear_off;
 mod wallpaper;
 mod watch;
 mod x11;

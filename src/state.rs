@@ -67,6 +67,7 @@ use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
 use crate::switcher::Switcher;
+use crate::tear_off::TearOffs;
 use crate::wallpaper::{Painted, Wallpaper};
 use crate::watch::Watch;
 use crate::x11::X11;
@@ -184,6 +185,7 @@ pub struct Aura {
     sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
+    pub tear_offs: TearOffs,
     /// The menu that is open, if it holds on to the keyboard and the pointer.
     pub menu: Option<Menu>,
     /// A panel that was clicked and wants to be typed into.
@@ -344,6 +346,7 @@ impl Aura {
             keyboard,
             pointer,
             drag_icon: None,
+            tear_offs: TearOffs::default(),
             menu: None,
             focused_layer: None,
             pointer_focus: None,
@@ -489,6 +492,17 @@ impl Aura {
         let size = self.shell.with_border(size.into());
         let spot = plan.spot;
         let floating = plan.floats.then_some(Floating { size, spot });
+        let held_at = toplevel.and_then(|toplevel| self.tear_offs.held_at(toplevel));
+        if let Some(held_at) = held_at {
+            // The border goes around what the program knows of.
+            let held_at = held_at + self.shell.with_border(Vec2::ZERO) * 0.5;
+            let cursor = self.pointer.current_location().into();
+            // Whatever the rules say, the hand is here.
+            let (cell, now) = (self.shell.active_cell(), self.now());
+            let id = (self.shell).open_in_hand(cell, size, plan.floats, held_at, cursor, now);
+            self.enter(id, window, plan.opacity);
+            return self.introduce_kin(id);
+        }
         let id = self.shell.open(plan.cell, floating);
         let kind = Some(self.config.layout.fullscreen);
         match (plan.fullscreen, plan.asks_for_fullscreen) {
@@ -497,6 +511,18 @@ impl Aura {
             (false, _) => {}
         }
         let is_elsewhere = is_awaited && self.shell.show(id);
+        self.enter(id, window, plan.opacity);
+        if is_awaited {
+            self.close_menu();
+        }
+        if is_elsewhere {
+            self.bring_cursor();
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Keeps what belongs to a window that has just got its place.
+    fn enter(&mut self, id: WindowId, window: Window, opacity: Option<f64>) {
         if let Some(output) = self.output_of(id) {
             announce_output(&window, output, &self.outputs);
         }
@@ -507,18 +533,12 @@ impl Aura {
                 picture: Picture::default(),
                 draws_for: None,
                 called_at: None,
-                opacity: plan.opacity,
+                opacity,
                 is_behind: false,
             },
         );
         if self.shell.focused() == Some(id) {
             self.focused_layer = None;
-        }
-        if is_awaited {
-            self.close_menu();
-        }
-        if is_elsewhere {
-            self.bring_cursor();
         }
         self.needs_redraw = true;
     }
@@ -527,7 +547,11 @@ impl Aura {
     pub fn close(&mut self, id: WindowId) -> Option<Window> {
         self.shell.close(id);
         self.needs_redraw = true;
-        self.apps.get_mut(&id)?.window.take()
+        let window = self.apps.get_mut(&id)?.window.take()?;
+        if let Some(toplevel) = window.toplevel() {
+            self.tear_offs.forget(toplevel);
+        }
+        Some(window)
     }
 
     /// Prepares what a client is told about its window.
@@ -641,6 +665,7 @@ impl Aura {
             serial: SERIAL_COUNTER.next_serial(),
             time,
         };
+        self.leave_attached(under.surface.as_ref().map(|(surface, _)| surface), &event);
         let pointer = self.pointer.clone();
         pointer.motion(self, under.surface.clone(), &event);
         pointer.frame(self);

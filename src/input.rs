@@ -773,6 +773,7 @@ impl Aura {
         let under = self.under(location);
         self.follow(&under, to);
         self.point_at(location, &under, time);
+        self.carry_attached(under.surface, location, time);
         self.needs_redraw |=
             self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
     }
@@ -881,6 +882,9 @@ impl Aura {
             }
         }
 
+        if event.state() == ButtonState::Released {
+            self.announce_drop(button);
+        }
         let held = self.held_by_client();
         // If the pointer was just grabbed no client gets to see this.
         pointer.button(

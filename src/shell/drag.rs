@@ -8,7 +8,7 @@
 //! spot it was torn out of stays reserved, so changing your mind there never scrambles
 //! the layout.
 
-use super::{Camera, CellId, Shell, Tabs, Trail, WindowId};
+use super::{Body, Camera, CellId, Shell, Tabs, Trail, WindowId};
 use crate::geom::{Rect, Vec2, vec2};
 use crate::layout::Place;
 use crate::physics::Impact;
@@ -36,8 +36,9 @@ pub(super) struct Target {
 #[derive(Debug)]
 struct Hole {
     target: Target,
-    /// Where in its cell the cursor was when it took hold of the tile.
-    grabbed_at: Vec2,
+    /// Where in its cell the cursor was when it took hold of the tile. A window that opened
+    /// in the hand never had a place that it could go back to.
+    grabbed_at: Option<Vec2>,
 }
 
 /// The cursor stays over the middle of a tile.
@@ -66,6 +67,11 @@ pub(super) struct Drag {
     /// Where it would land if the cursor stays, and since when it has.
     candidate: Option<(Target, f64)>,
     rest: Option<Rest>,
+    /// Other windows of the program that has put it into the hand. It may want to go back
+    /// among the tabs that one of them draws.
+    kin: Vec<WindowId>,
+    /// Where the cursor has stayed, more or less, and since when.
+    still: (Vec2, f64),
 }
 
 impl Drag {
@@ -136,7 +142,64 @@ impl Shell {
             target: None,
             candidate: None,
             rest: None,
+            kin: Vec::new(),
+            still: (cursor, now),
         });
+    }
+
+    /// Opens a window in the hand, as if it had just been torn out of a slot. `size` includes
+    /// the border, and the cursor is at `held_at` from its top left corner.
+    pub fn open_in_hand(
+        &mut self,
+        cell: CellId,
+        size: Vec2,
+        floats: bool,
+        held_at: Vec2,
+        cursor: Vec2,
+        now: f64,
+    ) -> WindowId {
+        let slot = Rect::from_min_size(cursor - held_at, size);
+        let floating = floats.then(|| slot.translated(-self.offset(cell)).round());
+        let id = self.add(cell, floating, slot);
+        let mut body = Body::new(slot, 1.0);
+        body.teleport(slot);
+        self.world.insert(id, body);
+        self.begin_drag(id, cursor, now);
+        // If the hand is full, or somewhere else, it opens like any other window.
+        let is_in_hand = self.is_dragging(id);
+        let screen = self.workspaces[cell.workspace].screen;
+        let usable = self.screens.get(screen).map_or(self.dark, |s| s.usable);
+        if let Some(rect) = floating {
+            if !is_in_hand {
+                self.known(id).floating = Some(rect.moved_inside(usable));
+                self.arrange();
+            }
+            return id;
+        }
+        let place = self.place_for_new(cell, usable.inset(self.margin));
+        let Some(drag) = self.drag.as_mut().filter(|_| is_in_hand) else {
+            let cell = &mut self.cells[cell];
+            cell.tree.insert(id, &place);
+            cell.fullscreen = None;
+            self.arrange();
+            return id;
+        };
+        drag.carried = true;
+        drag.hole = Some(Hole {
+            target: Target { cell, place },
+            grabbed_at: None,
+        });
+        if let Some(body) = self.world.body_mut(id) {
+            body.tear();
+        }
+        id
+    }
+
+    /// Says which windows may take in the one in the hand themselves.
+    pub fn set_kin(&mut self, kin: Vec<WindowId>) {
+        if let Some(drag) = &mut self.drag {
+            drag.kin = kin;
+        }
     }
 
     pub fn drag_to(&mut self, cursor: Vec2, now: f64) {
@@ -239,7 +302,7 @@ impl Shell {
         drag.target = Some(target.clone());
         drag.hole = Some(Hole {
             target,
-            grabbed_at: drag.grabbed_at,
+            grabbed_at: Some(drag.grabbed_at),
         });
 
         let (id, pull) = (drag.id, drag.cursor - drag.start);
@@ -321,7 +384,8 @@ impl Shell {
         let hole = hole.filter(|hole| hole.target.cell == cell);
         // As close as it was when it still clung to its slot.
         let reach = self.world.params().hold.tear_distance;
-        if let Some(hole) = hole.filter(|hole| (point - hole.grabbed_at).length() <= reach) {
+        let is_near = |at: Vec2| (point - at).length() <= reach;
+        if let Some(hole) = hole.filter(|hole| hole.grabbed_at.is_some_and(is_near)) {
             return Some(hole.target.clone());
         }
         let area = self.tiling_area(screen);
@@ -331,7 +395,8 @@ impl Shell {
         );
         let tree = &self.cells[cell].tree;
         let target = |place| Some(Target { cell, place });
-        let companion = hole.and_then(|hole| hole.target.place.companion());
+        let old = hole.filter(|hole| hole.grabbed_at.is_some());
+        let companion = old.and_then(|hole| hole.target.place.companion());
         let tabs = tabs.map(|tabs| Tabs {
             home: companion,
             ..tabs
@@ -361,9 +426,16 @@ impl Shell {
         let tabs = self.tabs(self.offered(), open);
         let drag = self.drag.as_ref().expect("checked above");
         let target = self.target_at(drag.cursor, drag.hole.as_ref(), Some(tabs));
+        let over = self.window_at(drag.cursor);
         let drag = self.drag.as_mut().expect("checked above");
         let passing = drag.trail.velocity(now).length() > PASSING_SPEED;
-        if passing || target == drag.target {
+        if (drag.cursor - drag.still.0).length() > STRAY {
+            drag.still = (drag.cursor, now);
+        }
+        // The tabs of a program must not move away from somebody who wants to put one back.
+        let is_home = over.is_some_and(|id| drag.kin.contains(&id));
+        let waits = is_home && now - drag.still.1 < REST;
+        if passing || waits || target == drag.target {
             drag.candidate = None;
             return;
         }

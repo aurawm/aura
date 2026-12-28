@@ -95,6 +95,7 @@ use crate::rules::Rule;
 use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
 use crate::state::{App, Aura, Description, Menu, Newcomer, names};
+use crate::tear_off;
 
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
@@ -142,6 +143,7 @@ impl Protocols {
         docks::announce(display);
         gamma::announce(display);
         mouse::announce(display);
+        tear_off::announce(display);
 
         let mut dmabuf = DmabufState::new();
         let buffers = backend.announce_dmabuf(&mut dmabuf, display);
@@ -355,7 +357,8 @@ impl Aura {
             let kind = plan.fullscreen.then_some(self.config.layout.fullscreen);
             let fills = kind == Some(FullscreenKind::Pseudo);
             let covers = kind == Some(FullscreenKind::Real);
-            let size = match (kind, floats) {
+            let is_in_hand = self.tear_offs.held_at(toplevel).is_some();
+            let size = match (kind, floats || is_in_hand) {
                 (None, true) => plan.size,
                 _ => (self.shell.contents_for_new(plan.cell, floats, kind))
                     .map(|contents| contents.size().into()),
@@ -1024,15 +1027,18 @@ impl DataDeviceHandler for Aura {
 impl ClientDndGrabHandler for Aura {
     fn started(
         &mut self,
-        _source: Option<WlDataSource>,
+        source: Option<WlDataSource>,
         icon: Option<WlSurface>,
         _seat: Seat<Self>,
     ) {
+        self.tear_offs.start(source.as_ref());
+        self.pick_up_attached();
         self.drag_icon = icon;
         self.needs_redraw = true;
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.end_tear_off();
         self.drag_icon = None;
         self.needs_redraw = true;
     }

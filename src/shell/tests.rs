@@ -1871,7 +1871,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(32), any) {
+        match (random(41), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1942,7 +1942,8 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             }
             (17, _) if random(3) == 0 => desk.shell.remove_screen("B"),
             (18, _) => desk.shell.focus_tab(random(2) == 0),
-            (19, _) => {
+            // Tabs take several of these in a row.
+            (19 | 38..=40, _) => {
                 desk.shell.join_side(sides[random(4)]);
             }
             (20, Some(id)) if random(2) == 0 => desk.shell.hover(id),
@@ -1962,6 +1963,13 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (28, _) => desk.shell.end_scroll(desk.now),
             (29, _) => desk.shell.toggle_scratchpad(),
             (30, Some(id)) => desk.shell.stow(id),
+            (37, _) if ids.len() < 9 => {
+                let (cell, size) = (desk.shell.active_cell(), vec2(500.0, 300.0));
+                let (floats, held_at) = (random(4) == 0, vec2(40.0, 20.0));
+                desk.cursor = point;
+                (desk.shell).open_in_hand(cell, size, floats, held_at, point, desk.now);
+                desk.shell.set_kin(ids);
+            }
             _ => desk.wait(0.05),
         }
 
@@ -3151,4 +3159,83 @@ fn the_scratchpad_works_on_every_screen() {
     desk.shell.remove_screen("B");
     desk.shell.toggle_scratchpad();
     assert_eq!(desk.slot(id.0), place);
+}
+
+/// A tab that a browser has let go of, held near its top left corner.
+fn tear_off(desk: &mut Desk, cursor: Vec2, kin: &[u32]) -> u32 {
+    desk.cursor = cursor;
+    let (cell, size) = (desk.shell.active_cell(), vec2(600.0, 400.0));
+    let held_at = vec2(50.0, 20.0);
+    let id = (desk.shell).open_in_hand(cell, size, false, held_at, cursor, desk.now);
+    (desk.shell).set_kin(kin.iter().map(|id| WindowId(*id)).collect());
+    id.0
+}
+
+#[test]
+fn a_torn_off_tab_opens_in_the_hand() {
+    let mut desk = Desk::new(1);
+    let before = desk.slots();
+    let id = tear_off(&mut desk, vec2(300.0, 200.0), &[1]);
+    assert_eq!(desk.seen(id).round(), Rect::new(250.0, 180.0, 600.0, 400.0));
+    assert_eq!(desk.shell.carried(), Some(WindowId(id)));
+    assert_eq!(desk.shell.focused(), Some(WindowId(id)));
+    // Whoever it is dragged over does not see it, and nothing makes room for it yet.
+    assert_eq!(desk.shell.window_at(desk.cursor), Some(WindowId(1)));
+    assert_eq!(desk.slot(1), before[0]);
+
+    desk.move_to(vec2(1200.0, 450.0), 0.3);
+    desk.wait(0.2);
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert_eq!((desk.slot(1), desk.slot(id)), (LEFT, RIGHT));
+    desk.assert_at_rest();
+}
+
+#[test]
+fn tabs_stay_where_one_can_be_put_back() {
+    for (kin, moves_at_once) in [(&[1][..], false), (&[], true)] {
+        let mut desk = Desk::with_preview(true, 1);
+        let whole = desk.slot(1);
+        tear_off(&mut desk, vec2(300.0, 60.0), kin);
+        desk.move_to(vec2(1200.0, 450.0), 0.4);
+        desk.wait(0.2);
+        assert_eq!(desk.slot(1) != whole, moves_at_once, "{kin:?}");
+        // Somebody who stays there wants it there.
+        desk.wait(0.6);
+        assert_eq!(desk.slot(1), LEFT, "{kin:?}");
+        // And can change their mind all the same.
+        desk.move_to(vec2(300.0, 30.0), 0.4);
+        desk.wait(0.2);
+        assert_eq!(desk.slot(1) == LEFT, !moves_at_once, "{kin:?}");
+    }
+}
+
+#[test]
+fn a_torn_off_tab_that_is_taken_back_leaves_nothing_behind() {
+    let mut desk = Desk::with_preview(true, 2);
+    let before = desk.slots();
+    let id = tear_off(&mut desk, vec2(300.0, 60.0), &[1]);
+    desk.move_to(vec2(1200.0, 450.0), 0.3);
+    desk.wait(0.3);
+    assert_ne!(desk.slot(2), before[1]);
+    desk.shell.close(WindowId(id));
+    desk.wait(2.0);
+    assert_eq!(desk.slots(), before);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_torn_off_window_can_float() {
+    let mut desk = Desk::new(1);
+    let (cell, size) = (desk.shell.active_cell(), vec2(600.0, 400.0));
+    let cursor = vec2(300.0, 200.0);
+    desk.cursor = cursor;
+    let held_at = vec2(50.0, 20.0);
+    let id = (desk.shell).open_in_hand(cell, size, true, held_at, cursor, desk.now);
+    desk.move_to(vec2(700.0, 300.0), 0.4);
+    desk.wait(0.3);
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(id.0), Rect::new(650.0, 280.0, 600.0, 400.0));
+    assert_eq!(desk.slot(1), Rect::new(10.0, 10.0, 1580.0, 880.0));
 }

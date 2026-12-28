@@ -38,6 +38,7 @@ simulation animates anything.
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |
 | `ending` | The signals that ask aura to end |
+| `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
@@ -62,8 +63,8 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it. What `remote` is asked
-  for goes through `input`, like a key.
+  `grabs`, `tear_off`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it.
+  What `remote` is asked for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings
   that may work meanwhile are chosen in `Aura::is_allowed`, and nowhere else.
@@ -112,6 +113,15 @@ is held by the cursor and by its slot. Past the tear distance the slot lets go,
 and the layout is worked out as if the window was already where it would land. The
 place it came from stays reserved for as long as the cursor is close to where it picked
 the window up, so nothing changes for somebody who changes their mind there.
+
+**A tab in the hand.** While a browser drags a tab, Wayland has the mouse, and the drag is
+one of data like any other. If the browser attaches a window to it, `tear_off` puts that
+into the hand of the shell, and from then on moves both: the browser hears where the cursor
+is, so that it can take the tab back into a row of tabs, and the window swings, makes
+room and lands like one that was torn out of its tile. The window itself is left out when
+aura looks for what is under the cursor. When the button comes up, the browser hears that
+the tab was dropped before the shell lets go. A window of the same program under the cursor
+only makes room after half a second, because it may be about to take the tab.
 
 **The swing of a carried window.** A body moves in the plane of the screen, and has a
 tilt out of it. A carried window hangs from the hand: the acceleration of the hand and

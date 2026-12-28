@@ -200,6 +200,11 @@ than people, and there is no release.
 - **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
   another workspace, in front of a fullscreen window, and made a tile again. The test that
   uses the shell at random does all of that as well, and passed with 200 more seeds.
+- **Tabs that are pulled out of a browser**, in a window, with Helium, which is Chromium:
+  dropped, thrown, held over the other window until that made room, put back among its
+  tabs, dropped on another workspace and out of the overview. The only tab of a window took
+  its window along, a lock put it back, and nothing was left when the browser was killed.
+  In the virtual machine with the GPU of the computer it was pulled out and dropped as well.
 - **Title bars**, in a window: Thunar and the volume control drew one of their own before.
 - **Lists of windows** with waybar 0.16.0 and rofi, by clicking and typing, and with a
   test program that asks for everything the protocol has.
@@ -301,6 +306,8 @@ than people, and there is no release.
 - In a window of another desktop games cannot lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
   tablets do nothing.
+- Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
+  where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved
   without an impact.
 - A slot with tabs cannot be carried as a whole, only one window at a time. Floating
