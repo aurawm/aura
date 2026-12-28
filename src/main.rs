@@ -23,6 +23,7 @@ mod capture;
 mod config;
 mod convert;
 mod docks;
+mod files;
 mod geom;
 mod grabs;
 mod guide;
@@ -125,6 +126,7 @@ fn main() -> Result<()> {
             (Config::default(), Some(err))
         }
     };
+    files::make_room();
     run(config, config_path, mistake)
 }
 

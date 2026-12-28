@@ -29,6 +29,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::config::{Action, Modifier};
+use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
 use crate::idle::is_touch;
@@ -739,6 +740,7 @@ impl Aura {
             // open over there.
             None => program.env_remove("DISPLAY"),
         };
+        files::leave_as_usual(&mut program);
         program
     }
 

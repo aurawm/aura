@@ -154,6 +154,8 @@ than people, and there is no release.
 - **Programs that hang**, in a window, next to aura from before. A kitty that was stopped
   for 12 s while the mouse moved over it at 125 Hz went on afterwards; it had lost its
   connection within 8 s.
+- **Many programs at once**, in a window. With room for 160 files, 160 programs connected,
+  which had ended aura.
 - **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
