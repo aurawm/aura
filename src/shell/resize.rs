@@ -34,6 +34,11 @@ impl Shell {
         self.resize.as_ref().is_some_and(|resize| resize.id == id)
     }
 
+    /// Whether some window is being resized by hand.
+    pub fn is_any_resizing(&self) -> bool {
+        self.resize.is_some()
+    }
+
     /// The edges in the hand, without those that cannot move because the screen ends there
     /// and on the opposite side.
     pub fn edges_in_hand(&self) -> Edges {

@@ -196,7 +196,10 @@ rest of aura only leaves orders for it and never waits.
 **A new size.** The body of a window changes its size at once and the client
 catches up. Until it has, the picture is made of what it drew last, and what is missing
 looks like the right edge of that does on average. Then the old contents turn into the new
-ones, unless somebody is pulling at an edge and wants to see what comes of it.
+ones, unless somebody is pulling at an edge and wants to see what comes of it. Meanwhile
+there is another size for every frame, and a client that needs longer than that only hears
+of the next one when it has drawn the last. When the hand lets go, everybody is told the
+size that it came to.
 
 **Cells and the camera.** A workspace has 3×3 cells as large as the screen. Each has its own
 tree, focus and fullscreen window. Slots and bodies are where they are while the

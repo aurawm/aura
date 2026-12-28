@@ -81,6 +81,8 @@ pub struct App {
     pub called_at: Option<f64>,
     /// How opaque a rule says it is.
     pub opacity: Option<f64>,
+    /// Whether it has not heard of its size, because it was busy with the one before.
+    is_behind: bool,
 }
 
 impl App {
@@ -492,6 +494,7 @@ impl Aura {
                 draws_for: None,
                 called_at: None,
                 opacity: plan.opacity,
+                is_behind: false,
             },
         );
         if self.shell.focused() == Some(id) {
@@ -806,11 +809,35 @@ impl Aura {
         self.needs_redraw |= moving;
 
         self.announce_outputs();
-        for (id, app) in &self.apps {
-            self.describe(*id);
-            if let Some(toplevel) = app.toplevel() {
-                toplevel.send_pending_configure();
-            }
+        let ids: Vec<_> = self.apps.keys().copied().collect();
+        for id in ids {
+            self.tell(id);
+        }
+    }
+
+    /// Tells a program what is new about its window. While somebody resizes windows there is
+    /// another size for every frame. A slow program would still be busy with all of them long
+    /// after the hand has let go, so it only gets the next one once it has drawn the last.
+    fn tell(&mut self, id: WindowId) {
+        self.describe(id);
+        let is_resizing = self.shell.is_any_resizing() || self.held_key.is_some();
+        let Some(app) = self.apps.get_mut(&id) else {
+            return;
+        };
+        let Some(toplevel) = app.window.as_ref().and_then(Window::toplevel) else {
+            return;
+        };
+        app.is_behind = is_resizing && is_busy(toplevel);
+        if !app.is_behind {
+            toplevel.send_pending_configure();
+        }
+    }
+
+    /// Has to be called when a program has drawn its window. If it has missed a size
+    /// meanwhile, it does not have to wait for the next frame to hear of it.
+    pub fn catch_up(&mut self, id: WindowId) {
+        if self.apps.get(&id).is_some_and(|app| app.is_behind) {
+            self.tell(id);
         }
     }
 
@@ -1026,6 +1053,23 @@ impl Description {
             }
         });
     }
+}
+
+/// Whether there is only another size to tell a program, and it has not drawn the last one.
+fn is_busy(toplevel: &ToplevelSurface) -> bool {
+    let drawn = toplevel.current_state().size;
+    with_states(toplevel.wl_surface(), |states| {
+        let role = states.data_map.get::<XdgToplevelSurfaceData>();
+        let Some(role) = role.and_then(|role| role.lock().ok()) else {
+            return false;
+        };
+        let told = role.current_server_state();
+        role.server_pending.as_ref().is_some_and(|next| {
+            let mut same = told.clone();
+            same.size = next.size;
+            same == *next && told.size != drawn
+        })
+    })
 }
 
 /// How much may wait for a program that does not listen, in bytes. If it is more, the program

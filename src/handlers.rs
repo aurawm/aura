@@ -382,6 +382,7 @@ impl Aura {
             announce_output(&window, output, &self.outputs);
         }
         self.needs_redraw |= self.is_in_sight(id);
+        self.catch_up(id);
 
         // Floating windows may insist on a size of their own. That only counts
         // once the client knows which size we asked for.

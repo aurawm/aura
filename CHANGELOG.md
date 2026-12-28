@@ -170,6 +170,8 @@ headings that have no entries for a release.
 - A program that hangs for a while keeps its windows, also when the mouse moves over them.
 - However many windows and programs are open, aura does not run out of files. Programs that
   it starts have the same limit as without it.
+- A program that is slow to draw keeps up while its window is resized, because it is only
+  told another size once it has drawn the last one.
 - `mod+page down` and `mod+page up` go to the next and the previous workspace that has a
   window, and `mod+b` goes back to the last one.
 - A window that asks for attention gets a border in the colour of `alert`, its tab a title in

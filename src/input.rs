@@ -429,6 +429,7 @@ impl Aura {
                 && state.repeats(&action, symbol);
             if !goes_on {
                 state.held_key = None;
+                state.needs_redraw = true;
                 return TimeoutAction::Drop;
             }
             state.act(action.clone(), HELD_STEP);
@@ -444,6 +445,8 @@ impl Aura {
     pub fn let_go_of_key(&mut self) {
         if let Some(key) = self.held_key.take() {
             self.event_loop.remove(key.timer);
+            // Whoever is still busy with an earlier size hears about the last one.
+            self.needs_redraw = true;
         }
     }
 

@@ -151,11 +151,13 @@ than people, and there is no release.
   the same as before, compared frame by frame. On an Intel HD 4600, a frame takes 4 ms while
   it scrolls between two cells with three terminals each, and 5 ms while the overview opens
   with twelve. None came late.
-- **Programs that hang**, in a window, next to aura from before. A kitty that was stopped
-  for 12 s while the mouse moved over it at 125 Hz went on afterwards; it had lost its
-  connection within 8 s.
-- **Many programs at once**, in a window. With room for 160 files, 160 programs connected,
-  which had ended aura.
+- **Programs that hang or are slow**, in a window, each next to aura from before. A kitty
+  that was stopped for 12 s while the mouse moved over it at 125 Hz went on afterwards; it
+  had lost its connection within 8 s. A client that needs 100 ms for each size was sent 21
+  in 2 s of resizing instead of 122 and was done when the hand let go, not 10 s later. One
+  that needs 1 ms still gets one for every frame. With the mouse and with a held key, all
+  ended with the size of their window. With room for 160 files, 160 programs connected, which
+  had ended aura.
 - **In a window** of sway 1.12 and of Hyprland 0.57.2. aura ends when they do.
 - **On the screen** of a virtual machine with seatd, drawn by the GPU and without
   one: typing, dragging, switching consoles, both ways to quit, plugging a second
