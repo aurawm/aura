@@ -122,6 +122,45 @@ pub struct Scrolling {
     turned: Vec2,
 }
 
+impl Scrolling {
+    /// Counts what a wheel does. Returns which way it has gone, once for each whole notch.
+    fn turn(&mut self, steps: Vec2) -> Vec<Side> {
+        // Whoever turns back does not have to undo first what was left over.
+        if self.turned.dot(steps) < 0.0 {
+            self.turned = Vec2::ZERO;
+        }
+        self.turned += steps;
+        let whole = vec2(self.turned.x.trunc(), self.turned.y.trunc());
+        self.turned -= whole;
+        let count = |side: &Side| match side {
+            Side::Left | Side::Right => whole.x.abs() as usize,
+            Side::Top | Side::Bottom => whole.y.abs() as usize,
+        };
+        (sides_of(whole))
+            .flat_map(|side| std::iter::repeat_n(side, count(&side)))
+            .collect()
+    }
+}
+
+/// Which ways something goes, sideways first.
+fn sides_of(way: Vec2) -> impl Iterator<Item = Side> {
+    let side = |way: f64, back, on| match way {
+        0.0 => None,
+        ..0.0 => Some(back),
+        _ => Some(on),
+    };
+    let across = side(way.x, Side::Left, Side::Right);
+    across
+        .into_iter()
+        .chain(side(way.y, Side::Top, Side::Bottom))
+}
+
+/// How many notches a wheel has turned, to the right and down.
+fn wheel_steps<B: InputBackend>(event: &B::PointerAxisEvent) -> Vec2 {
+    let steps = |axis| event.amount_v120(axis).unwrap_or(0.0) / NOTCH;
+    vec2(steps(Axis::Horizontal), steps(Axis::Vertical))
+}
+
 /// A key whose binding repeats for as long as it is held.
 #[derive(Debug)]
 pub struct HeldKey {
@@ -814,6 +853,8 @@ impl Aura {
         let to = self.shell.screens()[screen].closest(to.into());
         self.shell.pointer_moved(to);
 
+        self.point_at_list(to);
+
         let location = Point::from(to);
         let under = self.under(location);
         self.follow(&under, to);
@@ -831,6 +872,7 @@ impl Aura {
         // focus stays where the next window is meant to open.
         let follows = self.config.input.focus_follows_mouse
             && !self.pointer.is_grabbed()
+            && !self.switcher.is_open()
             && self.demanding_panel().is_none();
         if let Some(id) = under.window.filter(|_| follows) {
             self.shell.hover(id);
@@ -892,6 +934,14 @@ impl Aura {
         let pointer = self.pointer.clone();
         self.needs_redraw = true;
 
+        if event.state() == ButtonState::Released && self.captured_buttons.remove(&button) {
+            return;
+        }
+        if event.state() == ButtonState::Pressed && self.is_list_shown() && !pointer.is_grabbed() {
+            self.captured_buttons.insert(button);
+            let at = pointer.current_location().into();
+            return self.click_list(at, button == BUTTON_LEFT);
+        }
         if event.state() == ButtonState::Pressed {
             self.close_menu_elsewhere();
             self.close_guide();
@@ -964,7 +1014,8 @@ impl Aura {
     }
 
     fn on_axis<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) {
-        if self.pull_workspace::<B>(event) {
+        let is_ours = self.turn_list::<B>(event) || self.pull_workspace::<B>(event);
+        if is_ours {
             return;
         }
         let source = event.source();
@@ -989,6 +1040,20 @@ impl Aura {
         let pointer = self.pointer.clone();
         pointer.axis(self, frame);
         pointer.frame(self);
+    }
+
+    /// While there is a list of windows, the wheel goes through that. Says whether it does.
+    fn turn_list<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) -> bool {
+        if !self.is_list_shown() {
+            return false;
+        }
+        for side in self.scrolling.turn(wheel_steps::<B>(event)) {
+            self.turn(match side {
+                Side::Left | Side::Top => Turn::Back,
+                Side::Right | Side::Bottom => Turn::Next,
+            });
+        }
+        true
     }
 
     /// With the modifier held it is the workspace that scrolls, and not what is in a
@@ -1017,9 +1082,7 @@ impl Aura {
                 true
             }
             AxisSource::Wheel | AxisSource::WheelTilt if is_wanted => {
-                let steps = |axis| event.amount_v120(axis).unwrap_or(0.0) / NOTCH;
-                let steps = vec2(steps(Axis::Horizontal), steps(Axis::Vertical));
-                self.turn_wheel(steps);
+                self.turn_wheel(wheel_steps::<B>(event));
                 true
             }
             _ => false,
@@ -1066,22 +1129,8 @@ impl Aura {
         if self.keyboard.modifier_state().shift && self.modifier() != Modifier::Shift {
             steps = vec2(steps.y, steps.x);
         }
-        let turned = &mut self.scrolling.turned;
-        // Whoever turns back does not have to undo first what was left over.
-        if turned.dot(steps) < 0.0 {
-            *turned = Vec2::ZERO;
-        }
-        *turned += steps;
-        let whole = vec2(turned.x.trunc(), turned.y.trunc());
-        *turned -= whole;
-        for (count, back, on) in [
-            (whole.x, Side::Left, Side::Right),
-            (whole.y, Side::Top, Side::Bottom),
-        ] {
-            let side = if count < 0.0 { back } else { on };
-            for _ in 0..count.abs() as u32 {
-                self.shell.look_side(side);
-            }
+        for side in self.scrolling.turn(steps) {
+            self.shell.look_side(side);
         }
         self.needs_redraw = true;
     }

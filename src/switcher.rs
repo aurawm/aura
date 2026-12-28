@@ -1,10 +1,12 @@
 //! Going back to a window that was used before, wherever it is.
 //!
 //! Going there takes a tap. For as long as the modifiers of the key stay down, a list shows
-//! all windows, the last used one first, and nothing else happens until one is chosen.
+//! all windows, the last used one first, and nothing else happens until one is chosen. The
+//! mouse can do that as well.
 
 use smithay::input::keyboard::{Keysym, ModifiersState};
 
+use crate::geom::Vec2;
 use crate::render::{List, Row};
 use crate::shell::WindowId;
 use crate::state::{Aura, names};
@@ -14,6 +16,9 @@ use crate::state::{Aura, names};
 const GLANCE: f64 = 0.5;
 /// How long the list takes to appear, in seconds. A tap is over by then.
 const DELAY: f64 = 0.12;
+/// How far the mouse has to go before it means a window, in px. Somebody may only have
+/// touched it.
+const NUDGE: f64 = 6.0;
 
 #[derive(Default)]
 pub struct Switcher {
@@ -30,6 +35,8 @@ struct Choice {
     chosen: usize,
     since: f64,
     held: Held,
+    /// Where the cursor is, until it is clear that somebody moves it.
+    resting: Option<Vec2>,
 }
 
 /// The modifiers that belong to the key, without shift, which only changes the direction.
@@ -64,6 +71,9 @@ impl Held {
 pub enum Turn {
     Next,
     Back,
+    /// To the row above, and below.
+    Up,
+    Down,
     Choose,
     Leave,
 }
@@ -71,8 +81,10 @@ pub enum Turn {
 impl Turn {
     pub fn from_key(symbol: Keysym) -> Option<Self> {
         Some(match symbol {
-            Keysym::Down | Keysym::Right => Self::Next,
-            Keysym::Up | Keysym::Left => Self::Back,
+            Keysym::Right => Self::Next,
+            Keysym::Left => Self::Back,
+            Keysym::Up => Self::Up,
+            Keysym::Down => Self::Down,
             Keysym::Return | Keysym::KP_Enter => Self::Choose,
             Keysym::Escape => Self::Leave,
             _ => return None,
@@ -83,6 +95,11 @@ impl Turn {
 impl Switcher {
     pub fn is_open(&self) -> bool {
         self.choice.is_some()
+    }
+
+    /// Whether a window is one of those to choose from.
+    pub fn offers(&self, id: WindowId) -> bool {
+        (self.choice.as_ref()).is_some_and(|choice| choice.windows.contains(&id))
     }
 
     fn use_now(&mut self, id: WindowId) {
@@ -149,6 +166,7 @@ impl Aura {
             chosen,
             since: self.now(),
             held,
+            resting: Some(self.pointer.current_location().into()),
         });
         if !held.is_any() {
             return self.turn(Turn::Choose);
@@ -163,10 +181,15 @@ impl Aura {
             return;
         };
         self.needs_redraw = true;
-        let count = choice.windows.len();
+        let (count, columns) = (choice.windows.len(), self.switcher.list.columns());
         match turn {
             Turn::Next => choice.chosen = (choice.chosen + 1) % count,
             Turn::Back => choice.chosen = (choice.chosen + count - 1) % count,
+            Turn::Up => choice.chosen = choice.chosen.checked_sub(columns).unwrap_or(choice.chosen),
+            Turn::Down if (choice.chosen / columns + 1) * columns < count => {
+                choice.chosen = (choice.chosen + columns).min(count - 1);
+            }
+            Turn::Down => {}
             Turn::Leave => {
                 self.switcher.choice = None;
                 return;
@@ -181,6 +204,48 @@ impl Aura {
             }
         }
         self.show_list();
+    }
+
+    /// Where a point is on the list, relative to its output. `None` if it is somewhere else.
+    pub fn on_list(&self, point: Vec2) -> Option<Vec2> {
+        let list = self.switcher.is_open().then_some(&self.switcher.list)?;
+        let screen = &self.shell.screens()[self.shell.screen_at(point)?];
+        let point = point - screen.area.min();
+        (list.is_on(&screen.name) && list.covers(point)).then_some(point)
+    }
+
+    /// The mouse has moved to a point. If that is on a window in the list, it is the one.
+    pub fn point_at_list(&mut self, to: Vec2) {
+        let found = (self.on_list(to)).and_then(|point| self.switcher.list.at(point));
+        let Some(choice) = &mut self.switcher.choice else {
+            return;
+        };
+        let is_nudge = |from: Vec2| (to - from).length() < NUDGE;
+        if choice.resting.is_some_and(is_nudge) {
+            return;
+        }
+        choice.resting = None;
+        if let Some(index) = found.filter(|index| *index != choice.chosen) {
+            choice.chosen = index;
+            self.show_list();
+        }
+    }
+
+    /// A button of the mouse goes down. Whatever is not in the list closes it.
+    pub fn click_list(&mut self, at: Vec2, is_left: bool) {
+        let Some(point) = self.on_list(at) else {
+            return self.turn(Turn::Leave);
+        };
+        let found = self.switcher.list.at(point).filter(|_| is_left);
+        if let (Some(index), Some(choice)) = (found, &mut self.switcher.choice) {
+            choice.chosen = index;
+            self.turn(Turn::Choose);
+        }
+    }
+
+    /// Whether the list can be seen, and does not only wait for somebody to take longer.
+    pub fn is_list_shown(&self) -> bool {
+        self.switcher.is_open() && self.switcher.list.presence() > 0.0
     }
 
     /// Runs after every key. The choice is made as soon as the modifiers come up.
@@ -224,6 +289,7 @@ impl Aura {
                 None => "scratchpad".into(),
             };
             Row {
+                id: *id,
                 aside: match app_id.as_str() {
                     "" => place,
                     name => format!("{name} · {place}"),
@@ -233,7 +299,19 @@ impl Aura {
         };
         let rows = choice.windows.iter().map(row).collect();
         let chosen = choice.chosen;
-        self.switcher.list.show(rows, chosen);
+        let list = &mut self.switcher.list;
+        // It stays where it has appeared.
+        let own = self
+            .shell
+            .screens()
+            .iter()
+            .position(|screen| list.is_on(&screen.name));
+        let index = own.unwrap_or(self.shell.active_screen());
+        let Some(screen) = self.shell.screens().get(index) else {
+            return;
+        };
+        let usable = screen.usable.translated(-screen.area.min());
+        list.show(rows, chosen, screen.name.clone(), usable);
         self.needs_redraw = true;
     }
 }

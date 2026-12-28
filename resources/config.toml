@@ -348,8 +348,8 @@ bounce = 0.0
 #
 # "switch-window" goes to the window that you have used before this one, wherever that is.
 # Keep alt down, or whatever its key has beside it, to choose another one from a list: the
-# same key again goes on, "switch-window back" and the arrow keys do so as well, and escape
-# leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
+# same key again goes on, "switch-window back", the arrow keys and the mouse do so as well,
+# and escape leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
 #
 # "show-urgent" goes to the window that has asked for attention last. Its border has the
 # colour of "alert" until you go there, and bars can mark its workspace.

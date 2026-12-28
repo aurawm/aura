@@ -209,6 +209,8 @@ pub struct Aura {
     pub held_key: Option<HeldKey>,
     /// Keys whose press was a binding, so clients must not see the release.
     pub captured_keys: HashSet<Keycode>,
+    /// Buttons of the mouse that no program hears of until they come up.
+    pub captured_buttons: HashSet<u32>,
 
     pub backend: Backend,
     pub stage: Stage,
@@ -366,6 +368,7 @@ impl Aura {
             scrolling: Scrolling::default(),
             held_key: None,
             captured_keys: HashSet::new(),
+            captured_buttons: HashSet::new(),
             backend,
             stage,
             needs_redraw: true,
@@ -482,9 +485,10 @@ impl Aura {
             && !self.shell.window(id).is_some_and(is_covered)
     }
 
-    /// Whether somebody sees a window, on a screen or in a call that shares it.
+    /// Whether somebody sees a window, on a screen, in a list or in a call that shares it.
     pub fn is_watched(&self, id: WindowId) -> bool {
-        self.is_in_sight(id) || (self.lock.is_none() && self.captures.are_of(id))
+        let is_shown = self.captures.are_of(id) || self.switcher.offers(id);
+        self.is_in_sight(id) || (self.lock.is_none() && is_shown)
     }
 
     /// Shows a window that has just drawn its first picture.
@@ -610,6 +614,10 @@ impl Aura {
                 surface,
                 ..Under::default()
             };
+        }
+
+        if self.on_list(position).is_some() {
+            return Under::default();
         }
 
         let covered = self.shell.covering(index).is_some();

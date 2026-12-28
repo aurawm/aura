@@ -302,7 +302,6 @@ than people, and there is no release.
 - The page with the keys calls commands of your own what they are, because the configuration
   has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
-- The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - When nobody is there all screens go dark together. Programs that arrange monitors find no
   support for it.
 - A program that is ended by force gives its screens back as they are, so if aura is, the

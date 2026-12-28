@@ -40,6 +40,7 @@ mod strip;
 pub use backdrop::Backdrop;
 use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
+use list::{Card, fitted};
 pub use list::{List, Row};
 pub use notice::Slip;
 pub use page::{Entry, Page};
@@ -87,6 +88,13 @@ const CELL_CHOSEN: f32 = 0.14;
 /// and the program that should unlock it is gone.
 const ALARM: Color32F = Color32F::new(0.2, 0.0, 0.0, 1.0);
 
+/// In the list of windows, how wide the border of the chosen one is and how round the
+/// corners of the pictures are, in px.
+const CHOSEN_BORDER: f64 = 2.0;
+const SMALL_RADIUS: f64 = 4.0;
+/// It takes longer to go through more parts of a window than this than to draw all of it.
+const MANY: usize = 16;
+
 /// What the renderer remembers about a panel or a menu.
 #[derive(Debug, Default)]
 pub struct PanelPicture {
@@ -121,6 +129,9 @@ pub struct Picture {
     shadow: Memory,
     /// What marks it in the overview.
     outline: Memory,
+    small: Small,
+    /// What has changed in the contents that the window itself has not been drawn with yet.
+    missed: Vec<Rectangle<i32, Physical>>,
     /// What is behind the window, if it has that for itself.
     pane: Pane,
     /// 0 if it looks like an unfocused window, 1 if it looks like a focused one.
@@ -131,6 +142,14 @@ pub struct Picture {
     calling: f64,
     /// Whether it could be seen in the last frame, and not another tab in its place.
     pub was_shown: bool,
+}
+
+/// What the renderer remembers about a small picture of a window in a list.
+#[derive(Debug, Default)]
+struct Small {
+    contents: Memory,
+    /// Which version of the canvas it shows.
+    version: u64,
 }
 
 impl Picture {
@@ -209,6 +228,8 @@ pub struct Stage {
     /// What is behind all tiles, for each output by its name.
     grounds: BTreeMap<String, Pane>,
     landing_spot: Memory,
+    /// The chosen window in the list.
+    chosen: Memory,
     /// The cells of a workspace in the overview, for each output by its name.
     cells: BTreeMap<String, [Memory; CELLS]>,
     /// The black behind a fullscreen window or whatever locks the screen.
@@ -224,6 +245,7 @@ impl Stage {
             lens: Lens::new(renderer)?,
             grounds: BTreeMap::new(),
             landing_spot: Memory::default(),
+            chosen: Memory::default(),
             cells: BTreeMap::new(),
             curtain: Id::new(),
             alarm: Id::new(),
@@ -297,15 +319,15 @@ impl Aura {
         match &self.lock {
             Some(lock) => director.lock(lock),
             None => {
+                if self.switcher.list.is_on(&output.name()) {
+                    director.list(&mut self.switcher.list);
+                }
                 if self.shell.active_screen() == index {
                     let usable = screen.usable.translated(-screen.area.min());
                     let (text, slip) = self.notices.as_slip();
                     let (renderer, theme) = (&mut *director.renderer, director.theme);
                     let slip = slip.elements(renderer, text, usable, scale, theme);
                     director.scene.extend(slip);
-                    let renderer = &mut *director.renderer;
-                    let list = (self.switcher.list).elements(renderer, usable, scale, theme);
-                    director.scene.extend(list);
                     let renderer = &mut *director.renderer;
                     let page = (self.guide.page).elements(renderer, entries, usable, scale, theme);
                     director.scene.extend(page);
@@ -689,6 +711,90 @@ impl Director<'_> {
         }
     }
 
+    /// The windows that one can choose from.
+    fn list(&mut self, list: &mut List) {
+        let cards = list.cards();
+        for card in &cards {
+            self.small(card, list.presence());
+        }
+        let theme = self.theme;
+        if let Some(card) = cards.iter().find(|card| card.is_chosen) {
+            let [min, max] = [card.place.min(), card.place.max()].map(|p| (p * self.scale).round());
+            let place = Rect::from_min_size(min, max - min);
+            let style = Style {
+                size: place.size(),
+                radius: f64::from(theme.corner_radius) * self.scale * 0.5,
+                border: (CHOSEN_BORDER * self.scale).round(),
+                colors: theme.border_focused,
+                fill: fade(theme.border_focused[0], CELL_CHOSEN),
+                alpha: list.presence(),
+                ..Style::default()
+            };
+            let mesh = Pose::plain(surface::flat(place), place.size()).mesh(0.0);
+            let painter = &self.stage.painter;
+            let sheet = (self.stage.chosen).sheet(painter, Layer::Fill, mesh, style);
+            self.scene.push(sheet.into());
+        }
+        let paper = list.element(self.renderer, self.scale, theme);
+        self.scene.extend(paper);
+    }
+
+    /// A picture of a window as small as it has to be, wherever the window is.
+    fn small(&mut self, card: &Card, presence: f64) {
+        let Some(App {
+            window, picture, ..
+        }) = self.apps.get_mut(&card.id)
+        else {
+            return;
+        };
+        let canvas = &mut picture.canvas;
+        // The scale of its own screen may be another one.
+        let scale = canvas.scale().unwrap_or(self.scale);
+        if let Some(window) = window
+            && let Some(surface) = window.wl_surface()
+        {
+            let changed = canvas.update(self.renderer, &surface, window.geometry(), scale, false);
+            picture.missed.extend(changed);
+        }
+        let Some(texture) = picture.canvas.texture().cloned() else {
+            return;
+        };
+        let size = picture.canvas.size();
+        if picture.missed.len() > MANY {
+            picture.missed = vec![Rectangle::from_size(size)];
+        }
+        let size = vec2(size.w.into(), size.h.into());
+        let place = fitted(size / scale, card.picture);
+        let place = Rect::from_min_size(
+            (place.min() * self.scale).round(),
+            place.size() * self.scale,
+        );
+        let pose = Pose::plain(surface::flat(place), size);
+        let mesh = pose.mesh(0.0);
+        let small = &mut picture.small;
+        let version = picture.canvas.version();
+        let is_new = std::mem::replace(&mut small.version, version) != version;
+        let changed = is_new.then(|| Rectangle::from_size(mesh.bounds().size));
+        let style = Style {
+            size,
+            radius: SMALL_RADIUS * self.scale * size.x / place.w.max(1.0),
+            contents: size,
+            alpha: presence,
+            supersample: !pose.is_life_size(),
+            ..Style::default()
+        };
+        let painter = &self.stage.painter;
+        let contents = Layer::Contents(Contents {
+            texture,
+            strip: None,
+            past: None,
+            changed: changed.into_iter().collect(),
+            opaque: Vec::new(),
+        });
+        let sheet = small.contents.sheet(painter, contents, mesh, style);
+        self.scene.push(sheet.into());
+    }
+
     fn surface(&mut self, root: &WlSurface, at: Vec2) {
         let at = self.pixel(at);
         (self.scene).extend(surface_elements(self.renderer, root, at, self.scale));
@@ -912,12 +1018,12 @@ impl Director<'_> {
         else {
             return;
         };
-        let mut changed = Vec::new();
+        let mut changed = std::mem::take(&mut picture.missed);
         if let Some(window) = window
             && let Some(surface) = window.wl_surface()
         {
             let (canvas, geometry) = (&mut picture.canvas, window.geometry());
-            changed = canvas.update(self.renderer, &surface, geometry, self.scale, gradual);
+            changed.extend(canvas.update(self.renderer, &surface, geometry, self.scale, gradual));
         }
         let Some(texture) = picture.canvas.texture().cloned() else {
             return;

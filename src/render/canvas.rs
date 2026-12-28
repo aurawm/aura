@@ -56,6 +56,8 @@ pub struct Canvas {
     /// Whether the client has not changed anything since the last update.
     current: bool,
     past: Option<Past>,
+    /// How often something in it has changed.
+    version: u64,
 }
 
 impl Canvas {
@@ -70,6 +72,15 @@ impl Canvas {
 
     pub fn size(&self) -> Size<i32, Physical> {
         self.size
+    }
+
+    /// What it was drawn for, unless it never was.
+    pub fn scale(&self) -> Option<f64> {
+        self.texture.as_ref().map(|_| self.scale)
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     /// Parts the client promised to be fully opaque.
@@ -197,7 +208,9 @@ impl Canvas {
         let mut target = renderer.bind(texture)?;
         let result =
             tracker.render_output(renderer, &mut target, age, &elements, Color32F::TRANSPARENT)?;
-        Ok(result.damage.cloned().unwrap_or_default())
+        let changed = result.damage.cloned().unwrap_or_default();
+        self.version += u64::from(!changed.is_empty());
+        Ok(changed)
     }
 
     /// A larger texture that still shows everything the current one does. Until

@@ -18,7 +18,7 @@ use super::{FOCUS_SPEED, SceneElement};
 use crate::config::Color;
 use crate::geom::Vec2;
 
-const OPACITY: f64 = 0.96;
+pub const OPACITY: f64 = 0.96;
 /// In px.
 const BORDER: f64 = 2.0;
 /// No line is that long, but clients can make them so. In characters.
@@ -99,6 +99,11 @@ impl<D: Design> Paper<D> {
             self.presence = target;
         }
         self.presence != target
+    }
+
+    /// How much of it is there, from 0 to 1.
+    pub fn presence(&self) -> f64 {
+        self.presence
     }
 
     pub fn write(&mut self, design: D) {
