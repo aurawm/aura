@@ -17,7 +17,7 @@ use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
     layer_map_for_output,
 };
-use smithay::input::keyboard::{KeyboardHandle, Keycode, XkbConfig};
+use smithay::input::keyboard::{KeyboardHandle, Keycode, ModifiersState, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
@@ -270,6 +270,7 @@ impl Aura {
                 seat.add_keyboard(XkbConfig::default(), 300, 30)
             })
             .context("cannot load a keyboard layout")?;
+        set_num_lock(&keyboard, wanted.num_lock);
         let pointer = seat.add_pointer();
         let protocols = Protocols::new(&handle, &mut backend, seat_state);
         let clock = Clock::new();
@@ -917,6 +918,10 @@ impl Aura {
             if let Err(err) = keyboard.set_xkb_config(self, xkb(&wanted)) {
                 warn!("cannot use the configured keyboard layout: {err}");
             }
+            if wanted.num_lock != self.config.input.keyboard.num_lock {
+                set_num_lock(&keyboard, wanted.num_lock);
+            }
+            self.backend.show_leds(keyboard.led_state());
         }
         self.cursor.reconfigure(&config.cursor);
         self.backend.configure_devices(&config.input);
@@ -974,6 +979,13 @@ impl Description {
 const HIDDEN_FRAME: Duration = Duration::from_millis(1000);
 /// How far to advance on the first frame after standing still.
 const FRAME: Duration = Duration::from_micros(16_667);
+
+fn set_num_lock(keyboard: &KeyboardHandle<Aura>, is_on: bool) {
+    keyboard.set_modifier_state(ModifiersState {
+        num_lock: is_on,
+        ..keyboard.modifier_state()
+    });
+}
 
 fn xkb(config: &config::Keyboard) -> XkbConfig<'_> {
     XkbConfig {

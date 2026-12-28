@@ -271,6 +271,7 @@ pub struct Keyboard {
     pub variant: String,
     pub model: String,
     pub options: String,
+    pub num_lock: bool,
     pub repeat_rate: u16,
     pub repeat_delay: u16,
 }
@@ -282,6 +283,7 @@ impl Default for Keyboard {
             variant: String::new(),
             model: String::new(),
             options: String::new(),
+            num_lock: false,
             repeat_rate: 30,
             repeat_delay: 300,
         }

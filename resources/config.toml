@@ -126,6 +126,8 @@ layout = ""
 variant = ""
 model = ""
 options = ""
+# Whether num lock is on from the start.
+num-lock = false
 # Repeats per second, and ms before a held key starts repeating. That goes for the keys
 # of aura that do something in small steps as well. 0 repeats per second is never.
 repeat-rate = 30

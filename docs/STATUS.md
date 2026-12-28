@@ -222,6 +222,8 @@ than people, and there is no release.
   program had locked the screen meanwhile, nothing else was started.
 - **A disk that is full.** With a log that cannot be written aura ended at once before, and
   now it runs.
+- **Num lock and the cursor while typing**, in the virtual machine: the light of the
+  keyboard followed the key and the configuration, and pictures show the cursor go and come.
 - **Programs that get all keys**, in a window, with a test program.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
