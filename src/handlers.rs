@@ -293,6 +293,8 @@ pub struct Plan {
     pub spot: Spot,
     /// How opaque it is, if not like the others.
     pub opacity: Option<f64>,
+    /// Whether somebody has pressed its key in the scratchpad.
+    pub is_summoned: bool,
 }
 
 impl Config {
@@ -318,29 +320,40 @@ impl Aura {
     fn plan_for(&self, toplevel: &ToplevelSurface) -> Plan {
         let rule = self.config.rule_for(toplevel);
         let parent = (toplevel.parent()).and_then(|parent| self.window_of(&parent));
+        let is_summoned = (self.summoned.as_ref())
+            .is_some_and(|(app_id, _)| parent.is_none() && *app_id == names(toplevel)[0]);
+        let workspace = rule.workspace.filter(|_| !is_summoned);
         let cell = (parent.and_then(|parent| self.shell.window(parent)))
             .map(|parent| parent.cell())
-            .or(rule.workspace.map(|workspace| self.shell.view(workspace)))
+            .or(workspace.map(|workspace| self.shell.view(workspace)))
             .unwrap_or_else(|| self.shell.active_cell());
         let asks_for_fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
         let room = self.shell.room_on(cell.workspace).map(|room| room.size());
         Plan {
             cell,
-            floats: rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
+            floats: is_summoned || rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
             fullscreen: rule.fullscreen.unwrap_or(asks_for_fullscreen),
             asks_for_fullscreen,
-            size: rule.size.map(|size| {
-                let [w, h] = size.map(|length| f64::from(length.get()));
-                let room = room.unwrap_or(vec2(w, h));
-                vec2(w.min(room.x), h.min(room.y)).into()
-            }),
+            size: match rule.size {
+                Some(size) => {
+                    let [w, h] = size.map(|length| f64::from(length.get()));
+                    let room = room.unwrap_or(vec2(w, h));
+                    Some(vec2(w.min(room.x), h.min(room.y)).into())
+                }
+                None if is_summoned => {
+                    let size = self.shell.size_in_front(cell.workspace);
+                    size.map(|size| size.into())
+                }
+                None => None,
+            },
             spot: match (parent, rule.position) {
                 (Some(parent), _) => Spot::Over(parent),
                 (None, Some([x, y])) => Spot::Share(vec2(x, y)),
                 (None, None) => Spot::MIDDLE,
             },
             opacity: rule.opacity,
+            is_summoned,
         }
     }
 

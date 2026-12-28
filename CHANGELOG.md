@@ -103,6 +103,8 @@ headings that have no entries for a release.
   change its size or place.
 - A scratchpad: `mod+shift+s` puts the focused window away, and `mod+s` brings everything
   from there in front of whatever you are looking at, or puts it away again.
+- A key of its own for a window in the scratchpad: `scratchpad <program> <command>` brings
+  the window of that program, starts the program if there is none, and puts it away again.
 - A tab that you pull out of a browser is a window in your hand at once, which swings,
   lands and can be thrown like any other. Hold it over the tabs of another window of that
   browser to put it there.

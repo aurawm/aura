@@ -1963,6 +1963,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (28, _) => desk.shell.end_scroll(desk.now),
             (29, _) => desk.shell.toggle_scratchpad(),
             (30, Some(id)) => desk.shell.stow(id),
+            (31, Some(id)) => desk.shell.toggle_own(id),
             (37, _) if ids.len() < 9 => {
                 let (cell, size) = (desk.shell.active_cell(), vec2(500.0, 300.0));
                 let (floats, held_at) = (random(4) == 0, vec2(40.0, 20.0));
@@ -3238,4 +3239,58 @@ fn a_torn_off_window_can_float() {
     desk.wait(2.0);
     assert_eq!(desk.slot(id.0), Rect::new(650.0, 280.0, 600.0, 400.0));
     assert_eq!(desk.slot(1), Rect::new(10.0, 10.0, 1580.0, 880.0));
+}
+
+#[test]
+fn a_window_with_its_own_key_comes_and_goes_by_itself() {
+    let mut desk = Desk::new(2);
+    let own = desk.open(Some(vec2(500.0, 300.0)));
+    desk.shell.give_own_key(own);
+    let other = desk.open(Some(vec2(400.0, 200.0)));
+    desk.shell.stow(other);
+    desk.wait(1.0);
+    assert_eq!(desk.shown(), [1, 2, own.0]);
+    let place = desk.slot(own.0);
+
+    // The key of all the others does not touch it, whether it is there or not.
+    desk.shell.toggle_scratchpad();
+    assert_eq!(desk.shown(), [1, 2, own.0, other.0]);
+    desk.shell.toggle_own(own);
+    assert_eq!(desk.shown(), [1, 2, other.0]);
+    desk.shell.toggle_scratchpad();
+    desk.shell.toggle_scratchpad();
+    assert_eq!(desk.shown(), [1, 2, other.0]);
+
+    // It comes to where the user is, and has the focus there.
+    desk.shell.switch_to(3);
+    desk.shell.toggle_own(own);
+    desk.wait(1.0);
+    assert_eq!(desk.shown(), [own.0]);
+    assert_eq!(desk.shell.focused(), Some(own));
+    assert_eq!(desk.slot(own.0), place);
+    // Also from another workspace, instead of going away there.
+    desk.shell.switch_to(0);
+    desk.shell.toggle_own(own);
+    desk.wait(1.0);
+    assert_eq!(desk.shown(), [1, 2, own.0, other.0]);
+    assert_eq!(desk.slot(own.0), place);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_tile_can_be_called_by_its_key_as_well() {
+    let mut desk = Desk::new(2);
+    desk.shell.toggle_own(WindowId(2));
+    desk.wait(1.0);
+    assert_eq!(desk.slot(1), Rect::new(10.0, 10.0, 1580.0, 880.0));
+    let place = desk.slot(2);
+    assert_eq!(place.center(), vec2(800.0, 450.0));
+    assert!(desk.shell.window(WindowId(2)).unwrap().is_floating());
+    desk.shell.toggle_own(WindowId(2));
+    desk.wait(1.0);
+    assert_eq!(desk.shown(), [1]);
+    // Whoever chooses it from a list sees it, and nothing else.
+    desk.shell.stow(WindowId(1));
+    desk.shell.show(WindowId(2));
+    assert_eq!((desk.shown(), desk.slot(2)), (vec![2], place));
 }

@@ -196,6 +196,9 @@ pub struct Aura {
     pub carried_by_fingers: Option<f64>,
     /// Whether a program hears of the fingers that move on a touchpad together.
     pub passes_swipe: bool,
+    /// The app id of a window that will belong to the scratchpad, and since when it is
+    /// awaited.
+    pub summoned: Option<(String, f64)>,
     pub scrolling: Scrolling,
     /// The key that repeats because it is held.
     pub held_key: Option<HeldKey>,
@@ -352,6 +355,7 @@ impl Aura {
             pointer_focus: None,
             carried_by_fingers: None,
             passes_swipe: false,
+            summoned: None,
             scrolling: Scrolling::default(),
             held_key: None,
             captured_keys: HashSet::new(),
@@ -509,6 +513,10 @@ impl Aura {
             (true, true) => self.shell.request_fullscreen(id, kind),
             (true, false) => self.shell.set_fullscreen(id, kind),
             (false, _) => {}
+        }
+        if plan.is_summoned {
+            self.summoned = None;
+            self.shell.give_own_key(id);
         }
         let is_elsewhere = is_awaited && self.shell.show(id);
         self.enter(id, window, plan.opacity);

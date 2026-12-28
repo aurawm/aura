@@ -167,6 +167,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - The scratchpad keeps windows out of sight that you want now and then, such as a terminal or
   a music player. They float in front of whatever you are looking at, on any workspace. One
   that you make a tile, or send to a workspace, stays there.
+- A window in the scratchpad can have a key of its own, which starts its program if need
+  be. This line under `[binds]` does that for a terminal:
+  `"mod+t" = "scratchpad notes kitty --class notes"`.
 - Pull a tab out of a browser such as Chromium, and it is a window in your hand that you can
   drop or throw. To put it into another window of that browser, hold it over the tabs there.
 - A tile that you hold over the middle of another one for half a second makes that one

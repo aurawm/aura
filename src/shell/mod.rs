@@ -88,6 +88,8 @@ pub struct Window {
     floated: Option<Rect>,
     /// Whether it goes back to the scratchpad with the others from there.
     from_scratchpad: bool,
+    /// Whether it does so by itself, because there is a key for this one.
+    has_own_key: bool,
     /// Where it was floating before it had to fit on a screen of another size.
     before: Option<Before>,
     slot: Rect,
@@ -890,6 +892,7 @@ impl Shell {
                 floating,
                 floated: None,
                 from_scratchpad: false,
+                has_own_key: false,
                 before: None,
                 slot,
                 tabs: Vec::new(),
@@ -1441,7 +1444,10 @@ impl Shell {
         };
         let cell = window.cell;
         if cell.workspace == SCRATCHPAD {
-            self.fetch();
+            match window.has_own_key {
+                true => self.toggle_own(id),
+                false => self.fetch(),
+            }
             self.focus(id);
             return false;
         }

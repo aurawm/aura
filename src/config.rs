@@ -527,6 +527,12 @@ pub enum Action {
     SendTo(usize),
     /// Brings the windows of the scratchpad, or puts them away.
     Scratchpad,
+    /// The same for the one window that has this app id. The command is for when there is
+    /// none.
+    Summon {
+        app_id: String,
+        command: Option<String>,
+    },
     /// Sends the focused window there.
     Stow,
     /// Shows the next cell of the workspace on that side.
@@ -600,6 +606,17 @@ impl FromStr for Action {
                     ),
                 });
             }
+            "scratchpad" => {
+                let Some(argument) = argument else {
+                    return Ok(Self::Scratchpad);
+                };
+                let (app_id, command) = match argument.split_once(char::is_whitespace) {
+                    Some((app_id, command)) => (app_id, Some(command.trim().to_owned())),
+                    None => (argument, None),
+                };
+                let app_id = app_id.to_owned();
+                return Ok(Self::Summon { app_id, command });
+            }
             "send-to" if argument == Some("scratchpad") => return Ok(Self::Stow),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
             "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
@@ -619,7 +636,6 @@ impl FromStr for Action {
             "toggle-split" => Self::ToggleSplit,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,
-            "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
             "show-urgent" => Self::ShowUrgent,
             "show-keys" => Self::ShowKeys,
@@ -1045,6 +1061,21 @@ mod tests {
         let action = |key| binds.action(key, &held, Modifier::Super).cloned();
         assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));
         assert_eq!(action(Keysym::Right), Some(Action::Look(Side::Right)));
+    }
+
+    #[test]
+    fn a_window_of_the_scratchpad_has_a_name_and_maybe_a_command() {
+        let action = |text: &str| text.parse::<Action>().unwrap();
+        assert_eq!(action("scratchpad"), Action::Scratchpad);
+        let summon = |app_id: &str, command: Option<&str>| Action::Summon {
+            app_id: app_id.into(),
+            command: command.map(Into::into),
+        };
+        assert_eq!(action("scratchpad notes"), summon("notes", None));
+        assert_eq!(
+            action("scratchpad notes  kitty --class notes"),
+            summon("notes", Some("kitty --class notes"))
+        );
     }
 
     #[test]

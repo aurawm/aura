@@ -199,7 +199,8 @@ than people, and there is no release.
   pinching, resting fingers and a swipe with four, and of none that carries a window.
 - **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
   another workspace, in front of a fullscreen window, and made a tile again. The test that
-  uses the shell at random does all of that as well, and passed with 200 more seeds.
+  uses the shell at random does all of that as well, and passed with 200 more seeds. One
+  with a key of its own was started by it, put away, and brought to two other workspaces.
 - **Tabs that are pulled out of a browser**, in a window, with Helium, which is Chromium:
   dropped, thrown, held over the other window until that made room, put back among its
   tabs, dropped on another workspace and out of the overview. The only tab of a window took
@@ -296,7 +297,6 @@ than people, and there is no release.
   has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
-- The windows of the scratchpad come and go together. None can be called by name.
 - All screens go dark together. Programs that switch them off themselves or arrange monitors
   find no support for it.
 - If the lid of a laptop is closed without another monitor, its screen stays on until the

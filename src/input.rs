@@ -36,8 +36,8 @@ use crate::grabs::{FINGERS, Purpose};
 use crate::idle::is_touch;
 use crate::layout::Side;
 use crate::lock::Lock;
-use crate::shell::{HELD_STEP, KEY_STEP};
-use crate::state::{App, Aura, Under};
+use crate::shell::{HELD_STEP, KEY_STEP, WindowId};
+use crate::state::{App, Aura, Under, names};
 use crate::switcher::Turn;
 
 /// Button codes from linux/input-event-codes.h.
@@ -85,6 +85,8 @@ pub fn when_ended(
 /// done something else before.
 const NOT_FOUND: i32 = 127;
 const FAILING_TIME: Duration = Duration::from_secs(2);
+/// How long a program may take, in seconds, before its key starts it once more.
+const SUMMONING_TIME: f64 = 10.0;
 
 /// A part of the screens, in the way that programs like grim and slurp write it.
 fn geometry(place: Rect) -> String {
@@ -559,10 +561,11 @@ impl Aura {
             Action::SendTo(index) => self.shell.send_to(index),
             Action::Scratchpad => {
                 self.shell.toggle_scratchpad();
-                // Or the next movement of the mouse would give the focus to something else.
-                let cursor = self.pointer.current_location().into();
-                let focused = self.shell.focused();
-                takes_cursor = focused.is_some() && self.shell.window_at(cursor) != focused;
+                takes_cursor = self.is_cursor_elsewhere();
+            }
+            Action::Summon { app_id, command } => {
+                self.summon(app_id, command);
+                takes_cursor = self.is_cursor_elsewhere();
             }
             Action::Stow => {
                 if let Some(id) = focused {
@@ -595,6 +598,45 @@ impl Aura {
         self.focused_layer = None;
         if takes_cursor {
             self.bring_cursor();
+        }
+    }
+
+    /// Whether the next movement of the mouse would take the focus away from the window that
+    /// has it.
+    fn is_cursor_elsewhere(&self) -> bool {
+        let cursor = self.pointer.current_location().into();
+        let focused = self.shell.focused();
+        focused.is_some() && self.shell.window_at(cursor) != focused
+    }
+
+    /// Brings the window of a program or puts it away, or starts the program.
+    fn summon(&mut self, app_id: String, command: Option<String>) {
+        let is_it = |id: &WindowId| {
+            let toplevel = self.apps[id].toplevel();
+            toplevel.is_some_and(|toplevel| names(toplevel)[0] == app_id)
+        };
+        let ids: Vec<_> = self.apps.keys().copied().filter(is_it).collect();
+        let has_own_key = |id: &&WindowId| self.shell.has_own_key(**id);
+        if let Some(id) = ids.iter().find(has_own_key).or(ids.first()) {
+            return self.shell.toggle_own(*id);
+        }
+        // Somebody who presses the key again because the program takes its time does not
+        // want it twice.
+        let now = self.now();
+        let is_on_its_way =
+            |(other, since): &(String, f64)| *other == app_id && now - since < SUMMONING_TIME;
+        if self.summoned.as_ref().is_some_and(is_on_its_way) {
+            return;
+        }
+        match command {
+            Some(command) => {
+                self.summoned = Some((app_id, now));
+                self.spawn(&command);
+            }
+            None => self.remark(format!(
+                "There is no window of {app_id}\nThe key for it can start the program as well: \
+                 \"scratchpad {app_id} <command>\""
+            )),
         }
     }
 

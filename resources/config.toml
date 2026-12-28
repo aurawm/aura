@@ -305,8 +305,9 @@ bounce = 0.0
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
 # workspace next, workspace previous, workspace last, scratchpad, send-to scratchpad,
-# overview, switch-window, switch-window back, show-urgent, show-keys, take-keys,
-# screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
+# scratchpad <program> [<command>], overview, switch-window, switch-window back,
+# show-urgent, show-keys, take-keys, screens-off, show-window <number>, reload, quit,
+# none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -323,6 +324,13 @@ bounce = 0.0
 # "send-to scratchpad" puts the focused window away. "scratchpad" brings everything from
 # there in front of whatever you are looking at, and puts it away again. These windows
 # float. One that you make a tile, or send to a workspace, stays there from then on.
+#
+# With the name of a program, "scratchpad" brings only the window of that one, and puts it
+# away again. If there is none, it runs the command, which has to open a window of that
+# name. Such a window has a key of its own from then on, so "scratchpad" leaves it alone.
+# The log says how a program calls itself, and most terminals let you choose a name:
+#
+#   "mod+t" = "scratchpad notes kitty --class notes"
 #
 # "toggle-split" puts two tiles that share a split above each other if they are side by
 # side, and the other way round.
