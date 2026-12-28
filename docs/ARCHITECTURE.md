@@ -32,6 +32,7 @@ simulation animates anything.
 | `watch` | When the configuration file has been saved |
 | `notices` | What aura itself has to tell the user: a mistake in the configuration, or a program that is missing |
 | `lock` | Whether the session is hidden, and which client may show it again |
+| `sandbox` | Which programs come from a sandbox, and so may do less |
 | `capture` | Who wants pictures of the screen, and what they have seen already |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
@@ -76,7 +77,9 @@ Clients are not trusted to behave: they may refuse a size, disappear in the hand
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
 clipboard, typing, recording the screen, switching workspaces, listing and closing
-windows, and placing itself above everything else. That trust ends when the session is locked.
+windows, and placing itself above everything else. That trust ends when the session is locked,
+and those that come from a sandbox do not have it: they never hear of these protocols. Each
+new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`.
 
 ## Important Flows
 

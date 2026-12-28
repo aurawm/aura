@@ -33,6 +33,7 @@ use smithay::reexports::wayland_server::{
 use smithay::utils::{Physical, Size};
 
 use super::{Captures, Frame, Request, View};
+use crate::sandbox::is_trusted;
 use crate::state::Aura;
 
 /// A program that watches a screen.
@@ -132,6 +133,10 @@ impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     ) {
         data_init.init(manager, ());
     }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
+    }
 }
 
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
@@ -176,6 +181,10 @@ impl GlobalDispatch<ExtImageCopyCaptureManagerV1, ()> for Aura {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(manager, ());
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
     }
 }
 

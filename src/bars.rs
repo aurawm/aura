@@ -17,6 +17,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use crate::config::WORKSPACES;
+use crate::sandbox::is_trusted;
 use crate::state::Aura;
 
 /// A program that wants to know about the workspaces.
@@ -215,6 +216,10 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Aura {
         });
         // Not later, because some programs only wait for the answer to this.
         state.update_bars();
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
     }
 }
 

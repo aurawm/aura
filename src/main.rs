@@ -40,6 +40,7 @@ mod physics;
 mod remote;
 mod render;
 mod rules;
+mod sandbox;
 mod shell;
 mod sleep;
 mod sound;

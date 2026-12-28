@@ -56,6 +56,7 @@ use smithay::wayland::selection::primary_selection::{
 };
 use smithay::wayland::selection::wlr_data_control;
 use smithay::wayland::relative_pointer::RelativePointerManagerState;
+use smithay::wayland::security_context::{SecurityContext, SecurityContextState};
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
@@ -86,6 +87,7 @@ use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
 use crate::rules::Rule;
+use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
 use crate::state::{Aura, Description, Menu, Newcomer, names};
 
@@ -123,8 +125,10 @@ impl Protocols {
         PointerConstraintsState::new::<Aura>(display);
         RelativePointerManagerState::new::<Aura>(display);
         TextInputManagerState::new::<Aura>(display);
-        InputMethodManagerState::new::<Aura, _>(display, |_| true);
-        VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
+        InputMethodManagerState::new::<Aura, _>(display, is_trusted);
+        VirtualKeyboardManagerState::new::<Aura, _>(display, is_trusted);
+        // Nobody gets out of a sandbox by opening another one.
+        SecurityContextState::new::<Aura, _>(display, is_trusted);
         PresentationState::new::<Aura>(display, Monotonic::ID as u32);
         bars::announce(display);
         docks::announce(display);
@@ -140,23 +144,23 @@ impl Protocols {
                 display,
                 [WmCapabilities::Fullscreen],
             ),
-            layer_shell: WlrLayerShellState::new::<Aura>(display),
+            layer_shell: WlrLayerShellState::new_with_filter::<Aura, _>(display, is_trusted),
             seat,
             data_device: DataDeviceState::new::<Aura>(display),
             wlr_data_control: wlr_data_control::DataControlState::new::<Aura, _>(
                 display,
                 Some(&primary_selection),
-                |_| true,
+                is_trusted,
             ),
             ext_data_control: ext_data_control::DataControlState::new::<Aura, _>(
                 display,
                 Some(&primary_selection),
-                |_| true,
+                is_trusted,
             ),
             primary_selection,
             activation: XdgActivationState::new::<Aura>(display),
             foreign: XdgForeignState::new::<Aura>(display),
-            session_lock: SessionLockManagerState::new::<Aura, _>(display, |_| true),
+            session_lock: SessionLockManagerState::new::<Aura, _>(display, is_trusted),
         }
     }
 }
@@ -164,6 +168,17 @@ impl Protocols {
 #[derive(Default)]
 pub struct ClientState {
     compositor: CompositorClientState,
+    /// Where it comes from, if that is a sandbox.
+    pub sandbox: Option<SecurityContext>,
+}
+
+impl ClientState {
+    pub fn from_sandbox(sandbox: SecurityContext) -> Self {
+        Self {
+            sandbox: Some(sandbox),
+            ..Self::default()
+        }
+    }
 }
 
 impl ClientData for ClientState {

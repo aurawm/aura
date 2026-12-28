@@ -229,6 +229,8 @@ than people, and there is no release.
   program had locked the screen meanwhile, nothing else was started.
 - **A disk that is full.** With a log that cannot be written aura ended at once before, and
   now it runs.
+- **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
+  hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
   elsewhere, on another workspace and behind another tab, and not any more once the user was
   there. A test program that acts like a bar heard about the workspace. One that was being
@@ -291,6 +293,7 @@ than people, and there is no release.
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
+- Flatpak.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.

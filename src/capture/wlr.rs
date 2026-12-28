@@ -17,6 +17,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::{Frame, Request, View};
+use crate::sandbox::is_trusted;
 use crate::state::Aura;
 
 /// What belongs to a frame a program has asked for.
@@ -40,6 +41,10 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Aura {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(manager, ());
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
     }
 }
 

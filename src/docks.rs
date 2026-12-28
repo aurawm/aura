@@ -18,6 +18,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use crate::config::FullscreenKind;
+use crate::sandbox::is_trusted;
 use crate::shell::WindowId;
 use crate::state::{App, Aura, names};
 
@@ -215,6 +216,10 @@ impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for Aura {
         });
         // Not later, because some programs only wait for the answer to this.
         state.update_docks();
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
     }
 }
 
