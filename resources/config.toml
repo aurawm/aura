@@ -91,7 +91,8 @@ tab = "#2f3348"
 text = "#c0caf5"
 # A name fontconfig knows, and a size in points.
 font = "sans 10"
-# Around a message from aura, such as that there is a mistake in this file.
+# Around a message from aura, such as that there is a mistake in this file, and around a
+# window that wants attention.
 alert = "#f7768e"
 
 [cursor]
@@ -304,7 +305,7 @@ bounce = 0.0
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
 # workspace next, workspace previous, workspace last, scratchpad, send-to scratchpad,
-# overview, switch-window, switch-window back, take-keys,
+# overview, switch-window, switch-window back, show-urgent, take-keys,
 # screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
@@ -338,6 +339,9 @@ bounce = 0.0
 # Keep alt down, or whatever its key has beside it, to choose another one from a list: the
 # same key again goes on, "switch-window back" and the arrow keys do so as well, and escape
 # leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
+#
+# "show-urgent" goes to the window that has asked for attention last. Its border has the
+# colour of "alert" until you go there, and bars can mark its workspace.
 #
 # "take-keys" is for programs that ask for all keys, such as games and remote desktops.
 # They get them, and no binding works meanwhile except this one, which takes the keys away
@@ -440,6 +444,7 @@ bounce = 0.0
 "mod+s" = "scratchpad"
 "mod+shift+s" = "send-to scratchpad"
 
+"mod+u" = "show-urgent"
 "mod+shift+escape" = "lock"
 "mod+shift+p" = "screens-off"
 "mod+escape" = "take-keys"

@@ -55,7 +55,7 @@ use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
 use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
-use crate::render::{self, Picture, Stage};
+use crate::render::{self, Mood, Picture, Stage};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
@@ -72,6 +72,8 @@ pub struct App {
     pub picture: Picture,
     /// The output it was told to draw for, and the scale of that.
     draws_for: Option<(Output, f64)>,
+    /// When it has asked for attention that it did not get yet.
+    pub called_at: Option<f64>,
     /// How opaque a rule says it is.
     pub opacity: Option<f64>,
 }
@@ -83,6 +85,10 @@ impl App {
 
     pub fn surface(&self) -> Option<Cow<'_, WlSurface>> {
         self.window.as_ref()?.wl_surface()
+    }
+
+    pub fn is_urgent(&self) -> bool {
+        self.called_at.is_some()
     }
 
     /// What the client calls the window, or itself.
@@ -476,6 +482,7 @@ impl Aura {
                 window: Some(window),
                 picture: Picture::default(),
                 draws_for: None,
+                called_at: None,
                 opacity: plan.opacity,
             },
         );
@@ -727,6 +734,7 @@ impl Aura {
         self.check_sleep();
         self.check_menu();
         self.check_switcher();
+        self.notice_calls();
         self.update_keyboard_focus();
         self.update_pointer_focus();
         self.check_leash();
@@ -774,7 +782,12 @@ impl Aura {
             };
             // The window in the hand may be over a screen where another one has the focus.
             let is_focused = carried == Some(*id) || is_with(focused);
-            moving |= (app.picture).animate(is_focused, is_with(inviting), step);
+            let mood = Mood {
+                is_focused,
+                is_inviting: is_with(inviting),
+                is_calling: app.is_urgent(),
+            };
+            moving |= app.picture.animate(mood, step);
         }
         self.cross_tabs();
         moving |= self.animate_panels(step);

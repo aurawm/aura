@@ -740,11 +740,16 @@ impl XdgActivationHandler for Aura {
         &mut self.protocols.activation
     }
 
-    /// Only a client that is being used may pass the focus on.
+    /// Only a client that is being used may pass the focus on. Others may call for attention.
     fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
-        data.serial.is_some_and(|(serial, _)| {
+        self.protocols.forget_old_tokens();
+        let is_used = data.serial.is_some_and(|(serial, _)| {
             (self.keyboard.last_enter()).is_some_and(|enter| serial.is_no_older_than(&enter))
-        })
+        });
+        if !is_used {
+            data.user_data.insert_if_missing_threadsafe(|| OnlyCalls);
+        }
+        true
     }
 
     fn request_activation(
@@ -753,10 +758,11 @@ impl XdgActivationHandler for Aura {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
-        if !is_recent(&data) {
-            return;
-        }
+        let may_show = is_recent(&data) && data.user_data.get::<OnlyCalls>().is_none();
         if let Some(id) = self.window_of(&surface) {
+            if !may_show {
+                return self.call_for(id);
+            }
             let focused = self.shell.focused();
             self.shell.show(id);
             if focused != Some(id) {
@@ -764,10 +770,13 @@ impl XdgActivationHandler for Aura {
             }
             self.needs_redraw = true;
         } else if let Some(index) = self.unmapped_index(&surface) {
-            self.unmapped[index].is_awaited = true;
+            self.unmapped[index].is_awaited |= may_show;
         }
     }
 }
+
+/// Marks a token that somebody got who was not being used.
+struct OnlyCalls;
 
 fn is_recent(token: &XdgActivationTokenData) -> bool {
     token.timestamp.elapsed().as_secs() < ACTIVATION_LIFETIME
@@ -777,9 +786,13 @@ impl Protocols {
     /// What a program needs to show its window to the user, who has just started
     /// it.
     pub fn invitation(&mut self) -> String {
-        self.activation.retain_tokens(|_, data| is_recent(data));
+        self.forget_old_tokens();
         let (token, _) = self.activation.create_external_token(None);
         token.to_string()
+    }
+
+    fn forget_old_tokens(&mut self) {
+        self.activation.retain_tokens(|_, data| is_recent(data));
     }
 }
 

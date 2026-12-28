@@ -100,6 +100,16 @@ impl PanelPicture {
     }
 }
 
+/// What changes the looks of a window little by little.
+#[derive(Debug, Clone, Copy)]
+pub struct Mood {
+    pub is_focused: bool,
+    /// Whether the window in the hand would share its slot.
+    pub is_inviting: bool,
+    /// Whether it wants to be looked at.
+    pub is_calling: bool,
+}
+
 /// What the renderer remembers about a window.
 #[derive(Debug, Default)]
 pub struct Picture {
@@ -115,6 +125,8 @@ pub struct Picture {
     focus: f64,
     /// 1 if it would share its slot with the window in the hand, 0 if not.
     inviting: f64,
+    /// 1 if it wants to be looked at, 0 if not.
+    calling: f64,
     /// Whether it could be seen in the last frame, and not another tab in its place.
     pub was_shown: bool,
 }
@@ -126,9 +138,13 @@ impl Picture {
     }
 
     /// Advances the looks by `dt` seconds and returns whether they still change.
-    pub fn animate(&mut self, focused: bool, inviting: bool, dt: f64) -> bool {
+    pub fn animate(&mut self, mood: Mood, dt: f64) -> bool {
         let mut moves = false;
-        for (value, is_on) in [(&mut self.focus, focused), (&mut self.inviting, inviting)] {
+        for (value, is_on) in [
+            (&mut self.focus, mood.is_focused),
+            (&mut self.inviting, mood.is_inviting),
+            (&mut self.calling, mood.is_calling),
+        ] {
             let target = f64::from(u8::from(is_on));
             *value += (target - *value) * (1.0 - (-FOCUS_SPEED * dt).exp());
             if (target - *value).abs() < 0.01 {
@@ -801,7 +817,10 @@ impl Director<'_> {
                 title: self.apps.get(&id)?.title(),
                 look: match self.shell.window(*tab) {
                     None => Look::Landing,
-                    Some(window) if window.is_covered() => Look::Hidden,
+                    Some(window) if window.is_covered() => match self.apps[&id].is_urgent() {
+                        true => Look::Calling,
+                        false => Look::Hidden,
+                    },
                     Some(_) => Look::Shown,
                 },
             })
@@ -938,7 +957,8 @@ impl Director<'_> {
         let far = self.shell.far();
         let border_color = |i: usize| {
             let (off, on) = (theme.border_unfocused[i], theme.border_focused[i]);
-            let color = over(flash, mix(off, on, picture.focus as f32));
+            let color = mix(off, on, picture.focus as f32);
+            let color = over(flash, mix(color, theme.alert, picture.calling as f32));
             fade(color, (1.0 - far) as f32)
         };
         let style = Style {

@@ -119,6 +119,8 @@ struct WorkspaceReport {
     /// Column and row of the cell that one sees there, or would.
     cell: [usize; 2],
     is_shown: bool,
+    /// Whether one of its windows wants attention.
+    is_urgent: bool,
     windows: usize,
 }
 
@@ -135,6 +137,7 @@ struct WindowReport {
     place: Place,
     is_focused: bool,
     is_floating: bool,
+    is_urgent: bool,
     fullscreen: Option<&'static str>,
 }
 
@@ -291,6 +294,7 @@ impl Aura {
                 screen: (shell.screens().get(summary.screen)).map(|screen| screen.name.clone()),
                 cell: shell.view(index).position(),
                 is_shown: summary.is_shown,
+                is_urgent: self.calls_from(index),
                 windows: count(index),
             }
         });
@@ -307,6 +311,7 @@ impl Aura {
                 place: shell.place_in_cell(*id).into(),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),
+                is_urgent: app.is_urgent(),
                 fullscreen: shell.fullscreen_kind(*id).map(|kind| match kind {
                     FullscreenKind::Pseudo => "pseudo",
                     FullscreenKind::Real => "real",

@@ -16,6 +16,7 @@ use backend::winit::Winit;
 use config::Config;
 use state::Aura;
 
+mod attention;
 mod backend;
 mod bars;
 mod capture;

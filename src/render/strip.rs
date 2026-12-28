@@ -29,6 +29,8 @@ const MAX_TITLE: usize = 300;
 pub enum Look {
     Shown,
     Hidden,
+    /// Not shown either, but it wants to be looked at.
+    Calling,
     /// The window in the hand would go here.
     Landing,
 }
@@ -45,8 +47,8 @@ struct Design {
     tabs: Vec<Tab>,
     size: Size<i32, Physical>,
     scale: f64,
-    /// Background, marked tab, text and landing spot.
-    colors: [Color; 4],
+    /// Background, marked tab, text, landing spot and a tab that calls.
+    colors: [Color; 5],
     font: String,
 }
 
@@ -101,6 +103,7 @@ impl Design {
                 theme.tab,
                 theme.text,
                 theme.border_focused[0],
+                theme.alert,
             ],
             font: theme.font.clone(),
         }
@@ -111,7 +114,7 @@ impl Design {
         let mut image =
             cairo::ImageSurface::create(cairo::Format::ARgb32, self.size.w, self.size.h)?;
         let cr = cairo::Context::new(&image)?;
-        let [background, marked, text, landing] = self.colors;
+        let [background, marked, text, landing, alert] = self.colors;
         dip(&cr, background, 1.0);
         cr.paint()?;
 
@@ -135,7 +138,7 @@ impl Design {
             let mark = match tab.look {
                 Look::Shown => Some((marked, 1.0)),
                 Look::Landing => Some((landing, LANDING)),
-                Look::Hidden => None,
+                Look::Hidden | Look::Calling => None,
             };
             if let Some((color, opacity)) = mark {
                 dip(&cr, color, opacity);
@@ -154,12 +157,12 @@ impl Design {
             layout.set_text(&title);
             layout.set_width((room * f64::from(pango::SCALE)) as i32);
             let (_, line) = layout.pixel_size();
-            let opacity = if tab.look == Look::Hidden {
-                HIDDEN
-            } else {
-                1.0
+            let (color, opacity) = match tab.look {
+                Look::Shown | Look::Landing => (text, 1.0),
+                Look::Hidden => (text, HIDDEN),
+                Look::Calling => (alert, 1.0),
             };
-            dip(&cr, text, opacity);
+            dip(&cr, color, opacity);
             cr.move_to(left + padding, ((height - f64::from(line)) * 0.5).round());
             pangocairo::functions::show_layout(&cr, &layout);
         }
@@ -236,9 +239,10 @@ mod tests {
 
     #[test]
     fn a_tab_looks_like_what_it_is() {
-        let looks = [Look::Shown, Look::Hidden, Look::Landing];
-        let [shown, hidden, landing] = looks.map(|look| paint(&["one"], look, 200));
+        let looks = [Look::Shown, Look::Hidden, Look::Landing, Look::Calling];
+        let [shown, hidden, landing, calling] = looks.map(|look| paint(&["one"], look, 200));
         assert!(shown != hidden && hidden != landing && landing != shown);
+        assert!(calling != hidden && calling != shown);
         let theme = Theme::default();
         let color = |c: Color| [2, 1, 0, 3].map(|i| (c.0[i] * 255.0).round() as u8);
         let at = |pixels: &[u8], x: usize, y: usize| {

@@ -99,6 +99,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+o` | see all nine: click one to go there, drag a window to another |
 | `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
 | `mod+shift+escape`, `mod+shift+p` | lock the screen, switch the screens off until you touch something |
+| `mod+u` | go to the window that wants attention |
 | `mod+escape` | take the keys back from a program that gets all of them, such as a remote desktop |
 | volume, brightness and media keys | what they say, also while the screen is locked |
 | `mod+shift+r`, `mod+shift+e` | reload the configuration, quit |
@@ -187,6 +188,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out
   unless you add `"ignore-hidden": false`.
+- A program that wants attention does not take you away from what you are doing. Its window
+  gets a red border, or a red title if it is a tab, and bars can mark its workspace.
+  `mod+u` goes there.
 - Locking the screen takes a program that does it, such as swaylock:
   `sudo pacman -S swaylock`. If it crashes, the screen turns dark red and stays
   locked, and `mod+shift+escape` starts it again.

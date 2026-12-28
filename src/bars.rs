@@ -167,13 +167,15 @@ impl Aura {
         let workspaces: Vec<_> = (0..WORKSPACES)
             .map(|index| {
                 let workspace = self.shell.workspace(index);
+                let mut state = match (workspace.is_shown, workspace.is_empty) {
+                    (true, _) => State::Active,
+                    (false, true) => State::Hidden,
+                    (false, false) => State::empty(),
+                };
+                state.set(State::Urgent, self.calls_from(index));
                 Facts {
                     output: self.output_on(workspace.screen).cloned(),
-                    state: Some(match (workspace.is_shown, workspace.is_empty) {
-                        (true, _) => State::Active,
-                        (false, true) => State::Hidden,
-                        (false, false) => State::empty(),
-                    }),
+                    state: Some(state),
                 }
             })
             .collect();

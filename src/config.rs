@@ -528,6 +528,8 @@ pub enum Action {
     },
     /// By the number that programs hear.
     ShowWindow(u32),
+    /// Goes to the window that has asked for attention.
+    ShowUrgent,
     /// Takes the keys from a program that has asked for all of them, or gives them back.
     TakeKeys,
     ScreensOff,
@@ -606,6 +608,7 @@ impl FromStr for Action {
             "previous-tab" => Self::PreviousTab,
             "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
+            "show-urgent" => Self::ShowUrgent,
             "take-keys" => Self::TakeKeys,
             "screens-off" => Self::ScreensOff,
             "reload" => Self::Reload,

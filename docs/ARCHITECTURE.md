@@ -36,6 +36,7 @@ simulation animates anything.
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
+| `attention` | Which windows want to be looked at, until the user does |
 | `switcher` | In which order windows were used, and the choice between them |
 | `idle` | How long nobody has touched anything, what follows from that, and what prevents it |
 | `sleep` | What logind says, and that the computer does not fall asleep before the screen is locked ([ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md)) |
@@ -54,7 +55,7 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `bars`, `docks`, `leash`, `switcher` and `state` change it. What `remote` is asked
+  `grabs`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it. What `remote` is asked
   for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings
@@ -90,7 +91,9 @@ is to see from front to back, and Smithay redraws the parts that changed.
 works out where it will go, and once it has drawn something, does so again, because
 some clients only say who they are in between. The window opens as the focused one
 of its workspace, but the user stays where they are. Only a token brings them there.
-aura gives one to every command that a key starts, and the program hands it back.
+aura gives one to every command that a key starts, and the program hands it back. A
+program that nobody has used just now gets a token as well, but that only marks a window
+as one that wants attention.
 
 **A drag.** `grabs` passes cursor positions to `shell::drag`. At first the body
 is held by the cursor and by its slot. Past the tear distance the slot lets go,

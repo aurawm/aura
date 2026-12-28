@@ -571,6 +571,7 @@ impl Aura {
                     self.pick(id);
                 }
             }
+            Action::ShowUrgent => self.show_urgent(),
             Action::TakeKeys => self.take_keys(),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
