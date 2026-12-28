@@ -181,5 +181,7 @@ headings that have no entries for a release.
 - `num-lock = true` under `[input.keyboard]` turns num lock on from the start.
 - A dialog that another program opens for a window, such as a portal that asks for a file,
   floats in front of that window.
+- Programs hear when exactly their pictures could be seen, which helps video players to keep
+  picture and sound together.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.

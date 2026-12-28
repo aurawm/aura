@@ -26,6 +26,7 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::session::libseat::{LibSeatSession, LibSeatSessionNotifier};
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
+use smithay::desktop::utils::OutputPresentationFeedback;
 use smithay::input::keyboard::LedState;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -33,8 +34,10 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::drm::control::{Mode as DrmMode, ModeTypeFlags, connector, crtc};
 use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_server::backend::GlobalId;
-use smithay::utils::DeviceFd;
+use smithay::utils::{DeviceFd, Monotonic};
+use smithay::wayland::presentation::Refresh;
 use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
@@ -94,6 +97,9 @@ struct Monitor {
     /// Whether that frame, or the one on its way, shows more than the lock.
     shows_session: bool,
     failing: bool,
+    /// Who wants to know when the last frame can be seen. If it is the same as the one
+    /// before, that is at the next refresh.
+    feedback: Option<OutputPresentationFeedback>,
 }
 
 /// What a frame on its way to the screen shows.
@@ -539,6 +545,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         refreshed: Duration::ZERO,
         shows_session: false,
         failing: false,
+        feedback: None,
     });
     let is_first = state.outputs.is_empty();
     state.add_output(output);
@@ -692,6 +699,7 @@ fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
         return;
     };
     let shown = monitor.show(&mut tty.renderer, &scene, background, kind);
+    let is_drawn = shown.is_ok();
     monitor.frame = Frame::Shown {
         again: shown.is_err(),
     };
@@ -731,6 +739,12 @@ fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
     if let Some(rest) = rest {
         finish_after(state, output, rest);
     }
+    if is_drawn {
+        let feedback = state.take_feedback(output);
+        if let Some(monitor) = state.backend.tty().and_then(|tty| tty.monitor(output)) {
+            monitor.feedback = Some(feedback);
+        }
+    }
     state.take_pictures(output, &scene);
     state.send_frames(output);
 }
@@ -748,11 +762,17 @@ fn refreshed(state: &mut Aura, crtc: crtc::Handle, metadata: Option<DrmEventMeta
         Ok(_) => {}
         Err(err) => warn!("cannot finish a frame: {err}"),
     }
-    let time = match metadata.map(|metadata| metadata.time) {
-        Some(DrmEventTime::Monotonic(time)) if !time.is_zero() => time,
-        _ => now,
+    let sequence = metadata.as_ref().map_or(0, |metadata| metadata.sequence);
+    let (time, clock) = match metadata.map(|metadata| metadata.time) {
+        Some(DrmEventTime::Monotonic(time)) if !time.is_zero() => (time, Kind::HwClock),
+        _ => (now, Kind::empty()),
     };
     let interval = monitor.interval();
+    if let Some(mut feedback) = monitor.feedback.take() {
+        let flags = Kind::Vsync | Kind::HwCompletion | clock;
+        let refresh = Refresh::fixed(interval);
+        feedback.presented::<_, Monotonic>(time, refresh, sequence.into(), flags);
+    }
     let early = (monitor.refreshed + interval).saturating_sub(time);
     if early > interval / 2 {
         // Virtual screens take whatever they are given at once. Without this
@@ -770,7 +790,12 @@ fn finish_after(state: &Aura, output: &Output, delay: Duration) {
     let timer = state
         .event_loop
         .insert_source(Timer::from_duration(delay), move |_, _, state| {
+            let now = state.clock.now();
             if let Some(monitor) = state.backend.tty().and_then(|tty| tty.monitor(&output)) {
+                if let Some(mut feedback) = monitor.feedback.take() {
+                    let refresh = Refresh::fixed(monitor.interval());
+                    feedback.presented(now, refresh, 0, Kind::empty());
+                }
                 monitor.finish();
             }
             TimeoutAction::Drop

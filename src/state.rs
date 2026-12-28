@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use smithay::desktop::utils::{send_frames_surface_tree, under_from_surface_tree};
+use smithay::desktop::utils::{
+    OutputPresentationFeedback, send_frames_surface_tree, take_presentation_feedback_surface_tree,
+    under_from_surface_tree,
+};
 use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
     layer_map_for_output,
@@ -25,13 +28,14 @@ use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
+use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::{
     Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size,
 };
-use smithay::wayland::compositor::with_states;
+use smithay::wayland::compositor::{SurfaceData, with_states};
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::Layer;
@@ -892,6 +896,30 @@ impl Aura {
         for surface in lock.into_iter().chain(cursor).chain(&self.drag_icon) {
             send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
         }
+    }
+
+    /// Collects who wants to know when what `output` shows now could be seen.
+    pub fn take_feedback(&self, output: &Output) -> OutputPresentationFeedback {
+        let mut feedback = OutputPresentationFeedback::new(output);
+        let here = |_: &WlSurface, _: &SurfaceData| Some(output.clone());
+        // Whether the hardware shows it without a copy does not matter to anybody so far.
+        let flags = |_: &WlSurface, _: &SurfaceData| Kind::empty();
+        for (id, app) in &self.apps {
+            if let Some(window) = app.window.as_ref().filter(|_| self.is_in_sight(*id))
+                && self.output_of(*id) == Some(output)
+            {
+                window.take_presentation_feedback(&mut feedback, here, flags);
+            }
+        }
+        if self.lock.is_none() {
+            for panel in layer_map_for_output(output).layers() {
+                panel.take_presentation_feedback(&mut feedback, here, flags);
+            }
+        }
+        if let Some(lock) = self.lock.as_ref().and_then(|lock| lock.surface_on(output)) {
+            take_presentation_feedback_surface_tree(lock, &mut feedback, here, flags);
+        }
+        feedback
     }
 
     /// Some clients stop responding altogether when they cannot draw. So let

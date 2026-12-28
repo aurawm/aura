@@ -23,7 +23,7 @@ use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
-use smithay::utils::{Logical, Point, Rectangle, Serial, Size};
+use smithay::utils::{ClockSource, Logical, Monotonic, Point, Rectangle, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
@@ -44,6 +44,7 @@ use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::pointer_gestures::PointerGesturesState;
+use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
@@ -124,6 +125,7 @@ impl Protocols {
         TextInputManagerState::new::<Aura>(display);
         InputMethodManagerState::new::<Aura, _>(display, |_| true);
         VirtualKeyboardManagerState::new::<Aura, _>(display, |_| true);
+        PresentationState::new::<Aura>(display, Monotonic::ID as u32);
         bars::announce(display);
         docks::announce(display);
 
@@ -977,6 +979,7 @@ smithay::delegate_xdg_shell!(Aura);
 smithay::delegate_xdg_decoration!(Aura);
 smithay::delegate_xdg_activation!(Aura);
 smithay::delegate_xdg_foreign!(Aura);
+smithay::delegate_presentation!(Aura);
 smithay::delegate_layer_shell!(Aura);
 smithay::delegate_seat!(Aura);
 smithay::delegate_cursor_shape!(Aura);

@@ -230,6 +230,10 @@ than people, and there is no release.
   of one user. Keys and clicks that closed it reached the program, except for escape.
 - **Dialogs of other programs**, in a window, with a test program that uses what portals do:
   it opened in front of the window it belongs to, and stayed when that one was closed.
+- **When pictures could be seen**, in a window and in the virtual machine. There a test
+  program was told within 0.6 ms of the refresh, for every picture that was seen, also after a
+  switch of consoles. Those that came too fast were reported as not seen. One that had
+  drawn nothing new was not left waiting.
 - **Num lock and the cursor while typing**, in the virtual machine: the light of the
   keyboard followed the key and the configuration, and pictures show the cursor go and come.
 - **Programs that get all keys**, in a window, with a test program.
@@ -292,6 +296,8 @@ than people, and there is no release.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.
 - Locking the screen with gtklock or waylock.
+- Real programs that ask for attention, real portals that open a dialog for a window, and
+  video players that go by when their pictures were seen.
 - A computer that really goes to sleep, and elogind.
 - Sharing the screen with Chromium or OBS, and in a call over a network.
 - Long sessions. The longest so far took minutes.

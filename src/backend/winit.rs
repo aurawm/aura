@@ -1,5 +1,7 @@
 //! Runs aura as a window of another desktop, which is the easy way to try it.
 
+use std::time::Duration;
+
 use anyhow::{Context, Result, anyhow};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -7,9 +9,11 @@ use smithay::backend::winit::{self, WinitEvent, WinitEventLoop, WinitGraphicsBac
 use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::LoopSignal;
+use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::Window;
 use smithay::utils::{Physical, Size, Transform};
+use smithay::wayland::presentation::Refresh;
 use tracing::warn;
 
 use crate::render::SceneElement;
@@ -170,7 +174,13 @@ fn draw(state: &mut Aura) {
         false => scene.elements(),
     };
     match winit.show(shown, background) {
-        Ok(()) => winit.shows_session = state.lock.is_none(),
+        Ok(()) => {
+            winit.shows_session = state.lock.is_none();
+            // When the host really gets to show it is its secret.
+            let refresh = Refresh::fixed(Duration::from_secs(1) / 60);
+            let now = state.clock.now();
+            (state.take_feedback(&output)).presented(now, refresh, 0, Kind::empty());
+        }
         Err(err) => warn!("cannot draw: {err:#}"),
     }
     state.take_pictures(&output, &scene);
