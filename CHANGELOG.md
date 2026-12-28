@@ -151,7 +151,7 @@ headings that have no entries for a release.
 - A single window can be shared as well, wherever it is. [README.md](README.md) says how to
   choose one.
 - Closing a laptop that is connected to another monitor moves its workspaces there, and
-  opening it brings them back.
+  opening it brings them back. Without another monitor its screen goes dark.
 - Programs such as wlopm can switch single monitors off and on.
 - Programs such as wlsunset and gammastep can make the colours warmer at night.
 - A window that has the whole screen, on `mod+shift+f`, is shown without being copied first

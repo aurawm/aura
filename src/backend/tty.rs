@@ -111,6 +111,8 @@ struct Monitor {
     shows_session: bool,
     failing: bool,
     is_dark: bool,
+    /// Whether it belongs to the computer itself.
+    is_built_in: bool,
     /// The colours that a program has asked for.
     ramps: Option<Ramps>,
     /// The window that covers all of it, and which buffers its program should use so that the
@@ -411,6 +413,11 @@ impl Tty {
         }
     }
 
+    /// Whether there is nothing but the screen of a closed laptop.
+    fn is_shut(&self) -> bool {
+        self.is_lid_closed && self.monitors.iter().all(|monitor| monitor.is_built_in)
+    }
+
     /// Says whether that is new.
     pub fn set_lid(&mut self, is_closed: bool) -> bool {
         std::mem::replace(&mut self.is_lid_closed, is_closed) != is_closed
@@ -540,6 +547,7 @@ pub fn connect(state: &mut Aura) {
     if let Err(err) = tty.scanner.scan_connectors(tty.manager.device()) {
         return warn!("cannot tell which screens are plugged in: {err}");
     }
+    let was_shut = tty.is_shut();
     let config = &state.config.output;
     let mut plugged: Vec<_> = tty
         .scanner
@@ -553,7 +561,7 @@ pub fn connect(state: &mut Aura) {
         .map(|(connector, crtc)| (connector.clone(), crtc))
         .collect();
     // Nobody can see the screen of a closed laptop. If there is no other one, its windows
-    // stay all the same: most likely the computer is about to sleep.
+    // stay all the same, but it goes dark.
     let is_built_in = |(connector, _): &(connector::Info, _)| is_built_in(connector.interface());
     if tty.is_lid_closed && !plugged.iter().all(is_built_in) {
         plugged.retain(|screen| !is_built_in(screen));
@@ -578,6 +586,15 @@ pub fn connect(state: &mut Aura) {
         }
     }
     place(state);
+    match (
+        was_shut,
+        state.backend.tty().is_some_and(|tty| tty.is_shut()),
+    ) {
+        (_, true) => state.darken(),
+        // Somebody has plugged in a monitor, to go on there.
+        (true, false) => _ = state.on_touch(),
+        (false, false) => {}
+    }
     if let Some(cursor) = cursor {
         state.keep_cursor(cursor);
     }
@@ -699,6 +716,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         shows_session: false,
         failing: false,
         is_dark: tty.is_dark,
+        is_built_in: is_built_in(connector.interface()),
         ramps: None,
         covering: None,
         direct,

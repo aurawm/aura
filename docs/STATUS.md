@@ -246,7 +246,8 @@ than people, and there is no release.
 - **Closing a laptop**, in the virtual machine, with two monitors and a lid that a script
   closed: workspaces went to the other monitor and came back, also after a switch of
   consoles and when that monitor was unplugged meanwhile. Closing did not light up dark
-  screens, and opening did.
+  screens, and opening did. Without another monitor the screen went dark, and one that was
+  plugged in then was on.
 - **Single screens off and on**, in the virtual machine with two monitors, by what the kernel
   said and with a test program: one stayed off while somebody worked on the other, and a
   touch brought both back once all were off. The program heard of every change.
@@ -304,8 +305,6 @@ than people, and there is no release.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - When nobody is there all screens go dark together. Programs that arrange monitors find no
   support for it.
-- If the lid of a laptop is closed without another monitor, its screen stays on until the
-  computer sleeps.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
