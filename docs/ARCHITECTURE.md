@@ -36,6 +36,7 @@ simulation animates anything.
 | `capture` | Who wants pictures of a screen or a window, and what they have seen already |
 | `listing` | The names by which programs can tell windows apart that they want pictures of |
 | `gamma` | Which program makes the colours of a screen warmer |
+| `mouse` | What programs do with the mouse in place of the user |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
@@ -78,7 +79,7 @@ compositor. `convert` holds the conversions to Smithay's types.
 Clients are not trusted to behave: they may refuse a size, disappear in the hand,
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
-clipboard, typing, recording the screen, switching workspaces, listing and closing
+clipboard, typing, clicking, recording the screen, switching workspaces, listing and closing
 windows, and placing itself above everything else. That trust ends when the session is locked,
 and those that come from a sandbox do not have it: they never hear of these protocols. Each
 new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`.

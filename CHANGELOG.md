@@ -150,6 +150,7 @@ headings that have no entries for a release.
 - Programs such as wlsunset and gammastep can make the colours warmer at night.
 - A window that has the whole screen, on `mod+shift+f`, is shown without being copied first
   if the screen can do that, which leaves more of the GPU to games and videos.
+- Remote desktops such as wayvnc can use the mouse, except while the screen is locked.
 - Programs in a sandbox, such as those from Flatpak, cannot take pictures of the screen,
   read what others copy, type and click for you, or see and close other windows. They have
   to ask through a portal.

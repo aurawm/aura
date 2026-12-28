@@ -88,6 +88,7 @@ use crate::gamma;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
+use crate::mouse;
 use crate::rules::Rule;
 use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
@@ -137,6 +138,7 @@ impl Protocols {
         bars::announce(display);
         docks::announce(display);
         gamma::announce(display);
+        mouse::announce(display);
 
         let mut dmabuf = DmabufState::new();
         let buffers = backend.announce_dmabuf(&mut dmabuf, display);

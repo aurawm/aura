@@ -250,6 +250,8 @@ than people, and there is no release.
   sleep, and nothing new when a locker crashed.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
+- **Clicking for the user**, in a window, with a test program: moving, clicking, scrolling,
+  leaving with a button held, and nothing of it while the screen was locked.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
   elsewhere, on another workspace and behind another tab, and not any more once the user was
   there. A test program that acts like a bar heard about the workspace. One that was being
@@ -317,7 +319,7 @@ than people, and there is no release.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Fullscreen windows without a copy on a real screen. aura writes "shows a window without
   copying it" into its log when that happens.
-- The lid of a real laptop, wlsunset and gammastep, and Flatpak.
+- The lid of a real laptop, wlsunset and gammastep, Flatpak, and wayvnc.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.

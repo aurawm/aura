@@ -36,6 +36,7 @@ mod layout;
 mod leash;
 mod listing;
 mod lock;
+mod mouse;
 mod notices;
 mod panels;
 mod physics;
