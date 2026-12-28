@@ -1092,6 +1092,10 @@ mod tests {
             ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
             ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 10"),
             ("[binds]\n\"mod+x\" = \"workspace nxt\"", "from 1 to 10"),
+            (
+                "[[rule]]\napp-id = \"a\"\nopacity = 2",
+                "opacity that is not",
+            ),
             ("[binds]\n\"mod+x\" = \"focus sideways\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"look\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"close all\"", "takes no argument"),

@@ -170,6 +170,7 @@ carry-fingers = 3
 # title = "*video*"        # * stands for anything, and case does not matter
 # workspace = 2            # 1 to 10, in the cell that it shows
 # fullscreen = false
+# opacity = 1.0            # with the focus as well as without, and it is never darker
 # floating = true          # false makes a tile of it. The rest is for true only:
 # size = [480, 270]        # in px
 # position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right

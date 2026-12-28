@@ -870,7 +870,10 @@ impl Director<'_> {
         // Whoever pulls at an edge wants to see what comes of it, and not what was before.
         let gradual = !self.shell.is_resizing(id);
         let Some(App {
-            window, picture, ..
+            window,
+            picture,
+            opacity: own,
+            ..
         }) = self.apps.get_mut(&id)
         else {
             return;
@@ -904,7 +907,7 @@ impl Director<'_> {
                 changed.push(place);
             }
         }
-        let opacity = opacity(self.theme, picture.focus, &pose);
+        let opacity = opacity(self.theme, *own, picture.focus, &pose);
         let is_opaque = opacity >= 1.0 && picture.is_opaque();
         let behind = match is_opaque || self.theme.blur == 0 {
             true => Behind::Clear,
@@ -925,7 +928,10 @@ impl Director<'_> {
             None => vec2(texture.size().w.into(), texture.size().h.into()),
         };
         let theme = self.theme;
-        let dim = theme.unfocused_dim * (1.0 - picture.focus);
+        let dim = match own {
+            Some(_) => 0.0,
+            None => theme.unfocused_dim * (1.0 - picture.focus),
+        };
         let dim = dim + (INVITING_DIM - dim).max(0.0) * picture.inviting;
         let flash = fade(theme.border_impact, pose.glow as f32);
         // In the overview only the window that is pointed at has a border, as wide as ever.
@@ -1084,9 +1090,11 @@ impl Director<'_> {
     }
 }
 
-/// Opacity of what is in a window. `focus` is as in [`Picture`].
-fn opacity(theme: &Theme, focus: f64, pose: &Pose) -> f64 {
+/// Opacity of what is in a window. `own` is what a rule says about it, and `focus` as in
+/// [`Picture`].
+fn opacity(theme: &Theme, own: Option<f64>, focus: f64, pose: &Pose) -> f64 {
     let rest = theme.unfocused_opacity + (theme.focused_opacity - theme.unfocused_opacity) * focus;
+    let rest = own.unwrap_or(rest);
     let opacity = rest * (1.0 + (theme.carried_opacity - 1.0) * pose.lift);
     // There is nothing behind a window that covers the screen.
     solid(1.0 + (opacity - 1.0) * pose.framed)
@@ -1151,7 +1159,7 @@ mod tests {
         let mut pose = Pose::plain(surface::flat(place), place.size());
         let mut check = |focus, lift, framed, expected: f64| {
             (pose.lift, pose.framed) = (lift, framed);
-            assert!((opacity(&theme, focus, &pose) - expected).abs() < 1e-9);
+            assert!((opacity(&theme, None, focus, &pose) - expected).abs() < 1e-9);
         };
         check(1.0, 0.0, 1.0, 0.9);
         check(0.0, 0.0, 1.0, 0.5);
@@ -1159,6 +1167,14 @@ mod tests {
         check(1.0, 1.0, 1.0, 0.72);
         check(0.0, 0.0, 0.5, 0.75);
         check(0.0, 0.0, 0.0, 1.0);
+
+        // A rule for the window has the last word, but not on what is in the hand.
+        (pose.lift, pose.framed) = (0.0, 1.0);
+        for focus in [0.0, 0.5, 1.0] {
+            assert_eq!(opacity(&theme, Some(1.0), focus, &pose), 1.0);
+        }
+        pose.lift = 1.0;
+        assert_eq!(opacity(&theme, Some(1.0), 0.0, &pose), 0.8);
     }
 
     #[test]

@@ -257,7 +257,6 @@ than people, and there is no release.
   bring a tab to the front.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
-- Opacity cannot be set for a single program.
 
 ## Unverified
 

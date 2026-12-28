@@ -180,8 +180,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Bars, launchers, notifications and menus are frosted glass as well where they are
   transparent, so give them a translucent background, such as `rgba(0, 0, 0, 0.3)` in the
   style of waybar or wofi. `frosted-panels = false` leaves what is behind them sharp.
-- Programs can have a workspace of their own, or float in a corner. See `[[rule]]`
-  in the configuration, and the log for how a program calls itself.
+- Programs can have a workspace of their own, float in a corner, or stay opaque without
+  the focus, which is good for videos. See `[[rule]]` in the configuration, and the log for
+  how a program calls itself.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

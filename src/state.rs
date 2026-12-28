@@ -72,6 +72,8 @@ pub struct App {
     pub picture: Picture,
     /// The output it was told to draw for, and the scale of that.
     draws_for: Option<(Output, f64)>,
+    /// How opaque a rule says it is.
+    pub opacity: Option<f64>,
 }
 
 impl App {
@@ -474,6 +476,7 @@ impl Aura {
                 window: Some(window),
                 picture: Picture::default(),
                 draws_for: None,
+                opacity: plan.opacity,
             },
         );
         if self.shell.focused() == Some(id) {
@@ -929,6 +932,10 @@ impl Aura {
         self.panels.reconfigure(config.physics.clone());
         let outputs_changed = config.output != self.config.output;
         self.config = config;
+        for app in self.apps.values_mut() {
+            let rule = app.toplevel().map(|it| self.config.rule_for(it));
+            app.opacity = rule.and_then(|rule| rule.opacity);
+        }
         if outputs_changed {
             backend::tty::connect(self);
         }

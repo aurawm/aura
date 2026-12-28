@@ -78,7 +78,7 @@ use tracing::warn;
 
 use crate::backend::Backend;
 use crate::bars;
-use crate::config::FullscreenKind;
+use crate::config::{Config, FullscreenKind};
 use crate::docks;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
@@ -257,6 +257,22 @@ pub struct Plan {
     /// choose.
     pub size: Option<Size<i32, Logical>>,
     pub spot: Spot,
+    /// How opaque it is, if not like the others.
+    pub opacity: Option<f64>,
+}
+
+impl Config {
+    /// What the configuration says about a window.
+    pub fn rule_for(&self, toplevel: &ToplevelSurface) -> Rule {
+        match toplevel.parent() {
+            // It belongs to another window, wherever that is by now.
+            Some(_) => Rule::default(),
+            None => {
+                let [app_id, title] = names(toplevel);
+                Rule::combined(&self.rule, &app_id, &title)
+            }
+        }
+    }
 }
 
 impl Aura {
@@ -266,16 +282,8 @@ impl Aura {
     }
 
     fn plan_for(&self, toplevel: &ToplevelSurface) -> Plan {
-        let parent = toplevel.parent();
-        let rule = match &parent {
-            // It belongs to another window, wherever that is by now.
-            Some(_) => Rule::default(),
-            None => {
-                let [app_id, title] = names(toplevel);
-                Rule::combined(&self.config.rule, &app_id, &title)
-            }
-        };
-        let parent = parent.and_then(|parent| self.window_of(&parent));
+        let rule = self.config.rule_for(toplevel);
+        let parent = (toplevel.parent()).and_then(|parent| self.window_of(&parent));
         let cell = (parent.and_then(|parent| self.shell.window(parent)))
             .map(|parent| parent.cell())
             .or(rule.workspace.map(|workspace| self.shell.view(workspace)))
@@ -298,6 +306,7 @@ impl Aura {
                 (None, Some([x, y])) => Spot::Share(vec2(x, y)),
                 (None, None) => Spot::MIDDLE,
             },
+            opacity: rule.opacity,
         }
     }
 

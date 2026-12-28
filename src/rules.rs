@@ -22,6 +22,8 @@ pub struct Rule {
     /// How much of the space that a floating window leaves is to the left of it
     /// and above it, from 0 to 1.
     pub position: Option<[f64; 2]>,
+    /// Of what is in it, with the focus as well as without.
+    pub opacity: Option<f64>,
 }
 
 impl Rule {
@@ -44,6 +46,7 @@ impl Rule {
             fullscreen: rule.fullscreen.or(all.fullscreen),
             size: rule.size.or(all.size),
             position: rule.position.or(all.position),
+            opacity: rule.opacity.or(all.opacity),
         })
     }
 
@@ -55,6 +58,8 @@ impl Rule {
             Some("needs floating = true, because tiles have no size or position of their own")
         } else if !self.position.iter().flatten().all(is_share) {
             Some("has a position that is not from 0 to 1")
+        } else if !self.opacity.iter().all(is_share) {
+            Some("has an opacity that is not from 0 to 1")
         } else {
             None
         }
@@ -165,6 +170,7 @@ mod tests {
             [[rule]]
             title = "*private*"
             workspace = 9
+            opacity = 0.5
             "##,
         )
         .unwrap();
@@ -172,6 +178,8 @@ mod tests {
         assert_eq!(combined("kitty", "firefox"), Rule::default());
         assert_eq!(combined("firefox", "News").workspace, Some(1));
         assert_eq!(combined("firefox", "News").floating, None);
+        assert_eq!(combined("firefox", "News").opacity, None);
+        assert_eq!(combined("kitty", "private").opacity, Some(0.5));
         assert_eq!(combined("firefox", "A private page").workspace, Some(8));
         let small = combined("firefox", "Picture-in-Picture");
         assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));

@@ -173,6 +173,7 @@ headings that have no entries for a release.
   the screen is not locked.
 - The cursor is hidden while you type, until the mouse is used again.
   `hide-while-typing = false` under `[cursor]` turns that off.
+- `opacity` in a rule says how opaque certain windows are, whether they have the focus or not.
 - `num-lock = true` under `[input.keyboard]` turns num lock on from the start.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.
