@@ -215,6 +215,11 @@ than people, and there is no release.
   that locks the screen by itself and swaylock did not get in each other's way. aura ran on
   without a system bus, without logind, and when the bus went away. The real logind accepted
   what aura asks it for.
+- **Lockers that fail.** hyprlock without a configuration, and a command that ends at once,
+  left the screen open in silence before. Now swaylock took over, on a key, before the
+  computer slept and when nobody was there, the last two in the virtual machine, and a
+  message said so afterwards. Without another locker the message came at once. If another
+  program had locked the screen meanwhile, nothing else was started.
 - **A disk that is full.** With a log that cannot be written aura ended at once before, and
   now it runs.
 - **Programs that get all keys**, in a window, with a test program.

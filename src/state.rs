@@ -144,6 +144,8 @@ pub struct Aura {
     pub painter: Sender<Painted>,
     /// Hides everything above and keeps input away from it.
     pub lock: Option<Lock>,
+    /// When a program has locked the screen last.
+    pub last_locked: Option<f64>,
     pub captures: Captures,
     pub bars: Vec<Bar>,
     pub docks: Vec<Dock>,
@@ -302,6 +304,7 @@ impl Aura {
             wallpapers: BTreeMap::new(),
             painter,
             lock: None,
+            last_locked: None,
             captures,
             bars: Vec::new(),
             docks: Vec::new(),

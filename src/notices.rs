@@ -20,6 +20,8 @@ pub struct Notices {
     /// What went wrong last, for a while.
     remark: Option<String>,
     expiry: Option<RegistrationToken>,
+    /// What to say as soon as the screen is not locked any more.
+    late: Option<String>,
     slip: Slip,
 }
 
@@ -42,6 +44,19 @@ impl Aura {
     pub fn remark(&mut self, text: String) {
         warn!("{}", text.replace('\n', " "));
         self.mention(text);
+    }
+
+    /// Says that something went wrong once there is somebody who can read it. The next thing
+    /// takes its place.
+    pub fn remark_once_unlocked(&mut self, text: String) {
+        self.notices.late = Some(text);
+    }
+
+    /// Has to be called when the screen has been unlocked.
+    pub fn make_late_remark(&mut self) {
+        if let Some(text) = self.notices.late.take() {
+            self.remark(text);
+        }
     }
 
     /// Shows something that is good to know for a while, in the same place.

@@ -2,7 +2,7 @@
 
 use std::env;
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -33,6 +33,7 @@ use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
 use crate::idle::is_touch;
 use crate::layout::Side;
+use crate::lock::Lock;
 use crate::shell::{HELD_STEP, KEY_STEP};
 use crate::state::{App, Aura, Under};
 use crate::switcher::Turn;
@@ -86,6 +87,11 @@ const FAILING_TIME: Duration = Duration::from_secs(2);
 /// A part of the screens, in the way that programs like grim and slurp write it.
 fn geometry(place: Rect) -> String {
     format!("{},{} {}x{}", place.x, place.y, place.w, place.h)
+}
+
+/// The program that a command runs.
+fn program_of(command: &str) -> &str {
+    command.split(' ').next().unwrap_or(command)
 }
 
 /// Whether there is a program with this name.
@@ -547,37 +553,82 @@ impl Aura {
 
     /// Says whether there is a program that may lock the screen now.
     pub fn start_locker(&mut self) -> bool {
-        self.spawn_one_of("locker", &self.config.locker.clone(), LOCKERS)
+        let command = self.choose("locker", &self.config.locker.clone(), LOCKERS);
+        let is_there = command.is_some();
+        if let Some(command) = command {
+            self.try_locker(command, Vec::new());
+        }
+        is_there
     }
 
-    /// `name` is what the configuration calls it. Says whether there is anything to run.
-    fn spawn_one_of(&mut self, name: &str, configured: &str, candidates: &[&str]) -> bool {
-        let installed = candidates
-            .iter()
-            .find(|command| command.split(' ').next().is_some_and(is_installed));
+    /// If it ends without having locked the screen, it is the turn of the next one that is
+    /// installed: another lock than usual is better than none. `failed` are those that have
+    /// tried it already.
+    fn try_locker(&mut self, command: String, mut failed: Vec<String>) {
+        let start = self.now();
+        let env = self.surroundings();
+        let name = command.clone();
+        self.launch(&command, &env, move |state, status| {
+            let is_open = state.lock.as_ref().is_none_or(Lock::is_abandoned);
+            let has_locked = state.last_locked.is_some_and(|locked| locked >= start);
+            if status.success() || has_locked || !is_open {
+                return;
+            }
+            warn!("{name:?} has not locked the screen, it ended with {status}");
+            failed.push(name.clone());
+            let is_next = |other: &&&str| {
+                let program = program_of(other);
+                is_installed(program) && !failed.iter().any(|it| program_of(it) == program)
+            };
+            let next = LOCKERS.iter().find(is_next).map(|next| (*next).to_owned());
+            let advice = format!("Run this in a terminal to see why: {}", failed[0]);
+            match next {
+                Some(next) => {
+                    // Nobody could read it before.
+                    state.remark_once_unlocked(format!(
+                        "{} could not lock the screen, so {next} did\n{advice}",
+                        failed.join(" and "),
+                    ));
+                    state.try_locker(next, std::mem::take(&mut failed));
+                }
+                None => state.remark(format!("The screen is not locked\n{advice}")),
+            }
+        });
+    }
+
+    fn spawn_one_of(&mut self, name: &str, configured: &str, candidates: &[&str]) {
+        if let Some(command) = self.choose(name, configured, candidates) {
+            self.spawn(&command);
+        }
+    }
+
+    /// The command to run for something. `name` is what the configuration calls it.
+    fn choose(&mut self, name: &str, configured: &str, candidates: &[&str]) -> Option<String> {
+        let installed = (candidates.iter()).find(|command| is_installed(program_of(command)));
         let command = match (configured, installed) {
             ("", None) => {
-                let known = candidates
-                    .iter()
-                    .filter_map(|command| command.split(' ').next());
-                let known: Vec<_> = known.collect();
+                let known: Vec<_> = candidates.iter().map(|it| program_of(it)).collect();
                 self.remark(format!(
                     "There is no {name} to run\nNone of these is installed: {}. Another one can \
                      be set as \"{name}\" in the configuration.",
                     known.join(", ")
                 ));
-                return false;
+                return None;
             }
             ("", Some(command)) => command,
             (command, _) => command,
         };
-        self.spawn(command);
-        true
+        Some(command.to_owned())
     }
 
-    /// Runs a command that somebody has just asked for, so its window may take
-    /// them to where it opens. It also hears where that somebody is.
     fn spawn(&mut self, command: &str) {
+        let env = self.surroundings();
+        self.run(command, &env);
+    }
+
+    /// What a command hears that somebody has just asked for: its window may take them to
+    /// where it opens, and where they are.
+    fn surroundings(&mut self) -> Vec<(&'static str, String)> {
         let token = self.protocols.invitation();
         let mut env = vec![
             ("XDG_ACTIVATION_TOKEN", token.clone()),
@@ -590,28 +641,44 @@ impl Aura {
         if let Some(place) = focused.and_then(|id| self.shell.contents_in_view(id)) {
             env.push(("AURA_WINDOW", geometry(place)));
         }
-        let env: Vec<_> = env.iter().map(|(name, value)| (*name, &**value)).collect();
-        self.run(command, &env);
+        env
     }
 
-    pub fn run(&self, command: &str, env: &[(&str, &str)]) {
+    pub fn run(&self, command: &str, env: &[(&str, String)]) {
+        let (name, start) = (command.to_owned(), Instant::now());
+        self.launch(command, env, move |state, status| {
+            // Some programs end like the last command that was typed into them.
+            let is_early = start.elapsed() < FAILING_TIME;
+            if is_early && status.code() == Some(NOT_FOUND) {
+                state.remark(format!("A program is not installed\nThis needs it: {name}"));
+            }
+        });
+    }
+
+    /// Runs a command, and calls back when it has ended.
+    fn launch(
+        &self,
+        command: &str,
+        env: &[(&str, String)],
+        mut ended: impl FnMut(&mut Self, ExitStatus) + 'static,
+    ) {
         info!("running {command:?}");
         let mut program = self.program("/bin/sh");
-        program.args(["-c", command]).envs(env.iter().copied());
+        program.args(["-c", command]);
+        program.envs(env.iter().map(|(name, value)| (name, value)));
         let mut child = match program.spawn() {
             Ok(child) => child,
             Err(err) => return warn!("cannot run {command:?}: {err}"),
         };
         // Somebody has to wait for it to end, or it stays as a zombie.
-        let (name, start) = (command.to_owned(), Instant::now());
-        let watched = when_ended(&self.event_loop, Pid::from_child(&child), move |state| {
-            let status = child.wait();
-            // Some programs end like the last command that was typed into them.
-            let is_early = start.elapsed() < FAILING_TIME;
-            if is_early && status.is_ok_and(|status| status.code() == Some(NOT_FOUND)) {
-                state.remark(format!("A program is not installed\nThis needs it: {name}"));
-            }
-        });
+        let watched = when_ended(
+            &self.event_loop,
+            Pid::from_child(&child),
+            move |state| match child.wait() {
+                Ok(status) => ended(state, status),
+                Err(err) => warn!("cannot tell how a program ended: {err}"),
+            },
+        );
         if let Err(err) = watched {
             warn!("cannot tell when {command:?} ends: {err}");
         }

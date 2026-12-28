@@ -219,6 +219,10 @@ no screen shows an older frame any more. Only the same client can end this. If i
 disappears first, the background changes its colour, and all that aura accepts is
 another client that locks the session, which the `lock` action starts.
 
+A locker is a program like any other, and may fail. `Aura::try_locker` waits until it ends,
+and if the screen has not been locked since it was started, and nobody else has locked it
+either, starts the next one that is installed.
+
 **A picture for another program.** A program hands over a buffer and is noted down.
 The screen comes first: once the next frame is on its way there, the same scene is
 drawn into that buffer. So a lock hides as much from the program as from anybody

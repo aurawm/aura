@@ -188,7 +188,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `sudo pacman -S swaylock`. If it crashes, the screen turns dark red and stays
   locked, and `mod+shift+escape` starts it again.
 - If several such programs are installed, `locker` in the configuration says which
-  one to use, for example `locker = "hyprlock"`.
+  one to use, for example `locker = "hyprlock"`. If that one ends without locking the
+  screen, because of a mistake in its own configuration for example, aura uses another one
+  and tells you.
 - `lock-after` and `screens-off-after` under `[idle]` in the configuration lock the screen
   and switch it off when nobody has touched anything for so many seconds. Programs that
   show a video prevent that. For some, such as Firefox, that takes the file

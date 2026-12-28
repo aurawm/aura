@@ -168,6 +168,7 @@ impl SessionLockHandler for Aura {
             // Not keeping the confirmation is what tells the program.
             return info!("another program wants to lock the screen, but it is locked");
         }
+        self.last_locked = Some(self.now());
         self.lock = Some(Lock {
             owner: confirmation.ext_session_lock().clone(),
             confirmation: Some(confirmation),
@@ -182,6 +183,7 @@ impl SessionLockHandler for Aura {
         info!("the screen is unlocked");
         self.lock = None;
         self.needs_redraw = true;
+        self.make_late_remark();
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
