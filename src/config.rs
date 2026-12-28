@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -395,6 +396,9 @@ pub struct Output {
     /// Instead of the one in the theme.
     pub wallpaper: Option<String>,
 }
+
+/// How much larger than 1:1 everything on a screen can be.
+pub const SCALES: RangeInclusive<f64> = 0.5..=8.0;
 
 /// How a picture is turned, against the clock, and whether it is seen in a mirror first.
 /// These are the names that other compositors and programs use as well.
@@ -1058,7 +1062,8 @@ impl Config {
         }
         for (name, output) in &self.output {
             if let Some(scale) = output.scale {
-                limits.push((format!("output.{name}.scale"), scale, 0.5, 8.0));
+                let (min, max) = (*SCALES.start(), *SCALES.end());
+                limits.push((format!("output.{name}.scale"), scale, min, max));
             }
         }
         for (name, value, min, max) in self.physics.clone().limits() {

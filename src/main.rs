@@ -39,6 +39,7 @@ mod leash;
 mod linger;
 mod listing;
 mod lock;
+mod monitors;
 mod mouse;
 mod notices;
 mod panels;

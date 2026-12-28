@@ -155,7 +155,8 @@ workspace-fingers = 4
 
 # One section per screen. All but the wallpaper only matters when aura is not running in
 # a window, whose name is "nested".
-# The names are in the log at startup.
+# The names are in the log at startup. What a program such as kanshi or wdisplays wants
+# counts instead, until you change something here.
 #
 # [output.eDP-1]
 # off = false

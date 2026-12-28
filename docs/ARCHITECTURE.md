@@ -38,6 +38,7 @@ simulation animates anything.
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |
 | `power` | Which programs switch single screens off and on, or want to know about it |
+| `monitors` | What programs that arrange monitors know about them, and what they want instead of the configuration |
 | `linger` | How long something dragged has been over a tab that is hidden |
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
@@ -57,7 +58,7 @@ simulation animates anything.
 | `render` | Pictures: `canvas` flattens a window or a panel into one texture and keeps the last one while the two cross over, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, `backdrop` is the picture behind everything, and `notice` is a message in front of it |
 | `wallpaper` | Which picture each output has behind the windows, and the threads that read it ([ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md)) |
 | `sound` | What an impact sounds like, and the connection to the sound server ([ADR-0004](adr/0004-sounds-are-worked-out-from-the-impact.md)) |
-| `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware |
+| `backend` | What aura runs on: `winit`, a window of another desktop, or `tty`, the hardware. `edid` reads what a monitor says about itself |
 
 ## Boundaries
 
@@ -86,7 +87,7 @@ Clients are not trusted to behave: they may refuse a size, disappear in the hand
 or never answer. They are trusted with the session, though. As with most
 compositors of this kind, any client can use the protocols for reading the
 clipboard, typing, clicking, recording the screen, switching workspaces, listing and closing
-windows, and placing itself above everything else. That trust ends when the session is locked,
+windows, arranging monitors, and placing itself above everything else. That trust ends when the session is locked,
 and those that come from a sandbox do not have it: they never hear of these protocols. Each
 new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`.
 
@@ -202,6 +203,11 @@ once and keeps, for every part of it that would show such a window, what program
 instead: black, in the same shape. `Scene::for_programs` puts those in, and whoever hands out
 a picture has to use it. That goes for its menus and small pictures as well, and for frosted
 glass in front of it, which is left clear, because its blur would give away the colours.
+
+**What a program wants of the monitors.** `backend::tty::connect` brings the screens in line
+with `Aura::output_config`, whoever the wish is from: the configuration, or a program, which
+counts as long as `[output]` stays the same. If a monitor does not go along, everything is
+put back and the program hears that it failed.
 
 **Fullscreen.** There are two kinds. In pseudo fullscreen a window has the slot it
 would have as the only tile, with everything that comes with a slot. In real

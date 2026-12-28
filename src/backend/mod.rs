@@ -17,6 +17,7 @@ use crate::gamma::Ramps;
 use crate::shell::WindowId;
 use crate::state::Aura;
 
+pub mod edid;
 pub mod tty;
 pub mod winit;
 
@@ -55,7 +56,7 @@ impl Backend {
         }
     }
 
-    fn tty(&mut self) -> Option<&mut Tty> {
+    pub fn tty(&mut self) -> Option<&mut Tty> {
         match self {
             Self::Winit(_) => None,
             Self::Tty(tty) => Some(tty),

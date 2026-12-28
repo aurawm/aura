@@ -34,7 +34,7 @@ use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::drm::control::{
-    Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc,
+    Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc, property,
 };
 use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
@@ -47,6 +47,7 @@ use smithay::wayland::presentation::Refresh;
 use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
+use crate::backend::edid::Identity;
 use crate::config;
 use crate::gamma::Ramps;
 use crate::render::{Scene, SceneElement};
@@ -84,6 +85,7 @@ pub struct Tty {
     is_lid_closed: bool,
     manager: Manager,
     scanner: DrmScanner,
+    plugged: Vec<Plugged>,
     renderer: GlesRenderer,
     devices: Vec<Device>,
     libinput: Libinput,
@@ -127,6 +129,61 @@ struct Monitor {
     /// Who wants to know when the last frame can be seen. If it is the same as the one
     /// before, that is at the next refresh.
     feedback: Option<OutputPresentationFeedback>,
+}
+
+/// A screen that is plugged in, whether it is used or not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plugged {
+    pub name: String,
+    pub identity: Identity,
+    /// In mm, unless it does not say.
+    pub size: Option<(i32, i32)>,
+    /// What it can show, and which of these it likes best.
+    pub modes: Vec<(Mode, bool)>,
+    pub is_built_in: bool,
+}
+
+impl Plugged {
+    fn new(device: &DrmDevice, connector: &connector::Info) -> Self {
+        let mut modes = Vec::new();
+        for mode in connector.modes() {
+            let is_preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED);
+            let mode = (Mode::from(*mode), is_preferred);
+            if !modes.iter().any(|(other, _)| *other == mode.0) {
+                modes.push(mode);
+            }
+        }
+        let size = connector
+            .size()
+            .filter(|(width, height)| width * height > 0);
+        Self {
+            name: name(connector),
+            identity: Identity::parse(&edid(device, connector.handle()).unwrap_or_default()),
+            size: size.map(|(width, height)| (width as i32, height as i32)),
+            modes,
+            is_built_in: is_built_in(connector.interface()),
+        }
+    }
+
+    /// The same that the output is called.
+    pub fn description(&self) -> String {
+        let Identity { make, model, .. } = &self.identity;
+        format!("{make} - {model} - {}", self.name)
+    }
+}
+
+/// What a screen says about itself, as it is.
+fn edid(device: &DrmDevice, connector: connector::Handle) -> Option<Vec<u8>> {
+    let properties = device.get_properties(connector).ok()?;
+    let (handles, values) = properties.as_props_and_values();
+    (handles.iter().zip(values)).find_map(|(handle, value)| {
+        let property = device.get_property(*handle).ok()?;
+        let is_edid = property.name().to_bytes() == b"EDID";
+        match property.value_type().convert_value(*value) {
+            property::Value::Blob(blob) if is_edid => device.get_property_blob(blob).ok(),
+            _ => None,
+        }
+    })
 }
 
 /// What a frame on its way to the screen shows.
@@ -297,6 +354,7 @@ impl Tty {
             is_lid_closed: false,
             manager,
             scanner: DrmScanner::new(),
+            plugged: Vec::new(),
             renderer,
             devices: Vec::new(),
             libinput,
@@ -367,7 +425,7 @@ impl Tty {
 
     /// Nothing is visible while another terminal is.
     pub fn shows_session(&self) -> bool {
-        self.manager.device().is_active() && self.monitors.iter().any(|m| m.shows_session)
+        self.is_active() && self.monitors.iter().any(|m| m.shows_session)
     }
 
     pub fn queue_redraw(&mut self) {
@@ -386,6 +444,20 @@ impl Tty {
         for device in &mut self.devices {
             device.led_update(leds.into());
         }
+    }
+
+    /// Whether aura is in front, rather than another terminal.
+    pub fn is_active(&self) -> bool {
+        self.manager.device().is_active()
+    }
+
+    pub fn is_lid_closed(&self) -> bool {
+        self.is_lid_closed
+    }
+
+    /// Everything that is plugged in.
+    pub fn plugged(&self) -> &[Plugged] {
+        &self.plugged
     }
 
     pub fn is_dark(&self) -> bool {
@@ -434,7 +506,7 @@ impl Tty {
         let Some(steps) = self.gamma_steps(output) else {
             return Ok(());
         };
-        let is_active = self.manager.device().is_active();
+        let is_active = self.is_active();
         let Some(monitor) = self.monitor(output) else {
             return Ok(());
         };
@@ -548,18 +620,28 @@ pub fn connect(state: &mut Aura) {
         return warn!("cannot tell which screens are plugged in: {err}");
     }
     let was_shut = tty.is_shut();
-    let config = &state.config.output;
     let mut plugged: Vec<_> = tty
         .scanner
         .crtcs()
         .filter(|(connector, _)| !connector.modes().is_empty())
-        .filter(|(connector, _)| {
-            config
-                .get(&name(connector))
-                .is_none_or(|config| !config.off)
-        })
         .map(|(connector, crtc)| (connector.clone(), crtc))
         .collect();
+    tty.plugged = (plugged.iter())
+        .map(|(connector, _)| Plugged::new(tty.manager.device(), connector))
+        .collect();
+    let is_off =
+        |state: &Aura, connector: &connector::Info| state.output_config(&name(connector)).off;
+    if plugged
+        .iter()
+        .all(|(connector, _)| is_off(state, connector))
+    {
+        // The one that a program has left on is gone.
+        state.arrangement.light_up();
+    }
+    plugged.retain(|(connector, _)| !is_off(state, connector));
+    let Some(tty) = state.backend.tty() else {
+        return;
+    };
     // Nobody can see the screen of a closed laptop. If there is no other one, its windows
     // stay all the same, but it goes dark.
     let is_built_in = |(connector, _): &(connector::Info, _)| is_built_in(connector.interface());
@@ -639,11 +721,11 @@ fn name(connector: &connector::Info) -> String {
 
 /// Adds a screen, or applies the configuration to one that is there already.
 fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> Result<()> {
+    let name = name(connector);
+    let config = state.output_config(&name);
     let Some(tty) = state.backend.tty() else {
         return Ok(());
     };
-    let name = name(connector);
-    let config = state.config.output.get(&name).cloned().unwrap_or_default();
     let mode = choose_mode(connector.modes(), config.mode).context("it has no modes")?;
     let known = (tty.monitors.iter()).position(|m| m.connector == connector.handle());
     let nothing = DrmOutputRenderElements::<_, SceneElement>::default();
@@ -662,13 +744,16 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         }
         None => {
             let (width, height) = connector.size().unwrap_or((0, 0));
+            let known = tty.plugged.iter().find(|plugged| plugged.name == name);
+            let Identity { make, model, .. } =
+                known.map(|it| it.identity.clone()).unwrap_or_default();
             Output::new(
                 name.clone(),
                 PhysicalProperties {
                     size: (width as i32, height as i32).into(),
                     subpixel: connector.subpixel().into(),
-                    make: "Unknown".into(),
-                    model: name.clone(),
+                    make,
+                    model,
                 },
             )
         }
@@ -789,10 +874,7 @@ fn natural_scale(pixels: u16, millimeters: Option<(u32, u32)>) -> f64 {
 /// Puts every screen where it was configured to be, and the others next to
 /// each other to the right of those.
 fn place(state: &mut Aura) {
-    let configured = |output: &Output| {
-        let config = state.config.output.get(&output.name())?;
-        config.position
-    };
+    let configured = |output: &Output| state.output_config(&output.name()).position;
     let (fixed, free): (Vec<_>, Vec<_>) = (state.outputs.iter().cloned())
         .map(|output| (configured(&output), output))
         .partition(|(position, _)| position.is_some());
@@ -849,7 +931,7 @@ pub fn draw(state: &mut Aura) {
     let Some(tty) = state.backend.tty() else {
         return;
     };
-    if !tty.manager.device().is_active() {
+    if !tty.is_active() {
         return;
     }
     let due: Vec<_> = (tty.monitors.iter())

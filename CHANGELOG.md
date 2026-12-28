@@ -156,6 +156,9 @@ headings that have no entries for a release.
   choose one.
 - Closing a laptop that is connected to another monitor moves its workspaces there, and
   opening it brings them back. Without another monitor its screen goes dark.
+- Programs such as kanshi, wdisplays and wlr-randr can arrange the monitors. What they want
+  counts until `[output]` in the configuration changes. If the only monitor that they have left
+  on is unplugged, the others come back.
 - `mod+alt` and an arrow key take a workspace to the monitor on that side.
 - Programs such as wlopm can switch single monitors off and on.
 - Programs such as wlsunset and gammastep can make the colours warmer at night.

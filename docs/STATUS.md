@@ -258,6 +258,9 @@ than people, and there is no release.
   wallpaper and a locked screen looked the same as on a monitor that has this shape by itself.
   Pictures by grim, and by a test program with both protocols, matched the screen for `90`,
   `270` and `flipped-90`.
+- **Programs that arrange monitors**, in the virtual machine with two, by a test program that
+  also broke the rules, and with wlr-randr 0.5.0, kanshi 1.9.0 and wdisplays 1.3.0: turned,
+  moved, scaled, another mode, off and on, unplugged, and after a switch of consoles.
 - **Private windows**, in a window: a program took some 2,000 pictures while a private window
   was a tile, floated, had the whole screen, opened menus, was behind glass, shared a slot,
   changed workspaces and closed. Nothing of it was seen, while the user saw it. A program that
@@ -314,8 +317,7 @@ than people, and there is no release.
 - The titles of private windows can still be read in tabs, lists and bars, and panels and
   notifications cannot be private.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
-- When nobody is there all screens go dark together. Programs that arrange monitors find no
-  support for it.
+- When nobody is there all screens go dark together.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.

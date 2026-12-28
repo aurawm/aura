@@ -59,6 +59,7 @@ use crate::keys::Keys;
 use crate::linger::Linger;
 use crate::listing::Listing;
 use crate::lock::Lock;
+use crate::monitors::Arrangement;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::physics::Impact;
@@ -195,6 +196,7 @@ pub struct Aura {
     sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
+    pub arrangement: Arrangement,
     pub linger: Linger,
     pub tear_offs: TearOffs,
     /// The menu that is open, if it holds on to the keyboard and the pointer.
@@ -365,6 +367,7 @@ impl Aura {
             keyboard,
             pointer,
             drag_icon: None,
+            arrangement: Arrangement::default(),
             linger: Linger::default(),
             tear_offs: TearOffs::default(),
             menu: None,
@@ -861,6 +864,7 @@ impl Aura {
         self.update_bars();
         self.update_docks();
         self.update_switches();
+        self.update_arrangers();
         self.update_listing();
         self.update_shared_windows();
         self.update_watchers();
@@ -1124,6 +1128,7 @@ impl Aura {
         }
         self.check_privacy();
         if outputs_changed {
+            self.arrangement.clear();
             backend::tty::connect(self);
         }
         self.await_idleness();

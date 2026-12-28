@@ -91,6 +91,7 @@ use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
 use crate::linger::Linger;
+use crate::monitors;
 use crate::mouse;
 use crate::power;
 use crate::rules::Rule;
@@ -146,6 +147,9 @@ impl Protocols {
         gamma::announce(display);
         mouse::announce(display);
         power::announce(display);
+        if !backend.is_nested() {
+            monitors::announce(display);
+        }
         tear_off::announce(display);
 
         let mut dmabuf = DmabufState::new();
