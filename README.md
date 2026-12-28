@@ -207,6 +207,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   ```
 
   Its title can still be read in tabs, in lists and in bars.
+- Everything that a key can do, the other buttons of a mouse and its wheel can do as well:
+  `"mouse-back" = "workspace last"` or `"mod+wheel-up" = "workspace next"` under `[binds]`.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

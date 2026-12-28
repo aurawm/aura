@@ -663,6 +663,75 @@ impl FromStr for Action {
     }
 }
 
+/// What somebody does with a hand so that something happens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Trigger {
+    /// As XKB counts them.
+    Key(u32),
+    /// As the kernel counts them.
+    Button(u32),
+    /// Turning the wheel by a notch.
+    Wheel(Side),
+}
+
+/// Mice call the two at the side one or the other.
+const BUTTONS: [(&str, u32); 5] = [
+    ("mouse-left", 0x110),
+    ("mouse-right", 0x111),
+    ("mouse-middle", 0x112),
+    ("mouse-back", 0x113),
+    ("mouse-forward", 0x114),
+];
+const OTHER_BUTTONS: [(u32, u32); 2] = [(0x115, 0x114), (0x116, 0x113)];
+const WHEEL: [(&str, Side); 4] = [
+    ("wheel-up", Side::Top),
+    ("wheel-down", Side::Bottom),
+    ("wheel-left", Side::Left),
+    ("wheel-right", Side::Right),
+];
+
+impl Trigger {
+    pub fn button(code: u32) -> Self {
+        let other = OTHER_BUTTONS.iter().find(|(other, _)| *other == code);
+        Self::Button(other.map_or(code, |(_, code)| *code))
+    }
+
+    fn name(self) -> String {
+        fn find<T: PartialEq>(names: &[(&str, T)], wanted: T) -> String {
+            let name = names.iter().find(|(_, other)| *other == wanted);
+            name.map_or_else(String::new, |(name, _)| (*name).into())
+        }
+        match self {
+            Self::Key(key) => xkb::keysym_get_name(key.into()).to_lowercase(),
+            Self::Button(code) => find(&BUTTONS, code),
+            Self::Wheel(side) => find(&WHEEL, side),
+        }
+    }
+
+    /// Whether programs cannot do without it.
+    fn is_needed(self) -> bool {
+        matches!(self, Self::Button(0x110 | 0x111) | Self::Wheel(_))
+    }
+}
+
+impl FromStr for Trigger {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let name = s.to_ascii_lowercase();
+        if let Some((_, code)) = BUTTONS.iter().find(|(other, _)| *other == name) {
+            return Ok(Self::Button(*code));
+        }
+        if let Some((_, side)) = WHEEL.iter().find(|(other, _)| *other == name) {
+            return Ok(Self::Wheel(*side));
+        }
+        match xkb::keysym_from_name(s, xkb::KEYSYM_CASE_INSENSITIVE).raw() {
+            keysyms::KEY_NoSymbol => bail!("\"{s}\" is not a key name"),
+            key => Ok(Self::Key(key)),
+        }
+    }
+}
+
 /// A key combination. `main` is the configured modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Keys {
@@ -671,7 +740,7 @@ struct Keys {
     ctrl: bool,
     alt: bool,
     shift: bool,
-    key: u32,
+    trigger: Trigger,
 }
 
 impl FromStr for Keys {
@@ -684,7 +753,7 @@ impl FromStr for Keys {
             ctrl: false,
             alt: false,
             shift: false,
-            key: keysyms::KEY_NoSymbol,
+            trigger: Trigger::Key(keysyms::KEY_NoSymbol),
         };
         let (modifiers, key) = match s.rsplit_once('+') {
             Some((modifiers, key)) => (modifiers.split('+').collect(), key),
@@ -701,9 +770,10 @@ impl FromStr for Keys {
             }
         }
         let key = key.trim();
-        keys.key = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE).raw();
-        if keys.key == keysyms::KEY_NoSymbol {
-            bail!("\"{key}\" is not a key name");
+        keys.trigger = key.parse()?;
+        let has_modifier = keys.main || keys.logo || keys.ctrl || keys.alt;
+        if keys.trigger.is_needed() && !has_modifier {
+            bail!("programs need \"{key}\", so it takes one of mod, super, ctrl, alt as well");
         }
         Ok(keys)
     }
@@ -719,10 +789,6 @@ impl Keys {
             (Modifier::Shift, self.shift),
         ]
         .map(|(modifier, wanted)| (modifier, wanted || (self.main && modifier == main)))
-    }
-
-    fn name(&self) -> String {
-        xkb::keysym_get_name(self.key.into()).to_lowercase()
     }
 }
 
@@ -748,13 +814,60 @@ impl fmt::Display for Keys {
                 write!(f, "{name}+")?;
             }
         }
-        f.write_str(&self.name())
+        f.write_str(&self.trigger.name())
+    }
+}
+
+/// What happens, and what the user calls that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bound {
+    pub action: Action,
+    pub about: Option<String>,
+}
+
+/// The same as somebody writes it: an action, or a table if there is more to say.
+struct Written {
+    action: String,
+    about: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Written {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Table {
+            action: String,
+            about: Option<String>,
+        }
+        struct Either;
+        impl<'de> de::Visitor<'de> for Either {
+            type Value = Written;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an action, or { action = \"...\", about = \"...\" }")
+            }
+
+            fn visit_str<E: de::Error>(self, action: &str) -> Result<Written, E> {
+                let action = action.to_owned();
+                Ok(Written {
+                    action,
+                    about: None,
+                })
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Written, A::Error> {
+                let table = de::value::MapAccessDeserializer::new(map);
+                let Table { action, about } = Table::deserialize(table)?;
+                Ok(Written { action, about })
+            }
+        }
+        deserializer.deserialize_any(Either)
     }
 }
 
 /// Key bindings: the defaults with the user's own on top.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Binds(BTreeMap<Keys, Action>);
+pub struct Binds(BTreeMap<Keys, Bound>);
 
 impl Binds {
     pub fn action(
@@ -763,50 +876,69 @@ impl Binds {
         pressed: &ModifiersState,
         modifier: Modifier,
     ) -> Option<&Action> {
+        self.bound_to(Trigger::Key(key.raw()), pressed, modifier)
+    }
+
+    /// The same for anything that a hand can do.
+    pub fn bound_to(
+        &self,
+        trigger: Trigger,
+        pressed: &ModifiersState,
+        modifier: Modifier,
+    ) -> Option<&Action> {
         self.0
             .iter()
             .find(|(keys, _)| {
                 let is_right = |(m, wanted): (Modifier, bool)| wanted == m.is_pressed(pressed);
-                keys.key == key.raw() && keys.held(modifier).into_iter().all(is_right)
+                keys.trigger == trigger && keys.held(modifier).into_iter().all(is_right)
             })
-            .map(|(_, action)| action)
+            .map(|(_, bound)| &bound.action)
             .filter(|action| **action != Action::None)
     }
 
     /// Everything that a key does. If two of them are the same key after all, only the first
     /// one counts, as when it is pressed.
-    pub fn all(&self, modifier: Modifier) -> Vec<(Combination, &Action)> {
-        let mut all: Vec<(Combination, &Action)> = Vec::new();
-        for (keys, action) in &self.0 {
+    pub fn all(&self, modifier: Modifier) -> Vec<(Combination, &Bound)> {
+        let mut all: Vec<(Combination, &Bound)> = Vec::new();
+        for (keys, bound) in &self.0 {
             let held = keys.held(modifier).into_iter();
             let held = held.filter(|(_, is_held)| *is_held);
             let combination = Combination {
                 held: held.map(|(modifier, _)| format!("{modifier}+")).collect(),
-                key: keys.name(),
+                key: keys.trigger.name(),
             };
             if !all.iter().any(|(other, _)| *other == combination) {
-                all.push((combination, action));
+                all.push((combination, bound));
             }
         }
-        all.retain(|(_, action)| **action != Action::None);
+        all.retain(|(_, bound)| bound.action != Action::None);
         all
+    }
+
+    /// Whether something is bound to what a hand does together with nothing but the
+    /// modifier.
+    pub fn is_taken(&self, trigger: Trigger, modifier: Modifier) -> bool {
+        let mut own = self.0.iter().filter(|(keys, _)| keys.trigger == trigger);
+        own.any(|(keys, bound)| {
+            let is_right = |(held, wanted): (Modifier, bool)| wanted == (held == modifier);
+            bound.action != Action::None && keys.held(modifier).into_iter().all(is_right)
+        })
     }
 
     /// A key that does something, as the configuration calls it.
     pub fn key_for(&self, wanted: &Action) -> Option<String> {
-        let mut keys = self.0.iter().filter(|(_, action)| *action == wanted);
+        let mut keys = (self.0.iter()).filter(|(_, bound)| bound.action == *wanted);
         keys.next().map(|(keys, _)| keys.to_string())
     }
 
-    fn parse(table: &BTreeMap<String, String>) -> Result<BTreeMap<Keys, Action>> {
+    fn parse(table: BTreeMap<String, Written>) -> Result<BTreeMap<Keys, Bound>> {
         table
-            .iter()
-            .map(|(keys, action)| {
+            .into_iter()
+            .map(|(keys, Written { action, about })| {
                 let context = || format!("in the binding \"{keys}\"");
-                Ok((
-                    keys.parse().with_context(context)?,
-                    action.parse().with_context(context)?,
-                ))
+                let action = action.parse().with_context(context)?;
+                let bound = Bound { action, about };
+                Ok((keys.parse().with_context(context)?, bound))
             })
             .collect()
     }
@@ -816,10 +948,10 @@ impl Default for Binds {
     fn default() -> Self {
         #[derive(Deserialize)]
         struct OnlyBinds {
-            binds: BTreeMap<String, String>,
+            binds: BTreeMap<String, Written>,
         }
         let file: OnlyBinds = toml::from_str(DEFAULT_CONFIG).expect("built-in config is valid");
-        Self(Self::parse(&file.binds).expect("built-in bindings are valid"))
+        Self(Self::parse(file.binds).expect("built-in bindings are valid"))
     }
 }
 
@@ -827,7 +959,7 @@ impl<'de> Deserialize<'de> for Binds {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let table = BTreeMap::deserialize(deserializer)?;
         let mut binds = Self::default();
-        let own = Self::parse(&table).map_err(|err| de::Error::custom(format!("{err:#}")))?;
+        let own = Self::parse(table).map_err(|err| de::Error::custom(format!("{err:#}")))?;
         binds.0.extend(own);
         Ok(binds)
     }
@@ -960,6 +1092,51 @@ mod tests {
         let documented = Config::parse(DEFAULT_CONFIG).unwrap();
         assert_eq!(documented, Config::default());
         assert_eq!(toml::from_str::<Config>("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn buttons_and_the_wheel_can_be_bound_like_keys() {
+        let own = r#"
+            [binds]
+            "mouse-back" = "workspace previous"
+            "Mod+Mouse-Middle" = "close"
+            "mod+wheel-down" = "workspace next"
+            "mod+ctrl+mouse-left" = { action = "spawn firefox", about = "browse" }
+        "#;
+        let binds = Config::parse(own).unwrap().binds;
+        let (none, logo) = (
+            ModifiersState::default(),
+            pressed(false, false, false, true),
+        );
+        let action = |code: u32, mods| binds.bound_to(Trigger::button(code), mods, Modifier::Super);
+        // The one at the side has two names.
+        for code in [0x113, 0x116] {
+            let back = Action::WorkspaceBeside { back: true };
+            assert_eq!(action(code, &none), Some(&back));
+            assert_eq!(action(code, &logo), None);
+        }
+        assert_eq!(action(0x112, &logo), Some(&Action::Close));
+        let wheel = |side| binds.bound_to(Trigger::Wheel(side), &logo, Modifier::Super);
+        assert_eq!(wheel(Side::Top), None);
+        assert!(wheel(Side::Bottom).is_some());
+        assert!(binds.is_taken(Trigger::Wheel(Side::Bottom), Modifier::Super));
+        assert!(!binds.is_taken(Trigger::Button(0x110), Modifier::Super));
+
+        // What programs need, they keep.
+        let explain = |own: &str| format!("{:#}", Config::parse(own).unwrap_err());
+        for name in ["mouse-left", "shift+mouse-right", "wheel-up"] {
+            let text = explain(&format!("[binds]\n\"{name}\" = \"close\""));
+            assert!(text.contains("programs need"), "{text}");
+        }
+        for (own, expected) in [
+            ("{ action = \"explode\" }", "explode"),
+            ("{ action = \"close\", abuot = \"it\" }", "abuot"),
+            ("{ about = \"nothing\" }", "action"),
+            ("3", "an action, or { action"),
+        ] {
+            let text = explain(&format!("[binds]\n\"mod+x\" = {own}"));
+            assert!(text.contains(expected), "{own}: {text}");
+        }
     }
 
     #[test]

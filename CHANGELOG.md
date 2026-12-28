@@ -190,7 +190,10 @@ headings that have no entries for a release.
   `loginctl lock-session` locks the screen as well.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
-- `mod+shift+/` shows what all the keys do, as they are configured.
+- `mod+shift+/` shows what all the keys do, as they are configured. `about` beside an action
+  describes a key in your own words.
+- The buttons of a mouse and its wheel can have actions like keys, for example `mouse-back` and
+  `mod+wheel-up`.
 - Hold something that you drag over a tab, and that comes to the front.
 - GTK programs that would draw a title bar only because nobody else does, such as Thunar,
   leave it out.

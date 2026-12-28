@@ -1,7 +1,9 @@
 //! What all the keys do, on one page. It is made from the configuration, so it is right
 //! whatever somebody has changed there.
 
-use crate::config::{Action, Binds, Combination, Config, FullscreenKind, Modifier};
+use crate::config::{Action, Binds, Bound, Combination, Config, FullscreenKind, Modifier, Trigger};
+use crate::input::{BUTTON_LEFT, BUTTON_RIGHT};
+use crate::layout::Side;
 use crate::render::{Entry, Page};
 use crate::state::Aura;
 
@@ -36,20 +38,34 @@ impl Aura {
     }
 }
 
-/// What the mouse does together with the modifier. It cannot be configured.
-const MOUSE: [(&str, &str); 3] = [
-    ("left drag", "carry a window, drop it or throw it"),
-    ("right drag", "resize a window"),
-    ("scroll", "go to another screen of the workspace"),
+/// What the mouse does together with the modifier, unless something else is bound to that.
+const MOUSE: [(&str, &str, Trigger); 3] = [
+    (
+        "left drag",
+        "carry a window, drop it or throw it",
+        Trigger::Button(BUTTON_LEFT),
+    ),
+    (
+        "right drag",
+        "resize a window",
+        Trigger::Button(BUTTON_RIGHT),
+    ),
+    (
+        "scroll",
+        "go to another screen of the workspace",
+        Trigger::Wheel(Side::Bottom),
+    ),
 ];
 
 fn entries(config: &Config, modifier: Modifier) -> Vec<Entry> {
-    let mouse = MOUSE.map(|(hand, purpose)| Entry {
+    let binds = &config.binds;
+    let is_free = |(.., trigger): &(_, _, Trigger)| !binds.is_taken(*trigger, modifier);
+    let mouse = MOUSE.into_iter().filter(is_free);
+    let mut entries = from_keys(binds, config.layout.fullscreen, modifier);
+    entries.extend(mouse.map(|(hand, purpose, _)| Entry {
         keys: format!("{modifier}+{hand}"),
         purpose: purpose.into(),
-    });
-    let mut entries = from_keys(&config.binds, config.layout.fullscreen, modifier);
-    entries.extend(mouse);
+    }));
     entries
 }
 
@@ -57,14 +73,15 @@ fn entries(config: &Config, modifier: Modifier) -> Vec<Entry> {
 /// the number.
 fn from_keys(binds: &Binds, fullscreen: FullscreenKind, modifier: Modifier) -> Vec<Entry> {
     let mut lines: Vec<(u32, String, Vec<Combination>)> = Vec::new();
-    for (keys, action) in binds.all(modifier) {
+    for (keys, Bound { action, about }) in binds.all(modifier) {
         let Some((place, purpose)) = purpose(action, fullscreen) else {
             continue;
         };
         // The keys of the keyboard that have pictures on them explain themselves.
-        if matches!(action, Action::Spawn(_)) && keys.key.starts_with("xf86") {
+        if matches!(action, Action::Spawn(_)) && keys.key.starts_with("xf86") && about.is_none() {
             continue;
         }
+        let purpose = about.clone().unwrap_or(purpose);
         match lines.iter_mut().find(|(_, other, _)| *other == purpose) {
             Some((.., all)) => all.push(keys),
             None => lines.push((place, purpose, vec![keys])),
@@ -89,25 +106,16 @@ fn together(all: &[Combination]) -> String {
     }
     let group = |(held, keys): (&str, Vec<&str>)| {
         let has = |wanted: &[&str]| wanted.iter().all(|key| keys.contains(key));
-        let mut names = Vec::new();
-        let mut covered: Vec<&str> = Vec::new();
-        for (wanted, name) in [(&DIGITS[..], "1 to 0"), (&ARROWS[..], "arrows")] {
-            if has(wanted) {
-                names.push(name);
-                covered.extend(wanted);
-            }
-        }
-        let rest = keys.iter().filter(|key| !covered.contains(key));
-        let rest: Vec<_> = rest.map(|key| spoken(key)).collect();
-        if !rest.is_empty() {
-            names.insert(0, "");
-        }
-        let names: Vec<_> = (names.iter())
-            .map(|name| match *name {
-                "" => rest.join(" "),
-                name => name.to_owned(),
-            })
-            .collect();
+        let rows = [(&DIGITS[..], "1 to 0"), (&ARROWS[..], "arrows")];
+        let rows: Vec<_> = rows.into_iter().filter(|(row, _)| has(row)).collect();
+        let is_alone = |key: &&&str| !rows.iter().any(|(row, _)| row.contains(*key));
+        let alone = keys.iter().filter(is_alone).map(|key| spoken(key));
+        // Some take more than one word.
+        let (long, short): (Vec<_>, Vec<_>) = alone.partition(|key| key.contains(' '));
+        let mut names = vec![short.join(" ")];
+        names.retain(|name| !name.is_empty());
+        names.extend(long.into_iter().map(String::from));
+        names.extend(rows.iter().map(|(_, name)| (*name).to_owned()));
         format!("{held}{}", names.join(" or "))
     };
     let groups: Vec<_> = groups.into_iter().map(group).collect();
@@ -128,6 +136,15 @@ fn spoken(key: &str) -> &str {
         "minus" => "-",
         "equal" => "=",
         "grave" => "`",
+        "mouse-left" => "left click",
+        "mouse-right" => "right click",
+        "mouse-middle" => "middle click",
+        "mouse-back" => "back button",
+        "mouse-forward" => "forward button",
+        "wheel-up" => "scroll up",
+        "wheel-down" => "scroll down",
+        "wheel-left" => "scroll left",
+        "wheel-right" => "scroll right",
         key => key,
     }
 }
@@ -242,6 +259,28 @@ mod tests {
         let whole = keys("give the window the whole screen");
         assert_eq!(whole, Some("super+f, super+shift+f"));
         assert_eq!(keys("fill the screen, except for bars"), None);
+    }
+
+    #[test]
+    fn commands_are_called_what_the_user_calls_them() {
+        let page = page(
+            "[binds]\n\"mod+w\" = { action = \"spawn firefox --private\", about = \"browse\" }\n\
+             \"mod+mouse-back\" = { action = \"spawn firefox --private\", about = \"browse\" }\n\
+             XF86AudioPlay = { action = \"spawn mpc toggle\", about = \"play or pause\" }\n\
+             \"mod+wheel-down\" = \"workspace next\"",
+            Modifier::Super,
+        );
+        let keys = |purpose| keys(&page, purpose);
+        assert_eq!(keys("browse"), Some("super+w or back button"));
+        assert_eq!(keys("play or pause"), Some("xf86audioplay"));
+        let next = keys("go to the next workspace in use");
+        assert_eq!(next, Some("super+page down or scroll down"));
+        // The wheel does something else now.
+        assert_eq!(
+            keys("go to another screen of the workspace"),
+            Some("super+ctrl+arrows")
+        );
+        assert!(keys("resize a window").is_some());
     }
 
     /// In a window of another desktop alt is the modifier, and alt+tab chooses windows.

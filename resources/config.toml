@@ -307,6 +307,15 @@ bounce = 0.0
 # mod + scroll       look at another cell of the workspace, with shift sideways if you
 #                    have a wheel
 #
+# Besides keys there are mouse-left, mouse-right, mouse-middle, mouse-back, mouse-forward,
+# wheel-up, wheel-down, wheel-left and wheel-right. What you bind to them is for the window
+# under the cursor. The left and the right button and the wheel need mod, super, ctrl or alt
+# with them, because programs need them as well. With mod they replace what is above.
+#
+# The page that "show-keys" shows can call a key what you want:
+#
+#   "mod+n" = { action = "spawn kitty nvim ~/notes.md", about = "write a note" }
+#
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>,
 # resize <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>,

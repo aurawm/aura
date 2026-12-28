@@ -29,7 +29,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::backend::tty;
-use crate::config::{Action, Modifier};
+use crate::config::{Action, Modifier, Trigger};
 use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
@@ -41,8 +41,8 @@ use crate::state::{App, Aura, Under, names};
 use crate::switcher::Turn;
 
 /// Button codes from linux/input-event-codes.h.
-const BUTTON_LEFT: u32 = 0x110;
-const BUTTON_RIGHT: u32 = 0x111;
+pub const BUTTON_LEFT: u32 = 0x110;
+pub const BUTTON_RIGHT: u32 = 0x111;
 
 /// How long it takes at most to lift all fingers off a touchpad, in seconds.
 /// While that goes on nothing is heard of the ones that still move.
@@ -952,6 +952,10 @@ impl Aura {
         if event.state() == ButtonState::Pressed {
             self.close_menu_elsewhere();
             self.close_guide();
+            if let Some(action) = self.action_of_button(button) {
+                self.captured_buttons.insert(button);
+                return self.perform(action);
+            }
         }
         if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
             let location = pointer.current_location();
@@ -1004,6 +1008,33 @@ impl Aura {
         }
     }
 
+    /// What a button is bound to, if that may happen now. It is about the window under the
+    /// cursor, which has the focus from now on.
+    fn action_of_button(&mut self, button: u32) -> Option<Action> {
+        if self.pointer.is_grabbed() {
+            return None;
+        }
+        let action = self.action_of_hand(Trigger::button(button))?;
+        let under = self.under(self.pointer.current_location());
+        if under.layer.is_none()
+            && !self.shell.is_overview()
+            && let Some(id) = under.tab.or(under.window)
+        {
+            self.focused_layer = None;
+            self.shell.focus(id);
+        }
+        Some(action)
+    }
+
+    /// The same for anything else than a key. The keys of the keyboard that a program has
+    /// asked for include these.
+    fn action_of_hand(&self, trigger: Trigger) -> Option<Action> {
+        let modifiers = self.keyboard.modifier_state();
+        let action = (self.config.binds).bound_to(trigger, &modifiers, self.modifier())?;
+        let is_ours = !self.gives_all_keys() || *action == Action::TakeKeys;
+        (is_ours && self.is_allowed(action, None)).then(|| action.clone())
+    }
+
     /// A client keeps the pointer for as long as a button is held, wherever the cursor
     /// goes. Afterwards it is the turn of what is under the cursor, as if it had just
     /// come there.
@@ -1021,7 +1052,9 @@ impl Aura {
     }
 
     fn on_axis<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) {
-        let is_ours = self.turn_list::<B>(event) || self.pull_workspace::<B>(event);
+        let is_ours = self.turn_list::<B>(event)
+            || self.turn_bound_wheel::<B>(event)
+            || self.pull_workspace::<B>(event);
         if is_ours {
             return;
         }
@@ -1059,6 +1092,25 @@ impl Aura {
                 Side::Left | Side::Top => Turn::Back,
                 Side::Right | Side::Bottom => Turn::Next,
             });
+        }
+        true
+    }
+
+    /// Does what the wheel is bound to together with the modifiers that are held, for each
+    /// notch. Says whether that is anything.
+    fn turn_bound_wheel<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) -> bool {
+        if !matches!(event.source(), AxisSource::Wheel | AxisSource::WheelTilt) {
+            return false;
+        }
+        let steps = wheel_steps::<B>(event);
+        let is_bound = |state: &Self, side| state.action_of_hand(Trigger::Wheel(side));
+        if sides_of(steps).all(|side| is_bound(self, side).is_none()) {
+            return false;
+        }
+        for side in self.scrolling.turn(steps) {
+            if let Some(action) = is_bound(self, side) {
+                self.perform(action);
+            }
         }
         true
     }

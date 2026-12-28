@@ -260,6 +260,8 @@ than people, and there is no release.
   shared only this window got black pictures, also when it became private meanwhile. In the
   virtual machine with the GPU of the computer that was so as well while the kernel showed the
   window without a copy.
+- **Windows that stay in view, buttons and the wheel with actions, live pictures in the list of
+  windows, and tabs that come to the front under a drag**, in a window with test programs.
 - **Fullscreen windows without a copy**, in the virtual machine with the GPU of the computer:
   the kernel said that the buffers on the screen were those of the window, and pictures of
   it were right, also after a switch of consoles, with the cursor over it and on the way to
@@ -307,8 +309,6 @@ than people, and there is no release.
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
 - The titles of private windows can still be read in tabs, lists and bars, and panels and
   notifications cannot be private.
-- The page with the keys calls commands of your own what they are, because the configuration
-  has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - When nobody is there all screens go dark together. Programs that arrange monitors find no
   support for it.
