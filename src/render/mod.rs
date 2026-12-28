@@ -32,6 +32,7 @@ pub mod cursor;
 mod frost;
 mod list;
 mod notice;
+mod page;
 mod paper;
 mod sheet;
 mod strip;
@@ -41,6 +42,7 @@ use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
 pub use list::{List, Row};
 pub use notice::Slip;
+pub use page::{Entry, Page};
 use sheet::{Behind, Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
 pub use strip::prepare as prepare_tabs;
 use strip::{Look, Strip, Tab};
@@ -261,6 +263,7 @@ impl Aura {
         };
         let screen = &self.shell.screens()[index];
         let scale = output.current_scale().fractional_scale();
+        let entries = self.guide.entries(&self.config, self.modifier());
         let mut director = Director {
             renderer: self.backend.renderer(),
             stage: &mut self.stage,
@@ -300,6 +303,9 @@ impl Aura {
                     let renderer = &mut *director.renderer;
                     let list = (self.switcher.list).elements(renderer, usable, scale, theme);
                     director.scene.extend(list);
+                    let renderer = &mut *director.renderer;
+                    let page = (self.guide.page).elements(renderer, entries, usable, scale, theme);
+                    director.scene.extend(page);
                 }
                 let ground = director.desktop();
                 director.frost(ground);

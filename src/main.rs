@@ -25,6 +25,7 @@ mod convert;
 mod docks;
 mod geom;
 mod grabs;
+mod guide;
 mod handlers;
 mod idle;
 mod input;

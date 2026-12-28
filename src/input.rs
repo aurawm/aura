@@ -263,7 +263,7 @@ impl Aura {
         }
     }
 
-    fn modifier(&self) -> Modifier {
+    pub fn modifier(&self) -> Modifier {
         match self.backend.is_nested() {
             true => self.config.nested_modifier,
             false => self.config.modifier,
@@ -300,20 +300,25 @@ impl Aura {
             serial,
             event.time_msec(),
             |state, modifiers, key| match event.state() {
-                KeyState::Pressed => match state.command_for(modifiers, &key, gives_all_keys) {
-                    _ if is_lost && !key.modified_sym().is_modifier_key() => {
-                        state.captured_keys.insert(key.raw_code());
-                        FilterResult::Intercept(None)
-                    }
-                    Some(command) => {
-                        state.captured_keys.insert(key.raw_code());
-                        FilterResult::Intercept(Some(command))
-                    }
-                    None => {
-                        is_typed = !key.modified_sym().is_modifier_key();
-                        FilterResult::Forward
-                    }
-                },
+                KeyState::Pressed => {
+                    let is_modifier = key.modified_sym().is_modifier_key();
+                    let was_guide_open = !is_modifier && !is_lost && state.close_guide();
+                    let is_escape = key.modified_sym() == Keysym::Escape
+                        && !(modifiers.logo || modifiers.ctrl || modifiers.alt);
+                    let command = match state.command_for(modifiers, &key, gives_all_keys) {
+                        _ if is_lost && !is_modifier => None,
+                        // These have done what they are for by closing it.
+                        _ if was_guide_open && is_escape => None,
+                        Some(Intercepted::Action(Action::ShowKeys, _)) if was_guide_open => None,
+                        None => {
+                            is_typed = !is_modifier;
+                            return FilterResult::Forward;
+                        }
+                        command => command,
+                    };
+                    state.captured_keys.insert(key.raw_code());
+                    FilterResult::Intercept(command)
+                }
                 KeyState::Released if state.captured_keys.remove(&key.raw_code()) => {
                     FilterResult::Intercept(None)
                 }
@@ -572,6 +577,7 @@ impl Aura {
                 }
             }
             Action::ShowUrgent => self.show_urgent(),
+            Action::ShowKeys => self.guide.toggle(),
             Action::TakeKeys => self.take_keys(),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
@@ -824,6 +830,7 @@ impl Aura {
 
         if event.state() == ButtonState::Pressed {
             self.close_menu_elsewhere();
+            self.close_guide();
         }
         if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
             let location = pointer.current_location();

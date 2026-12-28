@@ -6,7 +6,7 @@ use pangocairo::pango;
 use smithay::backend::renderer::gles::GlesRenderer;
 
 use super::SceneElement;
-use super::paper::{Design, Paper, cover};
+use super::paper::{Design, Paper, cover, write_line};
 use super::strip::{dip, rounded};
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
@@ -22,8 +22,6 @@ const SHARE: f64 = 0.8;
 /// How much of its row what stands on the right may take, and its opacity.
 const ASIDE: f64 = 0.4;
 const FAINT: f64 = 0.6;
-/// No title is that long, but clients can make them so. In characters.
-const MAX_TITLE: usize = 300;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -123,7 +121,7 @@ impl Design for Table {
             let padding = PADDING * self.scale;
             let inside = (width - 2.0 * padding).max(1.0);
             let write = |text: &str, room: f64, dots: pango::EllipsizeMode| {
-                let layout = self.lay_out(&cr, text, room, dots);
+                let layout = write_line(&cr, text, room, dots, &self.font, self.scale);
                 let (w, h) = layout.pixel_size();
                 let y = top + ((row - f64::from(h)) * 0.5).round();
                 (layout, f64::from(w), y)
@@ -140,30 +138,6 @@ impl Design for Table {
         drop(cr);
         image.flush();
         Ok((image.data()?.to_vec(), size))
-    }
-}
-
-impl Table {
-    /// One line of text, with `dots` in it if there is no room for all of it.
-    fn lay_out(
-        &self,
-        cr: &cairo::Context,
-        text: &str,
-        room: f64,
-        dots: pango::EllipsizeMode,
-    ) -> pango::Layout {
-        let layout = pangocairo::functions::create_layout(cr);
-        pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * self.scale);
-        layout.set_font_description(Some(&pango::FontDescription::from_string(&self.font)));
-        layout.set_single_paragraph_mode(true);
-        // Pango panics at a NUL.
-        let text: String = (text.chars().filter(|c| *c != '\0'))
-            .take(MAX_TITLE)
-            .collect();
-        layout.set_text(&text);
-        layout.set_ellipsize(dots);
-        layout.set_width(room.max(1.0) as i32 * pango::SCALE);
-        layout
     }
 }
 

@@ -474,6 +474,17 @@ impl Modifier {
     }
 }
 
+impl fmt::Display for Modifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Super => "super",
+            Self::Alt => "alt",
+            Self::Ctrl => "ctrl",
+            Self::Shift => "shift",
+        })
+    }
+}
+
 impl FromStr for Modifier {
     type Err = anyhow::Error;
 
@@ -530,6 +541,8 @@ pub enum Action {
     ShowWindow(u32),
     /// Goes to the window that has asked for attention.
     ShowUrgent,
+    /// Shows what all the keys do.
+    ShowKeys,
     /// Takes the keys from a program that has asked for all of them, or gives them back.
     TakeKeys,
     ScreensOff,
@@ -609,6 +622,7 @@ impl FromStr for Action {
             "scratchpad" => Self::Scratchpad,
             "overview" => Self::Overview,
             "show-urgent" => Self::ShowUrgent,
+            "show-keys" => Self::ShowKeys,
             "take-keys" => Self::TakeKeys,
             "screens-off" => Self::ScreensOff,
             "reload" => Self::Reload,
@@ -669,6 +683,31 @@ impl FromStr for Keys {
     }
 }
 
+impl Keys {
+    /// Which modifiers have to be held, and which must not be.
+    fn held(&self, main: Modifier) -> [(Modifier, bool); 4] {
+        [
+            (Modifier::Super, self.logo),
+            (Modifier::Ctrl, self.ctrl),
+            (Modifier::Alt, self.alt),
+            (Modifier::Shift, self.shift),
+        ]
+        .map(|(modifier, wanted)| (modifier, wanted || (self.main && modifier == main)))
+    }
+
+    fn name(&self) -> String {
+        xkb::keysym_get_name(self.key.into()).to_lowercase()
+    }
+}
+
+/// A key together with those that have to be held, as people say it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Combination {
+    /// Ends with a "+" if there is any.
+    pub held: String,
+    pub key: String,
+}
+
 /// How the configuration would write it.
 impl fmt::Display for Keys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -683,11 +722,7 @@ impl fmt::Display for Keys {
                 write!(f, "{name}+")?;
             }
         }
-        write!(
-            f,
-            "{}",
-            xkb::keysym_get_name(self.key.into()).to_lowercase()
-        )
+        f.write_str(&self.name())
     }
 }
 
@@ -705,17 +740,30 @@ impl Binds {
         self.0
             .iter()
             .find(|(keys, _)| {
-                let expect = |m: Modifier, wanted: bool| {
-                    (wanted || (keys.main && m == modifier)) == m.is_pressed(pressed)
-                };
-                keys.key == key.raw()
-                    && expect(Modifier::Super, keys.logo)
-                    && expect(Modifier::Ctrl, keys.ctrl)
-                    && expect(Modifier::Alt, keys.alt)
-                    && expect(Modifier::Shift, keys.shift)
+                let is_right = |(m, wanted): (Modifier, bool)| wanted == m.is_pressed(pressed);
+                keys.key == key.raw() && keys.held(modifier).into_iter().all(is_right)
             })
             .map(|(_, action)| action)
             .filter(|action| **action != Action::None)
+    }
+
+    /// Everything that a key does. If two of them are the same key after all, only the first
+    /// one counts, as when it is pressed.
+    pub fn all(&self, modifier: Modifier) -> Vec<(Combination, &Action)> {
+        let mut all: Vec<(Combination, &Action)> = Vec::new();
+        for (keys, action) in &self.0 {
+            let held = keys.held(modifier).into_iter();
+            let held = held.filter(|(_, is_held)| *is_held);
+            let combination = Combination {
+                held: held.map(|(modifier, _)| format!("{modifier}+")).collect(),
+                key: keys.name(),
+            };
+            if !all.iter().any(|(other, _)| *other == combination) {
+                all.push((combination, action));
+            }
+        }
+        all.retain(|(_, action)| **action != Action::None);
+        all
     }
 
     /// A key that does something, as the configuration calls it.
@@ -992,6 +1040,7 @@ mod tests {
         let action = |key| binds.action(key, &shifted, Modifier::Super).cloned();
         assert_eq!(action(Keysym::s), Some(Action::Stow));
         assert_eq!(action(Keysym::_3), Some(Action::SendTo(2)));
+        assert_eq!(action(Keysym::slash), Some(Action::ShowKeys));
         let held = pressed(true, false, false, true);
         let action = |key| binds.action(key, &held, Modifier::Super).cloned();
         assert_eq!(action(Keysym::Up), Some(Action::Look(Side::Top)));

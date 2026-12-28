@@ -169,6 +169,7 @@ impl SessionLockHandler for Aura {
             return info!("another program wants to lock the screen, but it is locked");
         }
         self.last_locked = Some(self.now());
+        self.close_guide();
         self.lock = Some(Lock {
             owner: confirmation.ext_session_lock().clone(),
             confirmation: Some(confirmation),

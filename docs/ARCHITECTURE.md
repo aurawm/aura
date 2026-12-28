@@ -36,6 +36,7 @@ simulation animates anything.
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
+| `guide` | What the page with all the keys says |
 | `attention` | Which windows want to be looked at, until the user does |
 | `switcher` | In which order windows were used, and the choice between them |
 | `idle` | How long nobody has touched anything, what follows from that, and what prevents it |

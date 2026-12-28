@@ -45,6 +45,7 @@ use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::docks::Dock;
 use crate::geom::{Rect, Vec2, vec2};
+use crate::guide::Guide;
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
@@ -163,6 +164,7 @@ pub struct Aura {
     pub sleep: Sleep,
     pub keys: Keys,
     pub switcher: Switcher,
+    pub guide: Guide,
 
     pub seat: Seat<Self>,
     pub keyboard: KeyboardHandle<Self>,
@@ -322,6 +324,7 @@ impl Aura {
             sleep: Sleep::default(),
             keys,
             switcher: Switcher::default(),
+            guide: Guide::default(),
             seat,
             keyboard,
             pointer,
@@ -793,6 +796,7 @@ impl Aura {
         moving |= self.animate_panels(step);
         moving |= self.notices.animate(step);
         moving |= self.switcher.animate(step, to.as_secs_f64());
+        moving |= self.guide.animate(step);
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 

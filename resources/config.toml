@@ -305,7 +305,7 @@ bounce = 0.0
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
 # workspace next, workspace previous, workspace last, scratchpad, send-to scratchpad,
-# overview, switch-window, switch-window back, show-urgent, take-keys,
+# overview, switch-window, switch-window back, show-urgent, show-keys, take-keys,
 # screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
@@ -342,6 +342,9 @@ bounce = 0.0
 #
 # "show-urgent" goes to the window that has asked for attention last. Its border has the
 # colour of "alert" until you go there, and bars can mark its workspace.
+#
+# "show-keys" shows a page with all of these keys, as they are configured here. Any key or
+# a click closes it.
 #
 # "take-keys" is for programs that ask for all keys, such as games and remote desktops.
 # They get them, and no binding works meanwhile except this one, which takes the keys away
@@ -445,6 +448,7 @@ bounce = 0.0
 "mod+shift+s" = "send-to scratchpad"
 
 "mod+u" = "show-urgent"
+"mod+shift+slash" = "show-keys"
 "mod+shift+escape" = "lock"
 "mod+shift+p" = "screens-off"
 "mod+escape" = "take-keys"

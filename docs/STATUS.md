@@ -226,6 +226,8 @@ than people, and there is no release.
   elsewhere, on another workspace and behind another tab, and not any more once the user was
   there. A test program that acts like a bar heard about the workspace. One that was being
   used could still pass the focus on.
+- **The page with the keys**, in a window, at a scale of 1 and 1.5 and with the configuration
+  of one user. Keys and clicks that closed it reached the program, except for escape.
 - **Num lock and the cursor while typing**, in the virtual machine: the light of the
   keyboard followed the key and the configuration, and pictures show the cursor go and come.
 - **Programs that get all keys**, in a window, with a test program.
@@ -246,6 +248,8 @@ than people, and there is no release.
   says that it is being shared.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
+- The page with the keys calls commands of your own what they are, because the configuration
+  has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - The windows of the scratchpad come and go together. None can be called by name.

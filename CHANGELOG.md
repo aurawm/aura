@@ -165,6 +165,7 @@ headings that have no entries for a release.
   `loginctl lock-session` locks the screen as well.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
+- `mod+shift+/` shows what all the keys do, as they are configured.
 - aura goes on when it cannot write its log, for example because the disk is full.
 - `mod+page down` and `mod+page up` go to the next and the previous workspace that has a
   window, and `mod+b` goes back to the last one.

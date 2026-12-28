@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use pangocairo::cairo;
+use pangocairo::pango;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::memory::{
@@ -20,6 +21,8 @@ use crate::geom::Vec2;
 const OPACITY: f64 = 0.96;
 /// In px.
 const BORDER: f64 = 2.0;
+/// No line is that long, but clients can make them so. In characters.
+const MAX_LINE: usize = 300;
 
 /// Everything that a picture depends on.
 pub trait Design: PartialEq {
@@ -46,6 +49,27 @@ pub fn cover(
     cr.set_line_width(line);
     cr.stroke()?;
     Ok(())
+}
+
+/// One line of text, with `dots` in it if there is no room for all of it.
+pub fn write_line(
+    cr: &cairo::Context,
+    text: &str,
+    room: f64,
+    dots: pango::EllipsizeMode,
+    font: &str,
+    scale: f64,
+) -> pango::Layout {
+    let layout = pangocairo::functions::create_layout(cr);
+    pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * scale);
+    layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
+    layout.set_single_paragraph_mode(true);
+    // Pango panics at a NUL.
+    let text = text.chars().filter(|c| *c != '\0');
+    layout.set_text(&text.take(MAX_LINE).collect::<String>());
+    layout.set_ellipsize(dots);
+    layout.set_width(room.max(1.0) as i32 * pango::SCALE);
+    layout
 }
 
 /// It keeps its last picture while it goes away.
