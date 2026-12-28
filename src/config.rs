@@ -12,6 +12,7 @@ use std::str::FromStr;
 use anyhow::{Context, Error, Result, bail, ensure};
 use serde::{Deserialize, Deserializer, de};
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
+use smithay::utils::Transform;
 
 use crate::layout::Side;
 use crate::physics;
@@ -390,8 +391,40 @@ pub struct Output {
     pub mode: Option<Mode>,
     pub scale: Option<f64>,
     pub position: Option<[i32; 2]>,
+    pub transform: Option<Turn>,
     /// Instead of the one in the theme.
     pub wallpaper: Option<String>,
+}
+
+/// How a picture is turned, against the clock, and whether it is seen in a mirror first.
+/// These are the names that other compositors and programs use as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turn(pub Transform);
+
+const TURNS: [(&str, Transform); 8] = [
+    ("normal", Transform::Normal),
+    ("90", Transform::_90),
+    ("180", Transform::_180),
+    ("270", Transform::_270),
+    ("flipped", Transform::Flipped),
+    ("flipped-90", Transform::Flipped90),
+    ("flipped-180", Transform::Flipped180),
+    ("flipped-270", Transform::Flipped270),
+];
+
+impl FromStr for Turn {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let turn = TURNS.iter().find(|(name, _)| *name == s);
+        turn.map(|(_, transform)| Self(*transform))
+            .with_context(|| {
+                format!(
+                    "\"{s}\" is not one of {}",
+                    TURNS.map(|(name, _)| name).join(", ")
+                )
+            })
+    }
 }
 
 /// What a screen can be asked to show.
@@ -974,7 +1007,7 @@ macro_rules! deserialize_from_str {
         }
     )*};
 }
-deserialize_from_str!(Color, Mode, Modifier);
+deserialize_from_str!(Color, Mode, Modifier, Turn);
 
 impl Config {
     /// Reads the file at `path`, or the defaults if there is none.
@@ -1145,6 +1178,22 @@ mod tests {
         assert_eq!(example("# [output.eDP-1]").output.len(), 1);
         // Whether windows are soft with this is up to the tests of the physics.
         assert_ne!(example("# [physics]").physics, physics::Params::default());
+    }
+
+    #[test]
+    fn a_screen_can_be_turned() {
+        let transform = |text: &str| {
+            let text = format!("[output.DP-1]\ntransform = \"{text}\"");
+            let config: Result<Config, _> = toml::from_str(&text);
+            config.map(|config| config.output["DP-1"].transform.unwrap().0)
+        };
+        assert_eq!(transform("90").unwrap(), Transform::_90);
+        assert_eq!(transform("flipped-270").unwrap(), Transform::Flipped270);
+        let mistake = transform("45").unwrap_err().to_string();
+        assert!(
+            mistake.contains("normal, 90, 180, 270, flipped"),
+            "{mistake}"
+        );
     }
 
     #[test]

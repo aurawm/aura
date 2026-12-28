@@ -33,7 +33,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::Sta
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::{
-    Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size,
+    Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size, Transform,
 };
 use smithay::wayland::compositor::{SurfaceData, with_states};
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
@@ -85,8 +85,8 @@ pub struct App {
     /// `None` once the client is gone and only the picture is left.
     pub window: Option<Window>,
     pub picture: Picture,
-    /// The output it was told to draw for, and the scale of that.
-    draws_for: Option<(Output, f64)>,
+    /// The output it was told to draw for, the scale of that, and how it is turned.
+    draws_for: Option<(Output, f64, Transform)>,
     /// When it has asked for attention that it did not get yet.
     pub called_at: Option<f64>,
     /// How opaque a rule says it is.
@@ -953,7 +953,8 @@ impl Aura {
     fn announce_outputs(&mut self) {
         let outdated = |(id, app): (&WindowId, &App)| {
             let output = self.output_of(*id)?;
-            let now = (output.clone(), output.current_scale().fractional_scale());
+            let scale = output.current_scale().fractional_scale();
+            let now = (output.clone(), scale, output.current_transform());
             (app.draws_for.as_ref() != Some(&now)).then_some((*id, now))
         };
         let outdated: Vec<_> = self.apps.iter().filter_map(outdated).collect();

@@ -108,7 +108,8 @@ impl Captures {
         }
         // Programs count on hearing at once that the buffer on its way does not fit any more.
         // xdg-desktop-portal-wlr 0.8.4 would ask for a second picture before that.
-        let is_outdated = |view: &View| view.subject == *subject && view.extent.size != size;
+        let is_outdated =
+            |view: &View| view.subject == *subject && view.extent.buffer_size() != size;
         for request in (self.waiting).extract_if(.., |request| is_outdated(&request.view)) {
             request.frame.fail(FailureReason::BufferConstraints);
         }
@@ -272,11 +273,12 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Aura {
                 let Some((subject, extent)) = subject.zip(extent) else {
                     return object.stopped();
                 };
-                state.captures.describe_buffers(&object, extent.size);
+                let size = extent.buffer_size();
+                state.captures.describe_buffers(&object, size);
                 state.captures.sessions.push(Session {
                     object,
                     subject,
-                    size: extent.size,
+                    size,
                 });
             }
             Asked::CreatePointerCursorSession { session, .. } => {

@@ -162,6 +162,8 @@ workspace-fingers = 4
 # mode = "1920x1080@60"    # the refresh rate is optional
 # scale = 1.5              # how much larger than 1:1 everything is, from 0.5 to 8
 # position = [0, 0]        # top left corner next to the others, in scaled px
+# transform = "normal"     # "90", "180" or "270" for a screen that stands on its side or its
+#                          # head, and "flipped", "flipped-90" and so on for a mirror
 # wallpaper = "~/Pictures/hills.jpg"    # "" for none
 
 # Rules for where the windows of certain programs open, as many as you like. If

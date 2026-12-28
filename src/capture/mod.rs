@@ -43,7 +43,7 @@ use tracing::warn;
 use crate::backend::{Backend, Canvases};
 use crate::render::{Scene, SceneElement, surface_elements};
 use crate::shell::WindowId;
-use crate::state::Aura;
+use crate::state::{Aura, pixels};
 
 mod ext;
 mod wlr;
@@ -72,8 +72,18 @@ enum Subject {
 /// How large that is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Extent {
+    /// The way round one looks at it.
     size: Size<i32, Physical>,
     scale: f64,
+    /// How the screen is turned. Its pictures are as well, and programs know that.
+    turned: Transform,
+}
+
+impl Extent {
+    /// How large a buffer for all of it is.
+    fn buffer_size(&self) -> Size<i32, Physical> {
+        self.turned.transform_size(self.size)
+    }
 }
 
 /// What somebody wants to see.
@@ -128,13 +138,13 @@ impl Frame {
     }
 
     /// Says that the picture is there, and what is new in it.
-    fn finish(&self, changed: &[Rectangle<i32, Physical>], time: Duration) {
+    fn finish(&self, changed: &[Rectangle<i32, Physical>], turned: Transform, time: Duration) {
         let seconds = time.as_secs();
         let (high, low) = ((seconds >> 32) as u32, seconds as u32);
         let rects = changed.iter().map(|rect| (rect.loc, rect.size));
         match self {
             Self::Ext(frame) => {
-                frame.transform(wl_output::Transform::Normal);
+                frame.transform(wl_output::Transform::from(turned));
                 rects.for_each(|(at, size)| frame.damage(at.x, at.y, size.w, size.h));
                 frame.presentation_time(high, low, time.subsec_nanos());
                 frame.ready();
@@ -159,7 +169,7 @@ impl View {
         part: Option<[i32; 4]>,
         cursor: bool,
     ) -> Option<Self> {
-        let Extent { size, scale } = extent;
+        let Extent { size, scale, .. } = extent;
         let area = match part {
             Some([_, _, w, h]) if w <= 0 || h <= 0 => return None,
             Some([x, y, w, h]) => {
@@ -179,9 +189,20 @@ impl View {
         })
     }
 
+    /// How large a buffer for this is.
+    fn buffer_size(&self) -> Size<i32, Physical> {
+        self.extent.turned.transform_size(self.area.size)
+    }
+
+    /// Where a part of the area is in the buffer.
+    fn in_buffer(&self, mut part: Rectangle<i32, Physical>) -> Rectangle<i32, Physical> {
+        part = (part.intersection(Rectangle::from_size(self.area.size))).unwrap_or_default();
+        (self.extent.turned.invert()).transform_rect_in(part, &self.area.size)
+    }
+
     /// Whether a picture can go there.
     fn fits(&self, buffer: &WlBuffer) -> bool {
-        let (w, h) = (self.area.size.w, self.area.size.h);
+        let (w, h) = (self.buffer_size().w, self.buffer_size().h);
         if let Ok(dmabuf) = get_dmabuf(buffer) {
             let size = dmabuf.size();
             return dmabuf.format().code == Fourcc::Xrgb8888 && (size.w, size.h) == (w, h);
@@ -259,15 +280,19 @@ impl Aura {
             Subject::Window(id) => self.output_of(*id)?,
         };
         let scale = output.current_scale().fractional_scale();
-        let size = match subject {
-            // This would have to turn the picture if aura could rotate screens.
-            Subject::Screen(_) => output.current_mode()?.size,
+        let (size, turned) = match subject {
+            Subject::Screen(_) => (pixels(output)?, output.current_transform()),
             Subject::Window(id) => {
                 let window = self.apps.get(id)?.window.as_ref()?;
-                window.geometry().size.to_physical_precise_round(scale)
+                let size = window.geometry().size.to_physical_precise_round(scale);
+                (size, Transform::Normal)
             }
         };
-        (!size.is_empty()).then_some(Extent { size, scale })
+        (!size.is_empty()).then_some(Extent {
+            size,
+            scale,
+            turned,
+        })
     }
 
     /// Tells those who want to see a window by itself when it has another size or is gone.
@@ -279,7 +304,7 @@ impl Aura {
             .collect();
         for window in windows {
             match self.extent_of(&window) {
-                Some(extent) => self.captures.update_sessions(&window, extent.size),
+                Some(extent) => self.captures.update_sessions(&window, extent.buffer_size()),
                 None => self.captures.give_up(&window),
             }
         }
@@ -372,10 +397,13 @@ impl Aura {
         let drawn = fill(self.backend.renderer(), buffer, view, &elements, background)?;
         let changed = if request.on_change {
             changed
+                .into_iter()
+                .map(|part| view.in_buffer(part))
+                .collect()
         } else {
             Vec::new()
         };
-        self.announce_picture(&request.frame, changed, &drawn);
+        self.announce_picture(&request.frame, changed, view.extent.turned, &drawn);
         Ok(())
     }
 
@@ -384,6 +412,7 @@ impl Aura {
         &self,
         frame: &Frame,
         changed: Vec<Rectangle<i32, Physical>>,
+        turned: Transform,
         drawn: &SyncPoint,
     ) {
         let time = Duration::from(self.clock.now());
@@ -391,7 +420,7 @@ impl Aura {
             let (frame, changed) = (frame.clone(), changed.clone());
             let fence = Generic::new(fence, Interest::READ, Mode::OneShot);
             let source = self.event_loop.insert_source(fence, move |_, _, _| {
-                frame.finish(&changed, time);
+                frame.finish(&changed, turned, time);
                 Ok(PostAction::Remove)
             });
             match source {
@@ -401,7 +430,7 @@ impl Aura {
         }
         // Being interrupted only means that the picture may be a little early.
         let _ = drawn.wait();
-        frame.finish(&changed, time);
+        frame.finish(&changed, turned, time);
     }
 }
 
@@ -413,8 +442,8 @@ fn fill<E: RenderElement<GlesRenderer>>(
     elements: &[E],
     background: [f32; 4],
 ) -> Result<SyncPoint> {
-    let size = view.area.size;
-    let mut tracker = OutputDamageTracker::new(size, view.extent.scale, Transform::Normal);
+    let size = view.buffer_size();
+    let mut tracker = OutputDamageTracker::new(size, view.extent.scale, view.extent.turned);
     if let Ok(dmabuf) = get_dmabuf(buffer) {
         let mut dmabuf = dmabuf.clone();
         let mut target = renderer.bind(&mut dmabuf)?;

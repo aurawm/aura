@@ -254,6 +254,10 @@ than people, and there is no release.
 - **Ending by a signal**, in a window and in the virtual machine, with SIGTERM, SIGINT and
   SIGHUP: the log said so, the sockets were gone, and aura could start again at once. A
   signal that was to be ignored when aura was started, as with `nohup`, still was.
+- **Turned monitors**, in the virtual machine: windows, the overview, the list of windows, a
+  wallpaper and a locked screen looked the same as on a monitor that has this shape by itself.
+  Pictures by grim, and by a test program with both protocols, matched the screen for `90`,
+  `270` and `flipped-90`.
 - **Private windows**, in a window: a program took some 2,000 pictures while a private window
   was a tile, floated, had the whole screen, opened menus, was behind glass, shared a slot,
   changed workspaces and closed. Nothing of it was seen, while the user saw it. A program that
@@ -343,6 +347,7 @@ than people, and there is no release.
 - The lid of a real laptop, wlsunset and gammastep, wlopm, Flatpak, and wayvnc.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
+- Turned monitors on real hardware.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse

@@ -81,7 +81,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Aura {
             let extent = state.extent_of(&subject)?;
             View::new(manager.id(), subject, extent, part, cursor != 0)
         });
-        let size = view.as_ref().map(|view| view.area.size);
+        let size = view.as_ref().map(|view| view.buffer_size());
         let used = AtomicBool::new(false);
         let frame = data_init.init(frame, FrameData { view, used });
         let Some(size) = size else {

@@ -131,8 +131,8 @@ headings that have no entries for a release.
   "real"` under `[layout]` makes that the default. A launcher comes up in front of either.
   Keys do not move or resize a fullscreen window, nor the tiles that it hides.
 - Several monitors, which can be plugged in and out. Each one's mode, scale and
-  position can be configured. Programs hear about a new scale at once, and bars and
-  launchers close along with their monitor.
+  position can be configured, and whether it is turned or mirrored. Programs hear about
+  a new scale at once, and bars and launchers close along with their monitor.
 - Notifications, screen sharing and other services that D-Bus or systemd start find
   aura without any setup when it has the screen to itself.
 - Bars, launchers, wallpapers and notifications through the layer-shell protocol,

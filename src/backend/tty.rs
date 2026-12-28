@@ -41,7 +41,7 @@ use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_server::backend::GlobalId;
-use smithay::utils::{DeviceFd, Monotonic};
+use smithay::utils::{DeviceFd, Monotonic, Transform};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
 use smithay::wayland::presentation::Refresh;
 use smithay_drm_extras::drm_scanner::DrmScanner;
@@ -679,7 +679,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
     output.set_preferred(mode.into());
     output.change_current_state(
         Some(mode.into()),
-        None,
+        Some(config.transform.map_or(Transform::Normal, |turn| turn.0)),
         Some(Scale::Fractional(scale)),
         None,
     );
