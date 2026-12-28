@@ -236,6 +236,7 @@ mod tests {
         let times = config::Idle {
             lock_after: 300,
             screens_off_after: 360,
+            ..Default::default()
         };
         let expect = |idle_for, is_locked, is_dark, lock, darken, next| {
             let expected = Due { lock, darken, next };

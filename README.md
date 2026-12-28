@@ -193,6 +193,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   and switch it off when nobody has touched anything for so many seconds. Programs that
   show a video prevent that. For some, such as Firefox, that takes the file
   `resources/aura-portals.conf` from above. Programs such as swayidle work as well.
+- The screen is also locked before the computer goes to sleep, when you close a laptop for
+  example, and by `loginctl lock-session`. `lock-before-sleep = false` under `[idle]` turns
+  the first one off.
 - A lock is only as good as what is behind it. On a text console, start aura with
   `exec aura`, so that no shell is waiting there if aura ever crashes.
 - Screenshots are taken with programs like grim. This line under `[binds]` lets you

@@ -67,12 +67,24 @@ impl Default for Config {
     }
 }
 
-/// In seconds, 0 for never.
-#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Idle {
+    /// In seconds, 0 for never.
     pub lock_after: u32,
+    /// The same.
     pub screens_off_after: u32,
+    pub lock_before_sleep: bool,
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Self {
+            lock_after: 0,
+            screens_off_after: 0,
+            lock_before_sleep: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

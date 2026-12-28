@@ -38,6 +38,7 @@ simulation animates anything.
 | `keys` | Which program gets all keys, even those that something is bound to |
 | `switcher` | In which order windows were used, and the choice between them |
 | `idle` | How long nobody has touched anything, what follows from that, and what prevents it |
+| `sleep` | What logind says, and that the computer does not fall asleep before the screen is locked ([ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md)) |
 | `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |

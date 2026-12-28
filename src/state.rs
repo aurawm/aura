@@ -57,6 +57,7 @@ use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Picture, Stage};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
+use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
 use crate::switcher::Switcher;
 use crate::wallpaper::{Painted, Wallpaper};
@@ -149,6 +150,7 @@ pub struct Aura {
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
     pub idle: Idle,
+    pub sleep: Sleep,
     pub keys: Keys,
     pub switcher: Switcher,
 
@@ -305,6 +307,7 @@ impl Aura {
             docks: Vec::new(),
             watchers: Vec::new(),
             idle,
+            sleep: Sleep::default(),
             keys,
             switcher: Switcher::default(),
             seat,
@@ -714,6 +717,7 @@ impl Aura {
             layer_map_for_output(output).cleanup();
         }
         self.check_lock();
+        self.check_sleep();
         self.check_menu();
         self.check_switcher();
         self.update_keyboard_focus();

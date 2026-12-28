@@ -28,3 +28,5 @@
   than the screen and seen through a camera.
 - [ADR-0009](adr/0009-aura-listens-to-its-own-command.md) — scripts and bars talk to aura
   through its own command.
+- [ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md) — the computer sleeps
+  behind the lock.

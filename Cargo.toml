@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+gio = "0.21"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 pangocairo = "0.21"

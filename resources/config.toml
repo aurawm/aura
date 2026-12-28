@@ -29,6 +29,9 @@ autostart = []
 # another desktop neither happens.
 lock-after = 0
 screens-off-after = 0
+# Whether the "locker" locks the screen before the computer goes to sleep, for example
+# because a laptop is closed. The computer waits for that, but only for some seconds.
+lock-before-sleep = true
 
 [layout]
 # Space between tiles, and between tiles and the screen edges, in px.

@@ -38,6 +38,7 @@ mod remote;
 mod render;
 mod rules;
 mod shell;
+mod sleep;
 mod sound;
 mod state;
 mod switcher;
@@ -152,6 +153,10 @@ fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<(
     x11::start(&mut state);
     if matches!(state.backend, Backend::Tty(_)) {
         introduce(&state);
+        // In a window, that is up to the desktop around it.
+        if let Err(err) = sleep::listen(&mut state) {
+            warn!("the screen will not be locked before the computer sleeps: {err:#}");
+        }
     }
     for command in state.config.autostart.clone() {
         state.run(&command, &[]);

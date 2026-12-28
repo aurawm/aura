@@ -475,7 +475,9 @@ impl Aura {
             Action::Launcher => {
                 self.spawn_one_of("launcher", &self.config.launcher.clone(), LAUNCHERS);
             }
-            Action::Lock => self.spawn_one_of("locker", &self.config.locker.clone(), LOCKERS),
+            Action::Lock => {
+                self.start_locker();
+            }
             Action::Spawn(command) => self.spawn(&command),
             Action::Close => {
                 let app = focused.and_then(|id| self.apps.get(&id));
@@ -543,12 +545,17 @@ impl Aura {
         }
     }
 
-    /// `name` is what the configuration calls it.
-    fn spawn_one_of(&mut self, name: &str, configured: &str, candidates: &[&str]) {
+    /// Says whether there is a program that may lock the screen now.
+    pub fn start_locker(&mut self) -> bool {
+        self.spawn_one_of("locker", &self.config.locker.clone(), LOCKERS)
+    }
+
+    /// `name` is what the configuration calls it. Says whether there is anything to run.
+    fn spawn_one_of(&mut self, name: &str, configured: &str, candidates: &[&str]) -> bool {
         let installed = candidates
             .iter()
             .find(|command| command.split(' ').next().is_some_and(is_installed));
-        match (configured, installed) {
+        let command = match (configured, installed) {
             ("", None) => {
                 let known = candidates
                     .iter()
@@ -559,10 +566,13 @@ impl Aura {
                      be set as \"{name}\" in the configuration.",
                     known.join(", ")
                 ));
+                return false;
             }
-            ("", Some(command)) => self.spawn(command),
-            (command, _) => self.spawn(command),
-        }
+            ("", Some(command)) => command,
+            (command, _) => command,
+        };
+        self.spawn(command);
+        true
     }
 
     /// Runs a command that somebody has just asked for, so its window may take

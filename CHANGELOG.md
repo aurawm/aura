@@ -159,6 +159,10 @@ headings that have no entries for a release.
 - aura can lock the screen and switch the screens off when nobody has touched anything for a
   while, with `lock-after` and `screens-off-after` under `[idle]`, unless a program shows a
   video. `mod+shift+p` switches them off at once. swayidle and similar programs work, too.
+- The screen is locked before the computer goes to sleep, so that nobody finds an open
+  session when they open a closed laptop. The computer waits for that. It takes a program
+  that locks the screen, and `lock-before-sleep = false` under `[idle]` turns it off.
+  `loginctl lock-session` locks the screen as well.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it

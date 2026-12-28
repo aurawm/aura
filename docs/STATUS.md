@@ -208,6 +208,13 @@ than people, and there is no release.
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
   until then. A test program heard when it should, as swayidle would. Firefox kept the
   screen on for a video with sound while that could be seen, also with D-Bus and portals.
+- **Going to sleep**, in the virtual machine, with a stand-in for logind: the screen was
+  locked with swaylock before the computer slept, some 40 ms after it was to, also while it
+  was dark, on another console, with a window in the hand and after a locker had crashed. A
+  locker that is missing or does nothing held it up for five seconds and was reported. A bar
+  that locks the screen by itself and swaylock did not get in each other's way. aura ran on
+  without a system bus, without logind, and when the bus went away. The real logind accepted
+  what aura asks it for.
 - **Programs that get all keys**, in a window, with a test program.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
@@ -224,8 +231,8 @@ than people, and there is no release.
   `preserve_split` and `togglesplit` do.
 - Only whole monitors can be shared, not single windows, and nothing on the screen
   says that it is being shared.
-- Locking the screen needs a program for it. Nothing locks it before the computer goes to
-  sleep, unless a program such as swayidle does.
+- Locking the screen needs a program for it. If that takes longer than logind waits, usually
+  five seconds, the computer sleeps unlocked, and aura only says so afterwards.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - The windows of the scratchpad come and go together. None can be called by name.
@@ -266,7 +273,8 @@ than people, and there is no release.
 - What real programs look like while they are carried between monitors of different scale.
 - X11 games, Java programs, and dragging something from an X11 program to a Wayland
   one or back.
-- Locking the screen with gtklock or waylock, and before the computer sleeps.
+- Locking the screen with gtklock or waylock.
+- A computer that really goes to sleep, and elogind.
 - Sharing the screen with Chromium or OBS, and in a call over a network.
 - Long sessions. The longest so far took minutes.
 

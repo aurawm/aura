@@ -109,6 +109,7 @@ name = "aura"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gio",
  "image",
  "libc",
  "pangocairo",
