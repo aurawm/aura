@@ -111,6 +111,9 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        // It would complain about a full disk in the same place, and end aura because that
+        // fails as well.
+        .log_internal_errors(false)
         .init();
 
     let (config, mistake) = match Config::load(&config_path) {

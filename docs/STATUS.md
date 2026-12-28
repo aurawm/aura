@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-27
+Last reviewed: 2026-12-28
 
 ## Current State
 
@@ -215,6 +215,8 @@ than people, and there is no release.
   that locks the screen by itself and swaylock did not get in each other's way. aura ran on
   without a system bus, without logind, and when the bus went away. The real logind accepted
   what aura asks it for.
+- **A disk that is full.** With a log that cannot be written aura ended at once before, and
+  now it runs.
 - **Programs that get all keys**, in a window, with a test program.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.

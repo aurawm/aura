@@ -165,5 +165,6 @@ headings that have no entries for a release.
   `loginctl lock-session` locks the screen as well.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
+- aura goes on when it cannot write its log, for example because the disk is full.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.
