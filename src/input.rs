@@ -605,6 +605,7 @@ impl Aura {
                 let last = self.shell.last_workspace();
                 takes_cursor = last.is_some_and(|index| self.shell.switch_to(index));
             }
+            Action::MoveWorkspace(side) => takes_cursor = self.shell.move_workspace(side),
             Action::SendTo(index) => self.shell.send_to(index),
             Action::Scratchpad => {
                 self.shell.toggle_scratchpad();

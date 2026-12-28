@@ -1872,7 +1872,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(42), any) {
+        match (random(43), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1981,6 +1981,9 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
                 desk.shell.set_kin(ids);
             }
             (41, Some(id)) => desk.shell.toggle_sticky(id),
+            (42, _) if random(3) == 0 => {
+                desk.shell.move_workspace(sides[random(4)]);
+            }
             _ => desk.wait(0.05),
         }
 
@@ -3612,4 +3615,67 @@ fn a_sticky_window_belongs_to_its_screen() {
     desk.wait(2.0);
     assert_eq!(desk.slot(small.0), there);
     assert_eq!(desk.shell.windows[&small].cell.workspace, 7);
+}
+
+#[test]
+fn a_workspace_moves_to_the_screen_beside_and_the_user_with_it() {
+    let mut desk = two_screens(2);
+    let small = desk.open(Some(vec2(300.0, 200.0)));
+    let shown =
+        |desk: &Desk| -> Vec<_> { desk.shell.screens.iter().map(|s| s.workspace).collect() };
+    assert_eq!(shown(&desk), [0, 1]);
+    assert!(!desk.shell.move_workspace(Side::Left));
+    assert_eq!(shown(&desk), [0, 1]);
+
+    // Nothing else is in use, so the screen it leaves gets an empty one.
+    assert!(desk.shell.move_workspace(Side::Right));
+    desk.wait(2.0);
+    assert_eq!(shown(&desk), [2, 0]);
+    assert_eq!(desk.shell.active_screen(), 1);
+    desk.assert_at_rest();
+    let there = desk.shell.screens[1].area;
+    for window in desk.shell.windows.values() {
+        assert!(there.contains(window.slot.center()));
+    }
+    assert!(desk.shell.windows[&small].is_floating());
+
+    // Back there it takes the place of that, and the other screen shows what it had.
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    assert!(desk.shell.move_workspace(Side::Left));
+    assert_eq!(shown(&desk)[0], 0);
+    assert_eq!(desk.shell.active_screen(), 0);
+
+    // What the user had there before comes first.
+    desk.shell.switch_to(5);
+    desk.open(None);
+    desk.shell.switch_to(0);
+    assert!(desk.shell.move_workspace(Side::Right));
+    assert_eq!(shown(&desk), [5, 0]);
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn a_workspace_that_was_put_on_a_screen_stays_there() {
+    let mut desk = Desk::new(1);
+    desk.shell
+        .add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    let there = 5;
+    desk.shell.switch_to(there);
+    desk.open(None);
+    // It comes from B, but somebody has put it on C since.
+    desk.shell.remove_screen("B");
+    desk.shell
+        .add_screen("C".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
+    desk.shell.switch_to(there);
+    assert_eq!(desk.shell.active_screen(), 0);
+    assert!(desk.shell.move_workspace(Side::Right));
+    desk.shell.switch_to(8);
+    desk.shell
+        .add_screen("B".into(), Rect::new(2880.0, 0.0, 1280.0, 1024.0));
+    assert_eq!(
+        desk.shell.screens[desk.shell.workspaces[there].screen].name,
+        "C"
+    );
 }

@@ -1451,6 +1451,44 @@ impl Shell {
         self.arrange();
     }
 
+    /// Takes the workspace the user is on to the screen on a side, and the user with it.
+    /// Says whether there is one.
+    pub fn move_workspace(&mut self, side: Side) -> bool {
+        let from = self.active_screen;
+        let to = match self.screens.is_empty() {
+            true => None,
+            false => self.screen_beside(from, side),
+        };
+        let index = self.active_workspace();
+        let Some((to, next)) = to.zip(self.next_on(from)) else {
+            return false;
+        };
+        self.bring(next);
+        self.active_screen = to;
+        self.bring(index);
+        // Whoever puts it somewhere wants it there, and not where it came from once.
+        self.workspaces[index].home = None;
+        true
+    }
+
+    /// What a screen shows once its workspace is gone: what was there before, or else
+    /// something that is in use, or else an empty one.
+    fn next_on(&self, screen: usize) -> Option<usize> {
+        let rank = |index: &usize| {
+            let workspace = self.workspace(*index);
+            match workspace.screen == screen && !workspace.is_empty {
+                true if self.last_workspace == Some(*index) => 0,
+                true => 1,
+                false => 2,
+            }
+        };
+        let is_free = |index: &usize| {
+            let workspace = self.workspace(*index);
+            !workspace.is_shown && (workspace.is_empty || workspace.screen == screen)
+        };
+        (0..WORKSPACES).filter(is_free).min_by_key(rank)
+    }
+
     /// Focuses a window wherever it is, going to another cell or workspace if need be.
     /// Says whether the user is on another screen now.
     pub fn show(&mut self, id: WindowId) -> bool {

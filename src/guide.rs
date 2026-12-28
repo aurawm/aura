@@ -173,6 +173,7 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::WorkspaceBeside { back: false } => (18, "go to the next workspace in use"),
         Action::WorkspaceBeside { back: true } => (19, "go to the previous workspace in use"),
         Action::LastWorkspace => (20, "go back to the last workspace"),
+        Action::MoveWorkspace(_) => (20, "take the workspace to the monitor on that side"),
         Action::Look(_) => (21, "go to another screen of the workspace"),
         Action::Overview => (22, "see all nine screens of the workspace"),
         Action::Scratchpad => (23, "bring the scratchpad, or put it away"),

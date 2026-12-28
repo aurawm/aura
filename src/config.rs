@@ -530,6 +530,8 @@ pub enum Action {
     },
     /// The one that was used before this one.
     LastWorkspace,
+    /// Takes the one that is shown to the monitor on that side.
+    MoveWorkspace(Side),
     SendTo(usize),
     /// Brings the windows of the scratchpad, or puts them away.
     Scratchpad,
@@ -602,6 +604,7 @@ impl FromStr for Action {
             "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
             "look" => return Ok(Self::Look(side()?)),
+            "move-workspace" => return Ok(Self::MoveWorkspace(side()?)),
             "workspace" => {
                 return Ok(match argument {
                     Some("next") => Self::WorkspaceBeside { back: false },

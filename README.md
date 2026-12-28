@@ -96,6 +96,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+1` to `0` | show one of ten workspaces, with `shift` send the window there |
 | `mod+page down`, `page up` | go to the next workspace that has a window, or the previous one |
 | `mod+b` | go back to the last workspace |
+| `mod+alt` + arrows | take the workspace to the monitor on that side |
 | `mod+s` | bring what is in the scratchpad, or put it away; with `shift` put the window there |
 | `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
 | `mod+o` | see all nine: click one to go there, drag a window to another |

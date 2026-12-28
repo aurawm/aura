@@ -310,7 +310,7 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>,
 # resize <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>,
-# look <side>, workspace next, workspace previous, workspace last,
+# look <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
 # scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
 # switch-window, switch-window back, show-urgent, show-keys, take-keys, screens-off,
 # show-window <number>, reload, quit, none. A side is left, right, up or down.
@@ -326,6 +326,7 @@ bounce = 0.0
 #
 # "workspace next" and "workspace previous" go through the workspaces of this screen that
 # have a window. "workspace last" goes back to the one that you were on before.
+# "move-workspace" takes the one you are on to the screen on that side.
 #
 # "toggle-sticky" keeps a window in view: it floats, and comes along to whatever workspace
 # or cell its screen shows. The same key leaves it where it is by then.
@@ -461,6 +462,11 @@ bounce = 0.0
 "mod+page_down" = "workspace next"
 "mod+page_up" = "workspace previous"
 "mod+b" = "workspace last"
+
+"mod+alt+left" = "move-workspace left"
+"mod+alt+down" = "move-workspace down"
+"mod+alt+up" = "move-workspace up"
+"mod+alt+right" = "move-workspace right"
 
 "mod+s" = "scratchpad"
 "mod+shift+s" = "send-to scratchpad"
