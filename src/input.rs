@@ -864,6 +864,7 @@ impl Aura {
         let location = Point::from(to);
         let under = self.under(location);
         self.follow(&under, to);
+        self.linger(&under);
         self.point_at(location, &under, time);
         self.carry_attached(under.surface, location, time);
         self.needs_redraw |=

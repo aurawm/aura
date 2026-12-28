@@ -90,6 +90,7 @@ use crate::gamma;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
+use crate::linger::Linger;
 use crate::mouse;
 use crate::power;
 use crate::rules::Rule;
@@ -1061,12 +1062,14 @@ impl ClientDndGrabHandler for Aura {
         self.tear_offs.start(source.as_ref());
         self.pick_up_attached();
         self.drag_icon = icon;
+        self.linger.is_on = true;
         self.needs_redraw = true;
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
         self.end_tear_off();
         self.drag_icon = None;
+        self.linger = Linger::default();
         self.needs_redraw = true;
     }
 }

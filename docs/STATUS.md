@@ -322,8 +322,7 @@ than people, and there is no release.
 - Only windows that were in the hand make a sound, because the others are moved
   without an impact.
 - A slot with tabs cannot be carried as a whole, only one window at a time. Floating
-  windows cannot have tabs. Something dragged from one program to another does not
-  bring a tab to the front.
+  windows cannot have tabs.
 - Only the monitors of one GPU are used. There is no variable refresh rate or HDR.
 - When a window shrinks, its old picture can stick out for a frame or two.
 

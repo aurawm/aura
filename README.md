@@ -176,6 +176,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `"mod+t" = "scratchpad notes kitty --class notes"`.
 - Pull a tab out of a browser such as Chromium, and it is a window in your hand that you can
   drop or throw. To put it into another window of that browser, hold it over the tabs there.
+- Hold something that you drag, such as a file, over a tab for a moment, and that tab comes to
+  the front.
 - A tile that you hold over the middle of another one for half a second makes that one
   darker: let go now, and both share the place, with a tab for each. If you let go
   earlier, or elsewhere, it is divided. Windows that have tabs already do not make you

@@ -191,6 +191,7 @@ headings that have no entries for a release.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
 - `mod+shift+/` shows what all the keys do, as they are configured.
+- Hold something that you drag over a tab, and that comes to the front.
 - GTK programs that would draw a title bar only because nobody else does, such as Thunar,
   leave it out.
 - If the session ends or somebody stops aura with a signal, it closes everything as it does

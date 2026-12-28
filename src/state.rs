@@ -56,6 +56,7 @@ use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_sc
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::keys::Keys;
+use crate::linger::Linger;
 use crate::listing::Listing;
 use crate::lock::Lock;
 use crate::notices::Notices;
@@ -194,6 +195,7 @@ pub struct Aura {
     sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
+    pub linger: Linger,
     pub tear_offs: TearOffs,
     /// The menu that is open, if it holds on to the keyboard and the pointer.
     pub menu: Option<Menu>,
@@ -363,6 +365,7 @@ impl Aura {
             keyboard,
             pointer,
             drag_icon: None,
+            linger: Linger::default(),
             tear_offs: TearOffs::default(),
             menu: None,
             focused_layer: None,

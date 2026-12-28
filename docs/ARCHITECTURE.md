@@ -38,6 +38,7 @@ simulation animates anything.
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |
 | `power` | Which programs switch single screens off and on, or want to know about it |
+| `linger` | How long something dragged has been over a tab that is hidden |
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
 | `browse` | What fingers on a touchpad mean that change the workspace or open the overview |
@@ -65,7 +66,8 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `browse`, `tear_off`, `bars`, `docks`, `leash`, `switcher`, `attention` and `state` change it.
+  `grabs`, `browse`, `tear_off`, `linger`, `bars`, `docks`, `leash`, `switcher`, `attention` and
+  `state` change it.
   What `remote` is asked for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it
   as always. Whatever draws or passes on input has to ask `Aura::lock` first. Bindings

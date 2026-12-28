@@ -36,6 +36,7 @@ mod input;
 mod keys;
 mod layout;
 mod leash;
+mod linger;
 mod listing;
 mod lock;
 mod mouse;
