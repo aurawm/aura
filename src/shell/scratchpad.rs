@@ -131,6 +131,7 @@ impl Shell {
         window.floating = floating;
         window.from_scratchpad = true;
         window.has_own_key = false;
+        window.sticky = false;
         self.attach(id, self.view(SCRATCHPAD), None);
     }
 

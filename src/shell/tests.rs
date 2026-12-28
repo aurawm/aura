@@ -1872,7 +1872,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(41), any) {
+        match (random(42), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1980,6 +1980,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
                 (desk.shell).open_in_hand(cell, size, floats, held_at, point, desk.now);
                 desk.shell.set_kin(ids);
             }
+            (41, Some(id)) => desk.shell.toggle_sticky(id),
             _ => desk.wait(0.05),
         }
 
@@ -1994,6 +1995,15 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             let expected = window.floating.is_none() && window.closing.is_none() && !carried;
             assert_eq!(trees, usize::from(expected), "step {step}: {id:?}");
             assert!(shell.body(*id).is_some(), "step {step}: {id:?}");
+            if window.sticky && window.closing.is_none() && !carried {
+                assert!(window.is_floating(), "step {step}: {id:?}");
+                let screen = shell
+                    .screens
+                    .get(shell.workspaces[window.cell.workspace].screen);
+                let is_there = screen.is_none_or(|s| shell.view(s.workspace) == window.cell);
+                let is_free = shell.is_fullscreen(*id) || shell.is_dragging(*id);
+                assert!(is_there || is_free, "step {step}: {id:?} was left behind");
+            }
             let focusable = CellId::all()
                 .filter(|cell| shell.cells[*cell].focus.contains(id))
                 .count();
@@ -3473,4 +3483,133 @@ fn a_tile_can_be_called_by_its_key_as_well() {
     desk.shell.stow(WindowId(1));
     desk.shell.show(WindowId(2));
     assert_eq!((desk.shown(), desk.slot(2)), (vec![2], place));
+}
+
+/// Two screens side by side, and the user on the left one.
+fn two_screens(windows: usize) -> Desk {
+    let mut desk = Desk::new(windows);
+    let area = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), area);
+    desk.wait(2.0);
+    desk
+}
+
+#[test]
+fn a_sticky_window_stays_in_view_wherever_the_user_goes() {
+    let mut desk = Desk::new(2);
+    let small = desk.open(Some(vec2(300.0, 200.0)));
+    desk.wait(2.0);
+    desk.shell.toggle_sticky(small);
+    let place = desk.slot(small.0);
+    let is_still = |desk: &mut Desk, what| {
+        for _ in 0..30 {
+            desk.wait(0.05);
+            let seen = desk.shell.camera_of(small).show_rect(desk.seen(small.0));
+            assert!(
+                (seen.min() - place.min()).length() < 1e-6,
+                "{what}: {seen:?}"
+            );
+            assert!(desk.shell.is_around(small), "{what}");
+        }
+        desk.assert_at_rest();
+        assert_eq!(desk.slot(small.0), place, "{what}");
+    };
+    desk.shell.switch_to(4);
+    is_still(&mut desk, "another workspace");
+    // It is not in the way of what is there.
+    let tile = desk.open(None);
+    desk.wait(2.0);
+    desk.shell.switch_to(0);
+    assert_ne!(desk.shell.focused(), Some(small));
+    desk.shell.switch_to(4);
+    assert_eq!(desk.shell.focused(), Some(tile));
+    desk.shell.look_side(Side::Right);
+    is_still(&mut desk, "another cell");
+    // It is all there is, so somebody can type into it.
+    assert_eq!(desk.shell.focused(), Some(small));
+
+    // Fingers pull at everything else.
+    desk.shell.scroll(vec2(200.0, 0.0) * PULL, desk.now);
+    let seen = desk.shell.camera_of(small).show_rect(desk.seen(small.0));
+    assert!((seen.min() - place.min()).length() < 1e-6, "{seen:?}");
+    desk.shell.end_scroll(desk.now);
+    is_still(&mut desk, "fingers");
+
+    desk.shell.toggle_sticky(small);
+    assert!(!desk.shell.is_sticky(small));
+    is_still(&mut desk, "not sticky any more");
+    desk.shell.switch_to(0);
+    desk.wait(2.0);
+    assert!(!desk.shell.windows[&small].visible);
+}
+
+#[test]
+fn a_sticky_window_is_one_that_floats() {
+    let mut desk = Desk::new(2);
+    let tile = WindowId(1);
+    desk.shell.toggle_sticky(tile);
+    desk.wait(2.0);
+    assert!(desk.shell.is_sticky(tile) && desk.shell.windows[&tile].is_floating());
+    desk.assert_at_rest();
+    // As a tile it has a place of its own again.
+    desk.shell.toggle_floating(tile);
+    assert!(!desk.shell.is_sticky(tile));
+    // Neither does one that was sent away come back.
+    desk.shell.toggle_sticky(tile);
+    desk.shell.focus(tile);
+    desk.shell.send_to(3);
+    desk.shell.switch_to(5);
+    desk.wait(2.0);
+    assert_eq!(desk.shell.windows[&tile].cell.workspace, 3);
+    desk.shell.show(tile);
+    desk.shell.toggle_sticky(tile);
+    desk.shell.stow(tile);
+    assert!(desk.shell.is_stowed(tile) && !desk.shell.is_sticky(tile));
+}
+
+#[test]
+fn a_sticky_window_that_is_fullscreen_waits_where_it_is() {
+    let mut desk = Desk::new(1);
+    let video = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.toggle_sticky(video);
+    let place = desk.slot(video.0);
+    for kind in [Pseudo, Real] {
+        desk.shell.set_fullscreen(video, Some(kind));
+        desk.shell.switch_to(1);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.windows[&video].cell.workspace, 0, "{kind:?}");
+        assert!(!desk.shell.is_around(video), "{kind:?}");
+        desk.shell.switch_to(0);
+        desk.shell.set_fullscreen(video, None);
+        desk.shell.switch_to(1);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.windows[&video].cell.workspace, 1, "{kind:?}");
+        assert_eq!(desk.slot(video.0), place, "{kind:?}");
+        desk.shell.switch_to(0);
+    }
+}
+
+#[test]
+fn a_sticky_window_belongs_to_its_screen() {
+    let mut desk = two_screens(1);
+    let small = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.toggle_sticky(small);
+    let place = desk.slot(small.0);
+    // The other screen goes its own way.
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    desk.shell.switch_to(6);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(small.0), place);
+    // The hand takes it over there, and from then on it stays there.
+    desk.grab(small.0, vec2(0.5, 0.5));
+    desk.move_to(vec2(2200.0, 500.0), 0.2);
+    desk.wait(0.3);
+    desk.shell.end_drag(desk.now);
+    desk.wait(2.0);
+    let there = desk.slot(small.0);
+    assert!(desk.shell.screens[1].area.contains(there.center()));
+    desk.shell.switch_to(7);
+    desk.wait(2.0);
+    assert_eq!(desk.slot(small.0), there);
+    assert_eq!(desk.shell.windows[&small].cell.workspace, 7);
 }

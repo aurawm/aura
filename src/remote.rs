@@ -137,6 +137,8 @@ struct WindowReport {
     place: Place,
     is_focused: bool,
     is_floating: bool,
+    /// Whether it stays in view, whatever its screen shows.
+    is_sticky: bool,
     is_urgent: bool,
     fullscreen: Option<&'static str>,
 }
@@ -311,6 +313,7 @@ impl Aura {
                 place: shell.place_in_cell(*id).into(),
                 is_focused: shell.focused() == Some(*id),
                 is_floating: window.is_floating(),
+                is_sticky: shell.is_sticky(*id),
                 is_urgent: app.is_urgent(),
                 fullscreen: shell.fullscreen_kind(*id).map(|kind| match kind {
                     FullscreenKind::Pseudo => "pseudo",

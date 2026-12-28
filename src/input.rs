@@ -577,6 +577,11 @@ impl Aura {
                     self.shell.toggle_floating(id);
                 }
             }
+            Action::ToggleSticky => {
+                if let Some(id) = focused {
+                    self.shell.toggle_sticky(id);
+                }
+            }
             Action::ToggleFullscreen(kind) => {
                 if let Some(id) = focused {
                     let kind = kind.unwrap_or(self.config.layout.fullscreen);

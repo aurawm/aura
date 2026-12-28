@@ -178,6 +178,7 @@ workspace-fingers = 4
 # floating = true          # false makes a tile of it. The rest is for true only:
 # size = [480, 270]        # in px
 # position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
+# sticky = true            # it stays in view on every workspace of its screen
 #
 # A rule does not take you to another workspace. A program that you have started
 # with a key or a launcher does, if it opens there within ten seconds and is not
@@ -305,12 +306,12 @@ bounce = 0.0
 #                    have a wheel
 #
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
-# toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
-# join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# workspace next, workspace previous, workspace last, scratchpad, send-to scratchpad,
-# scratchpad <program> [<command>], overview, switch-window, switch-window back,
-# show-urgent, show-keys, take-keys, screens-off, show-window <number>, reload, quit,
-# none. A side is left, right, up or down.
+# toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>,
+# resize <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>,
+# look <side>, workspace next, workspace previous, workspace last,
+# scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
+# switch-window, switch-window back, show-urgent, show-keys, take-keys, screens-off,
+# show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -323,6 +324,9 @@ bounce = 0.0
 #
 # "workspace next" and "workspace previous" go through the workspaces of this screen that
 # have a window. "workspace last" goes back to the one that you were on before.
+#
+# "toggle-sticky" keeps a window in view: it floats, and comes along to whatever workspace
+# or cell its screen shows. The same key leaves it where it is by then.
 #
 # "send-to scratchpad" puts the focused window away. "scratchpad" brings everything from
 # there in front of whatever you are looking at, and puts it away again. These windows
@@ -382,6 +386,7 @@ bounce = 0.0
 "mod+d" = "launcher"
 "mod+q" = "close"
 "mod+space" = "toggle-floating"
+"mod+p" = "toggle-sticky"
 "mod+v" = "toggle-split"
 "mod+f" = "toggle-fullscreen"
 "mod+shift+f" = "toggle-fullscreen real"

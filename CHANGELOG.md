@@ -110,6 +110,8 @@ headings that have no entries for a release.
   browser to put it there.
 - `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and live
   pictures show all windows, the last used one first. The arrow keys and the mouse choose one.
+- A window can stay in view: it floats and comes along to every workspace and cell that its
+  screen shows, with `mod+p` or `sticky = true` in a rule.
 - A window that floats again gets back the size and place it had when it floated last.
 - A dialog opens in front of the window it belongs to, and leaves that one fullscreen if it
   was.

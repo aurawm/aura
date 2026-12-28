@@ -295,6 +295,8 @@ pub struct Plan {
     pub spot: Spot,
     /// How opaque it is, if not like the others.
     pub opacity: Option<f64>,
+    /// Whether it stays in view, whatever its screen shows.
+    pub sticky: bool,
     /// Whether somebody has pressed its key in the scratchpad.
     pub is_summoned: bool,
 }
@@ -355,6 +357,7 @@ impl Aura {
                 (None, None) => Spot::MIDDLE,
             },
             opacity: rule.opacity,
+            sticky: rule.sticky == Some(true) && !is_summoned,
             is_summoned,
         }
     }

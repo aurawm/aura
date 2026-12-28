@@ -529,6 +529,9 @@ impl Aura {
             self.summoned = None;
             self.shell.give_own_key(id);
         }
+        if plan.sticky {
+            self.shell.make_sticky(id);
+        }
         let is_elsewhere = is_awaited && self.shell.show(id);
         self.enter(id, window, plan.opacity);
         if is_awaited {

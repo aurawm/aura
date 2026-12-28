@@ -511,6 +511,8 @@ pub enum Action {
     Spawn(String),
     Close,
     ToggleFloating,
+    /// Has the focused window stay in view, or not any more.
+    ToggleSticky,
     /// As configured, unless it says which kind.
     ToggleFullscreen(Option<FullscreenKind>),
     ToggleSplit,
@@ -637,6 +639,7 @@ impl FromStr for Action {
             "lock" => Self::Lock,
             "close" => Self::Close,
             "toggle-floating" => Self::ToggleFloating,
+            "toggle-sticky" => Self::ToggleSticky,
             "toggle-split" => Self::ToggleSplit,
             "next-tab" => Self::NextTab,
             "previous-tab" => Self::PreviousTab,

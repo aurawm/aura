@@ -19,6 +19,7 @@ mod drag;
 mod resize;
 mod scratchpad;
 mod slide;
+mod sticky;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -92,6 +93,8 @@ pub struct Window {
     from_scratchpad: bool,
     /// Whether it does so by itself, because there is a key for this one.
     has_own_key: bool,
+    /// Whether it stays in view, whatever cell and workspace its screen shows.
+    sticky: bool,
     /// Where it was floating before it had to fit on a screen of another size.
     before: Option<Before>,
     slot: Rect,
@@ -902,6 +905,7 @@ impl Shell {
                 floated: None,
                 from_scratchpad: false,
                 has_own_key: false,
+                sticky: false,
                 before: None,
                 slot,
                 tabs: Vec::new(),
@@ -1271,6 +1275,7 @@ impl Shell {
         let window = self.known(id);
         (window.floating, window.floated) = (floating, floated);
         window.from_scratchpad &= floating.is_some();
+        window.sticky &= floating.is_some();
         self.focus(id);
         self.arrange();
     }
@@ -1479,7 +1484,8 @@ impl Shell {
         }
         let floating = self.windows[&id].floating;
         self.leave(id);
-        self.known(id).from_scratchpad = false;
+        let window = self.known(id);
+        (window.from_scratchpad, window.sticky) = (false, false);
         let to = self.workspace(index);
         if to.is_empty && !to.is_shown {
             // As in Hyprland, where it only comes into being now. So it is on this screen.
@@ -1525,6 +1531,7 @@ impl Shell {
 
     /// Works out the slot of every window and sends the bodies there.
     fn arrange(&mut self) {
+        self.take_along();
         for cell in CellId::all() {
             self.arrange_cell(cell);
         }

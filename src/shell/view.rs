@@ -241,7 +241,11 @@ impl Shell {
     /// Whether some of a window may be seen right now, if it is not a tab behind another
     /// one. That includes one that has just left.
     pub fn is_around(&self, id: WindowId) -> bool {
-        let is_near = |window: &Window| window.leaving || self.is_in_sight(window.cell);
+        let is_near = |window: &Window| {
+            window.leaving
+                || window.sticky && self.is_shown(window.cell.workspace)
+                || self.is_in_sight(window.cell)
+        };
         self.windows.get(&id).is_some_and(is_near)
     }
 
@@ -341,7 +345,7 @@ impl Shell {
     }
 
     /// `far` is 0 for a single cell and 1 for all of them.
-    fn camera_at(&self, workspace: usize, looks_at: Vec2, far: f64) -> Camera {
+    pub(super) fn camera_at(&self, workspace: usize, looks_at: Vec2, far: f64) -> Camera {
         let Some(screen) = self.screens.get(self.workspaces[workspace].screen) else {
             return Camera::PLAIN;
         };
@@ -380,6 +384,11 @@ impl Shell {
     pub fn camera_of(&self, id: WindowId) -> Camera {
         if let Some(drag) = self.drag.as_ref().filter(|drag| drag.id == id) {
             return self.camera_in_hand(drag.cursor());
+        }
+        if let Some(window) = self.windows.get(&id).filter(|window| window.sticky)
+            && !self.is_fullscreen(id)
+        {
+            return self.sticky_camera(window.cell.workspace);
         }
         let cell = match id {
             LANDING_SPOT => self.previewed().map(|target| target.cell),
@@ -469,7 +478,7 @@ impl Shell {
         if is_shown {
             let way = (last.place() - cell.place()).scale(self.pitch(index));
             let ids = |(id, window): (&WindowId, &Window)| {
-                (window.cell.workspace == index).then_some(*id)
+                (window.cell.workspace == index && !window.sticky).then_some(*id)
             };
             let mut ids: Vec<_> = self.windows.iter().filter_map(ids).collect();
             for id in &ids {

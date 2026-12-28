@@ -24,6 +24,8 @@ pub struct Rule {
     pub position: Option<[f64; 2]>,
     /// Of what is in it, with the focus as well as without.
     pub opacity: Option<f64>,
+    /// Whether it stays in view, whatever its screen shows.
+    pub sticky: Option<bool>,
 }
 
 impl Rule {
@@ -47,6 +49,7 @@ impl Rule {
             size: rule.size.or(all.size),
             position: rule.position.or(all.position),
             opacity: rule.opacity.or(all.opacity),
+            sticky: rule.sticky.or(all.sticky),
         })
     }
 
@@ -56,6 +59,8 @@ impl Rule {
             Some("needs an app-id or a title to say which windows it is for")
         } else if self.floating != Some(true) && (self.size.is_some() || self.position.is_some()) {
             Some("needs floating = true, because tiles have no size or position of their own")
+        } else if self.floating != Some(true) && self.sticky == Some(true) {
+            Some("needs floating = true, because tiles stay in their cell")
         } else if !self.position.iter().flatten().all(is_share) {
             Some("has a position that is not from 0 to 1")
         } else if !self.opacity.iter().all(is_share) {

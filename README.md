@@ -90,6 +90,7 @@ sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/au
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge, for as long as you hold it |
 | `mod+v` | put two tiles above each other instead of side by side, or back |
 | `mod+space`, `mod+q` | float, close |
+| `mod+p` | keep the window in view on every workspace, or leave it where it is |
 | `mod+f` | fill the screen, but keep bars, margin and border |
 | `mod+shift+f` | give the window the whole screen |
 | `mod+1` to `0` | show one of ten workspaces, with `shift` send the window there |
@@ -189,9 +190,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Bars, launchers, notifications and menus are frosted glass as well where they are
   transparent, so give them a translucent background, such as `rgba(0, 0, 0, 0.3)` in the
   style of waybar or wofi. `frosted-panels = false` leaves what is behind them sharp.
-- Programs can have a workspace of their own, float in a corner, or stay opaque without
-  the focus, which is good for videos. See `[[rule]]` in the configuration, and the log for
-  how a program calls itself.
+- Programs can have a workspace of their own, float in a corner, stay in view on every
+  workspace, or stay opaque without the focus, which is good for videos. See `[[rule]]` in
+  the configuration, and the log for how a program calls itself.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

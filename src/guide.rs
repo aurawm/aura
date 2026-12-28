@@ -157,6 +157,7 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::Resize(_) => (5, "move the edge of the window, while held"),
         Action::ToggleSplit => (6, "put two tiles above or beside each other"),
         Action::ToggleFloating => (7, "let the window float, or make it a tile"),
+        Action::ToggleSticky => (7, "keep the window in view everywhere, or not"),
         Action::ToggleFullscreen(kind) => match kind.unwrap_or(fullscreen) {
             FullscreenKind::Pseudo => (8, "fill the screen, except for bars"),
             FullscreenKind::Real => (9, "give the window the whole screen"),
