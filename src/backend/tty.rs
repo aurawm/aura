@@ -9,18 +9,20 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use smithay::backend::SwapBuffersError;
-use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::{Format, Fourcc};
+use smithay::backend::allocator::format::get_opaque;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement, RenderFrameError};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{
-    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime,
+    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode,
 };
 use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::damage::Error as DamageError;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::session::libseat::{LibSeatSession, LibSeatSessionNotifier};
@@ -34,15 +36,18 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::drm::control::{Mode as DrmMode, ModeTypeFlags, connector, crtc};
 use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_server::backend::GlobalId;
 use smithay::utils::{DeviceFd, Monotonic};
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
 use smithay::wayland::presentation::Refresh;
 use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
 use crate::config;
 use crate::render::{Scene, SceneElement};
+use crate::shell::WindowId;
 use crate::state::{Aura, area};
 use crate::switcher::Turn;
 
@@ -52,10 +57,11 @@ type Manager = DrmOutputManager<Allocator, Exporter, FrameKind, DrmDeviceFd>;
 type Surface = DrmOutput<Allocator, Exporter, FrameKind, DrmDeviceFd>;
 
 const FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
-/// Windows and the cursor may go to the screen without being copied. Overlay
-/// planes are left alone, too many drivers get them wrong.
+/// Windows and the cursor may go to the screen without being copied, whatever format they
+/// have: whether the screen can show it is asked each time. Overlay planes are left alone,
+/// too many drivers get them wrong.
 const PLANES: FrameFlags =
-    FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT.union(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+    FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY.union(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
 /// Screens with at least this many px per inch get a scale of 2 on their own.
 const DENSE: f64 = 192.0;
 /// How long to wait before drawing again if it keeps failing.
@@ -67,6 +73,8 @@ pub struct Tty {
     // Dropped in this order: the screens need the device, and the device needs
     // the session to give the screens back.
     monitors: Vec<Monitor>,
+    /// What draws, as programs know it.
+    gpu: Option<DrmNode>,
     /// Whether the screens are switched off for as long as nobody is there.
     is_dark: bool,
     is_lid_closed: bool,
@@ -98,6 +106,15 @@ struct Monitor {
     /// Whether that frame, or the one on its way, shows more than the lock.
     shows_session: bool,
     failing: bool,
+    /// The window that covers all of it, and which buffers its program should use so that the
+    /// screen can show them without a copy. Those that are fastest for drawing often do not
+    /// suit the screen.
+    covering: Option<WindowId>,
+    direct: Option<DmabufFeedback>,
+    /// Whether that window was shown without a copy already.
+    is_direct: bool,
+    /// Whether that has failed, although the screen had promised it would work.
+    has_to_copy: bool,
     /// Who wants to know when the last frame can be seen. If it is the same as the one
     /// before, that is at the next refresh.
     feedback: Option<OutputPresentationFeedback>,
@@ -167,8 +184,12 @@ impl Monitor {
         background: [f32; 4],
         kind: FrameKind,
     ) -> Result<bool, SwapBuffersError> {
+        let planes = match self.has_to_copy {
+            true => FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT,
+            false => PLANES,
+        };
         let frame = (self.surface)
-            .render_frame(renderer, scene.elements(), background, PLANES)
+            .render_frame(renderer, scene.elements(), background, planes)
             .map_err(|err| match err {
                 RenderFrameError::PrepareFrame(err) => err.into(),
                 RenderFrameError::RenderFrame(DamageError::Rendering(err)) => err.into(),
@@ -176,6 +197,11 @@ impl Monitor {
             })?;
         if frame.is_empty {
             return Ok(false);
+        }
+        let is_direct = matches!(frame.primary_element, PrimaryPlaneElement::Element(_));
+        if is_direct && !self.is_direct {
+            info!("{} shows a window without copying it", self.output.name());
+            self.is_direct = true;
         }
         if frame.needs_sync()
             && let PrimaryPlaneElement::Swapchain(picture) = &frame.primary_element
@@ -216,7 +242,7 @@ impl Tty {
         if device.as_ref().is_none_or(EGLDevice::is_software) {
             warn!("drawing without the help of a GPU, which is slow");
         }
-        let node = device.and_then(|device| device.try_get_render_node().ok().flatten());
+        let gpu = device.and_then(|device| device.try_get_render_node().ok().flatten());
         let context = EGLContext::new_with_priority(&display, ContextPriority::High)
             .context("cannot use the GPU for drawing")?;
         // SAFETY: the context was just created and is not used anywhere else.
@@ -227,7 +253,7 @@ impl Tty {
         let manager = Manager::new(
             drm,
             GbmAllocator::new(gbm.clone(), usage),
-            GbmFramebufferExporter::new(gbm.clone(), node),
+            GbmFramebufferExporter::new(gbm.clone(), gpu),
             Some(gbm),
             FORMATS,
             formats.iter().copied(),
@@ -248,6 +274,7 @@ impl Tty {
         let tty = Self {
             watching: None,
             monitors: Vec::new(),
+            gpu,
             is_dark: false,
             is_lid_closed: false,
             manager,
@@ -361,6 +388,15 @@ impl Tty {
     /// Says whether that is new.
     pub fn set_lid(&mut self, is_closed: bool) -> bool {
         std::mem::replace(&mut self.is_lid_closed, is_closed) != is_closed
+    }
+
+    pub fn gpu(&self) -> Option<DrmNode> {
+        self.gpu
+    }
+
+    pub fn feedback_for(&mut self, id: WindowId) -> Option<DmabufFeedback> {
+        let monitor = (self.monitors.iter()).find(|monitor| monitor.covering == Some(id));
+        monitor?.direct.clone()
     }
 
     pub fn switch_terminal(&mut self, number: i32) {
@@ -485,6 +521,28 @@ fn is_built_in(interface: connector::Interface) -> bool {
     )
 }
 
+/// Which buffers a program should use for a window that covers all of a screen: those that
+/// this screen can show as they are, or else whatever the GPU can draw with.
+fn direct_feedback(tty: &mut Tty, surface: &Surface) -> Option<DmabufFeedback> {
+    let known = tty.renderer.dmabuf_formats();
+    let shown =
+        surface.with_compositor(|compositor| compositor.surface().plane_info().formats.clone());
+    // Many programs ask for a transparency that they do not use. Most screens know nothing
+    // of it, and show such a picture as if it had none.
+    let is_shown = |format: &&Format| {
+        let code = get_opaque(format.code).unwrap_or(format.code);
+        let opaque = Format { code, ..**format };
+        shown.contains(format) || shown.contains(&opaque)
+    };
+    let shown: Vec<_> = known.iter().filter(is_shown).copied().collect();
+    let screen = tty.manager.device().device_id();
+    DmabufFeedbackBuilder::new(tty.gpu?.dev_id(), known)
+        .add_preference_tranche(screen, Some(TrancheFlags::Scanout), shown)
+        .build()
+        .inspect_err(|err| warn!("fullscreen windows will always be copied: {err}"))
+        .ok()
+}
+
 fn name(connector: &connector::Info) -> String {
     let kind = connector.interface().as_str();
     format!("{kind}-{}", connector.interface_id())
@@ -552,6 +610,7 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
             &nothing,
         )
         .map_err(|err| anyhow!("{err}"))?;
+    let direct = direct_feedback(tty, &surface);
     let (width, height) = mode.size();
     info!(
         "{name} shows {width}x{height}@{} at scale {scale}",
@@ -567,6 +626,10 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         refreshed: Duration::ZERO,
         shows_session: false,
         failing: false,
+        covering: None,
+        direct,
+        is_direct: false,
+        has_to_copy: false,
         feedback: None,
     });
     let is_first = state.outputs.is_empty();
@@ -711,6 +774,21 @@ pub fn draw(state: &mut Aura) {
 
 fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
     let scene = state.scene(output);
+    let covered_by = |monitor: &mut Monitor| {
+        let before = std::mem::replace(&mut monitor.covering, scene.covering);
+        let is_new = before != scene.covering;
+        if is_new {
+            monitor.is_direct = false;
+            monitor.has_to_copy = false;
+        }
+        is_new.then_some(before)
+    };
+    let monitor = state.backend.tty().and_then(|tty| tty.monitor(output));
+    if let Some(before) = monitor.and_then(covered_by) {
+        for id in before.into_iter().chain(scene.covering) {
+            state.recommend_buffers(id);
+        }
+    }
     let background = state.config.theme.background.0;
     let kind = match state.lock {
         Some(_) => FrameKind::Lock,
@@ -749,6 +827,7 @@ fn draw_on(state: &mut Aura, output: &Output, now: Duration) {
         }
         Err(err) => {
             warn!("cannot draw on {}: {err}", output.name());
+            monitor.has_to_copy = monitor.is_direct;
             // Most likely somebody else had the screen in the meantime.
             if let Err(err) = tty.manager.device_mut().reset_state() {
                 warn!("cannot reset the screens: {err}");

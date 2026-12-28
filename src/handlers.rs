@@ -27,12 +27,13 @@ use smithay::utils::{ClockSource, Logical, Monotonic, Point, Rectangle, Serial, 
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
-    SurfaceAttributes, SurfaceData, add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface,
-    send_surface_state, with_states,
+    SurfaceAttributes, SurfaceData, TraversalAction, add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface,
+    send_surface_state, with_states, with_surface_tree_downward,
 };
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::dmabuf::{
-    DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier, get_dmabuf,
+    DmabufFeedback, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
+    SurfaceDmabufFeedbackState, get_dmabuf,
 };
 use smithay::wayland::fractional_scale::{
     FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
@@ -89,13 +90,15 @@ use crate::layout::Side;
 use crate::rules::Rule;
 use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
-use crate::state::{Aura, Description, Menu, Newcomer, names};
+use crate::state::{App, Aura, Description, Menu, Newcomer, names};
 
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
 
 /// Bookkeeping of the protocol implementations.
 pub struct Protocols {
+    /// Which buffers programs should use in general.
+    buffers: Option<DmabufFeedback>,
     compositor: CompositorState,
     shm: ShmState,
     dmabuf: DmabufState,
@@ -134,10 +137,11 @@ impl Protocols {
         docks::announce(display);
 
         let mut dmabuf = DmabufState::new();
-        backend.announce_dmabuf(&mut dmabuf, display);
+        let buffers = backend.announce_dmabuf(&mut dmabuf, display);
         let primary_selection = PrimarySelectionState::new::<Aura>(display);
         Self {
             compositor: CompositorState::new_v6::<Aura>(display),
+            buffers,
             shm: ShmState::new::<Aura>(display, []),
             dmabuf,
             xdg_shell: XdgShellState::new_with_capabilities::<Aura>(
@@ -553,9 +557,59 @@ impl ShmHandler for Aura {
     }
 }
 
+impl Aura {
+    /// Like `recommend_buffers`, for a program that has just begun to ask.
+    fn recommend_buffers_to(&mut self, surface: &WlSurface) {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(id) = self.window_of(&root)
+            && self.backend.feedback_for(id).is_some()
+        {
+            self.recommend_buffers(id);
+        }
+    }
+
+    /// Tells a program which buffers suit its window now. Has to be called when the window
+    /// begins or stops to cover a screen.
+    pub fn recommend_buffers(&mut self, id: WindowId) {
+        let feedback = self.backend.feedback_for(id);
+        let Some(feedback) = feedback.or_else(|| self.protocols.buffers.clone()) else {
+            return;
+        };
+        let Some(root) = self.apps.get(&id).and_then(App::surface) else {
+            return;
+        };
+        with_surface_tree_downward(
+            &root,
+            (),
+            |_, _, ()| TraversalAction::DoChildren(()),
+            |_, states, ()| {
+                if let Some(surface) = SurfaceDmabufFeedbackState::from_states(states) {
+                    surface.set_feedback(&feedback);
+                }
+            },
+            |_, _, ()| true,
+        );
+    }
+}
+
 impl DmabufHandler for Aura {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
         &mut self.protocols.dmabuf
+    }
+
+    fn new_surface_feedback(
+        &mut self,
+        surface: &WlSurface,
+        _global: &DmabufGlobal,
+    ) -> Option<DmabufFeedback> {
+        // Smithay holds on to the surface until this returns. Whoever looks at it here waits
+        // for ever, so the program first hears what suits every window.
+        let surface = surface.clone();
+        (self.event_loop).insert_idle(move |state| state.recommend_buffers_to(&surface));
+        None
     }
 
     fn dmabuf_imported(
@@ -565,8 +619,12 @@ impl DmabufHandler for Aura {
         notifier: ImportNotifier,
     ) {
         match self.backend.renderer().import_dmabuf(&dmabuf, None) {
-            // Fails only if the client is already gone.
-            Ok(_) => drop(notifier.successful::<Self>()),
+            Ok(_) => {
+                // Only what is known to come from this GPU goes to a screen without a copy.
+                dmabuf.set_node(self.backend.gpu());
+                // Fails only if the client is already gone.
+                drop(notifier.successful::<Self>());
+            }
             Err(_) => notifier.failed(),
         }
     }

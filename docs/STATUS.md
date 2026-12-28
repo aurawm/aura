@@ -238,6 +238,10 @@ than people, and there is no release.
   closed: workspaces went to the other monitor and came back, also after a switch of
   consoles and when that monitor was unplugged meanwhile. Closing did not light up dark
   screens, and opening did.
+- **Fullscreen windows without a copy**, in the virtual machine with the GPU of the computer:
+  the kernel said that the buffers on the screen were those of the window, and pictures of
+  it were right, also after a switch of consoles, with the cursor over it and on the way to
+  another workspace. When showing one was made to fail, the window was copied from then on.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
@@ -303,6 +307,8 @@ than people, and there is no release.
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
+- Fullscreen windows without a copy on a real screen. aura writes "shows a window without
+  copying it" into its log when that happens.
 - The lid of a real laptop, and Flatpak.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.

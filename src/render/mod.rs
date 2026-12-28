@@ -243,6 +243,8 @@ pub struct Scene {
     elements: Vec<SceneElement>,
     /// How many of them, at the front, are the cursor.
     cursor: usize,
+    /// The window that covers everything and that the hardware may show as it is.
+    pub covering: Option<WindowId>,
 }
 
 impl Scene {
@@ -278,6 +280,7 @@ impl Aura {
             pixels: pixels(output).unwrap_or_default(),
             scale,
             scene: Vec::new(),
+            covering: None,
             frosted: Vec::new(),
         };
 
@@ -314,6 +317,7 @@ impl Aura {
         Scene {
             elements: director.scene,
             cursor,
+            covering: director.covering,
         }
     }
 }
@@ -494,6 +498,7 @@ struct Director<'a> {
     pixels: Size<i32, Physical>,
     scale: f64,
     scene: Vec<SceneElement>,
+    covering: Option<WindowId>,
     /// Front to back.
     frosted: Vec<Frosted>,
 }
@@ -556,6 +561,7 @@ impl Director<'_> {
                 self.lone(*front, Behind::Everything);
             }
             self.fullscreen(&root);
+            self.covering = Some(id);
             return self.scene.len();
         }
 

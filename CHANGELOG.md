@@ -147,6 +147,8 @@ headings that have no entries for a release.
   choose one.
 - Closing a laptop that is connected to another monitor moves its workspaces there, and
   opening it brings them back.
+- A window that has the whole screen, on `mod+shift+f`, is shown without being copied first
+  if the screen can do that, which leaves more of the GPU to games and videos.
 - Programs in a sandbox, such as those from Flatpak, cannot take pictures of the screen,
   read what others copy, type and click for you, or see and close other windows. They have
   to ask through a portal.

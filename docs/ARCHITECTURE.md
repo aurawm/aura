@@ -91,7 +91,10 @@ backend it also draws the screens that are due.
 
 **A frame.** `Aura::advance` runs the simulation up to the moment the picture will
 be visible and tells clients about new sizes. `Aura::scene` then lists what there
-is to see from front to back, and Smithay redraws the parts that changed.
+is to see from front to back, and Smithay redraws the parts that changed. If a single
+window covers everything, `backend` tells its program which buffers suit the screen, and
+Smithay hands those to the screen as they are. Should the screen refuse one, the window is
+copied like any other for as long as it stays there.
 
 **A new window.** When a client asks how large its window should be, `handlers`
 works out where it will go, and once it has drawn something, does so again, because

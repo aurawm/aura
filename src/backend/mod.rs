@@ -7,10 +7,11 @@ use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::keyboard::LedState;
 use smithay::reexports::wayland_server::DisplayHandle;
-use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState};
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufState};
 use tracing::warn;
 
 use crate::config;
+use crate::shell::WindowId;
 use crate::state::Aura;
 
 pub mod tty;
@@ -115,6 +116,16 @@ impl Backend {
         self.tty().is_some_and(|tty| tty.set_lid(is_closed))
     }
 
+    /// The GPU that the screens are connected to, if there are any.
+    pub fn gpu(&mut self) -> Option<DrmNode> {
+        self.tty()?.gpu()
+    }
+
+    /// Which buffers a program should use for a window that the screen could show as it is.
+    pub fn feedback_for(&mut self, id: WindowId) -> Option<DmabufFeedback> {
+        self.tty()?.feedback_for(id)
+    }
+
     pub fn switch_terminal(&mut self, number: i32) {
         if let Some(tty) = self.tty() {
             tty.switch_terminal(number);
@@ -134,8 +145,13 @@ impl Backend {
         (!modifiers.is_empty()).then_some(Canvases { device, modifiers })
     }
 
-    /// Lets clients hand over buffers without copying them.
-    pub fn announce_dmabuf(&mut self, state: &mut DmabufState, display: &DisplayHandle) {
+    /// Lets clients hand over buffers without copying them, and says which ones they hear
+    /// are the best.
+    pub fn announce_dmabuf(
+        &mut self,
+        state: &mut DmabufState,
+        display: &DisplayHandle,
+    ) -> Option<DmabufFeedback> {
         let renderer = self.renderer();
         let formats = renderer.dmabuf_formats();
         let node = render_node(renderer);
@@ -145,13 +161,14 @@ impl Backend {
                 .inspect_err(|err| warn!("cannot describe the GPU to clients: {err}"))
                 .ok()
         });
-        match feedback {
+        match &feedback {
             Some(feedback) => {
-                state.create_global_with_default_feedback::<Aura>(display, &feedback);
+                state.create_global_with_default_feedback::<Aura>(display, feedback);
             }
             None => {
                 state.create_global::<Aura>(display, formats);
             }
         }
+        feedback
     }
 }
