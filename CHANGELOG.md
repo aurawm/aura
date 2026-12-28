@@ -179,5 +179,7 @@ headings that have no entries for a release.
   `hide-while-typing = false` under `[cursor]` turns that off.
 - `opacity` in a rule says how opaque certain windows are, whether they have the focus or not.
 - `num-lock = true` under `[input.keyboard]` turns num lock on from the start.
+- A dialog that another program opens for a window, such as a portal that asks for a file,
+  floats in front of that window.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.

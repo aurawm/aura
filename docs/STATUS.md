@@ -228,6 +228,8 @@ than people, and there is no release.
   used could still pass the focus on.
 - **The page with the keys**, in a window, at a scale of 1 and 1.5 and with the configuration
   of one user. Keys and clicks that closed it reached the program, except for escape.
+- **Dialogs of other programs**, in a window, with a test program that uses what portals do:
+  it opened in front of the window it belongs to, and stayed when that one was closed.
 - **Num lock and the cursor while typing**, in the virtual machine: the light of the
   keyboard followed the key and the configuration, and pictures show the cursor go and come.
 - **Programs that get all keys**, in a window, with a test program.

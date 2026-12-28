@@ -74,6 +74,7 @@ use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
+use smithay::wayland::xdg_foreign::{XdgForeignHandler, XdgForeignState};
 use tracing::warn;
 
 use crate::backend::Backend;
@@ -103,6 +104,7 @@ pub struct Protocols {
     wlr_data_control: wlr_data_control::DataControlState,
     ext_data_control: ext_data_control::DataControlState,
     activation: XdgActivationState,
+    foreign: XdgForeignState,
     pub session_lock: SessionLockManagerState,
 }
 
@@ -151,6 +153,7 @@ impl Protocols {
             ),
             primary_selection,
             activation: XdgActivationState::new::<Aura>(display),
+            foreign: XdgForeignState::new::<Aura>(display),
             session_lock: SessionLockManagerState::new::<Aura, _>(display, |_| true),
         }
     }
@@ -875,6 +878,13 @@ impl SeatHandler for Aura {
 
 impl TabletSeatHandler for Aura {}
 
+/// A window may belong to one of another program, such as the dialog of a portal.
+impl XdgForeignHandler for Aura {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.protocols.foreign
+    }
+}
+
 impl InputMethodHandler for Aura {
     fn new_popup(&mut self, surface: InputMethodPopup) {
         self.place_beside_text(&surface);
@@ -966,6 +976,7 @@ smithay::delegate_output!(Aura);
 smithay::delegate_xdg_shell!(Aura);
 smithay::delegate_xdg_decoration!(Aura);
 smithay::delegate_xdg_activation!(Aura);
+smithay::delegate_xdg_foreign!(Aura);
 smithay::delegate_layer_shell!(Aura);
 smithay::delegate_seat!(Aura);
 smithay::delegate_cursor_shape!(Aura);
