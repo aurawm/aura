@@ -16,7 +16,7 @@ use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
-use super::{Frame, Request, View};
+use super::{Frame, Request, Subject, View};
 use crate::sandbox::is_trusted;
 use crate::state::Aura;
 
@@ -76,8 +76,11 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Aura {
             } => (frame, overlay_cursor, output, Some([x, y, width, height])),
             _ => return,
         };
-        let view = Output::from_resource(&output)
-            .and_then(|output| View::new(manager.id(), output, part, cursor != 0));
+        let view = Output::from_resource(&output).and_then(|output| {
+            let subject = Subject::Screen(output);
+            let extent = state.extent_of(&subject)?;
+            View::new(manager.id(), subject, extent, part, cursor != 0)
+        });
         let size = view.as_ref().map(|view| view.area.size);
         let used = AtomicBool::new(false);
         let frame = data_init.init(frame, FrameData { view, used });
@@ -120,7 +123,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Aura {
         if !view.fits(&buffer) {
             return frame.post_error(Error::InvalidBuffer, "not one of the buffers on offer");
         }
-        if !state.outputs.contains(&view.output) {
+        if state.extent_of(&view.subject).is_none() {
             return frame.failed();
         }
         state.captures.waiting.push(Request {

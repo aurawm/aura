@@ -54,6 +54,7 @@ use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_sc
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::keys::Keys;
+use crate::listing::Listing;
 use crate::lock::Lock;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
@@ -164,6 +165,7 @@ pub struct Aura {
     pub captures: Captures,
     pub bars: Vec<Bar>,
     pub docks: Vec<Dock>,
+    pub listing: Listing,
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
     pub idle: Idle,
@@ -295,6 +297,7 @@ impl Aura {
         let idle = Idle::new(&handle, events.clone(), now);
         let keys = Keys::new(KeyboardShortcutsInhibitState::new::<Self>(&handle));
         let captures = Captures::new(&handle, &mut backend);
+        let listing = Listing::new(&handle);
 
         let stage = Stage::new(backend.renderer())?;
         render::prepare_tabs(&config.theme);
@@ -326,6 +329,7 @@ impl Aura {
             captures,
             bars: Vec::new(),
             docks: Vec::new(),
+            listing,
             watchers: Vec::new(),
             idle,
             sleep: Sleep::default(),
@@ -406,7 +410,7 @@ impl Aura {
         if let Some(lock) = &self.lock {
             lock.arrange(output, area(output));
         }
-        self.captures.update_sessions(output);
+        self.captures.update_output(output);
         self.choose_wallpaper(output);
     }
 
@@ -457,6 +461,11 @@ impl Aura {
         self.lock.is_none()
             && self.shell.is_around(id)
             && !self.shell.window(id).is_some_and(is_covered)
+    }
+
+    /// Whether somebody sees a window, on a screen or in a call that shares it.
+    pub fn is_watched(&self, id: WindowId) -> bool {
+        self.is_in_sight(id) || (self.lock.is_none() && self.captures.are_of(id))
     }
 
     /// Shows a window that has just drawn its first picture.
@@ -756,6 +765,8 @@ impl Aura {
         backend::tty::draw(self);
         self.update_bars();
         self.update_docks();
+        self.update_listing();
+        self.update_shared_windows();
         self.update_watchers();
         if let Err(err) = self.display.flush_clients() {
             warn!("cannot reach the clients: {err}");
@@ -905,7 +916,7 @@ impl Aura {
     pub fn send_frames(&self, output: &Output) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
-            if let Some(window) = app.window.as_ref().filter(|_| self.is_in_sight(*id))
+            if let Some(window) = app.window.as_ref().filter(|_| self.is_watched(*id))
                 && self.output_of(*id) == Some(output)
             {
                 window.send_frame(output, time, None, |_, _| Some(output.clone()));
@@ -955,7 +966,7 @@ impl Aura {
     fn send_hidden_frames(&self) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
-            if let Some(window) = app.window.as_ref().filter(|_| !self.is_in_sight(*id))
+            if let Some(window) = app.window.as_ref().filter(|_| !self.is_watched(*id))
                 && let Some(output) = self.output_of(*id)
             {
                 window.send_frame(output, time, None, |_, _| Some(output.clone()));

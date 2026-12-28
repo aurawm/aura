@@ -229,6 +229,11 @@ than people, and there is no release.
   program had locked the screen meanwhile, nothing else was started.
 - **A disk that is full.** With a log that cannot be written aura ended at once before, and
   now it runs.
+- **Sharing a window**, in a window. A test program got its picture on another workspace,
+  behind a fullscreen window and with its menus, nothing while the screen was locked, and was
+  told when it closed. In a call inside one Firefox, through xdg-desktop-portal-wlr 0.8.4 and
+  chosen with wofi, the other end saw the window, also after it had moved to another
+  workspace and changed its size, and until it was closed.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
@@ -259,8 +264,7 @@ than people, and there is no release.
   one looks at.
 - Of Hyprland's options and commands for the dwindle layout, aura only has what
   `preserve_split` and `togglesplit` do.
-- Only whole monitors can be shared, not single windows, and nothing on the screen
-  says that it is being shared.
+- Nothing on the screen says that it, or a window, is being shared.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
 - The page with the keys calls commands of your own what they are, because the configuration

@@ -1,5 +1,5 @@
-//! ext-image-copy-capture. A program opens a session for a screen, and then gets
-//! one picture after the other, each as soon as something has changed.
+//! ext-image-copy-capture. A program opens a session for a screen or a window, and then
+//! gets one picture after the other, each as soon as something has changed.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,6 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use smithay::backend::allocator::Fourcc;
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::{
+    ext_foreign_toplevel_image_capture_source_manager_v1::{
+        self, ExtForeignToplevelImageCaptureSourceManagerV1,
+    },
     ext_image_capture_source_v1::{self, ExtImageCaptureSourceV1},
     ext_output_image_capture_source_manager_v1::{self, ExtOutputImageCaptureSourceManagerV1},
 };
@@ -32,15 +35,16 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::utils::{Physical, Size};
 
-use super::{Captures, Frame, Request, View};
+use super::{Captures, Frame, Request, Subject, View};
+use crate::listing::window_behind;
 use crate::sandbox::is_trusted;
 use crate::state::Aura;
 
-/// A program that watches a screen.
+/// A program that watches a screen or a window.
 #[derive(Debug)]
 pub struct Session {
     object: ExtImageCopyCaptureSessionV1,
-    output: Output,
+    pub(super) subject: Subject,
     /// What it was told last.
     size: Size<i32, Physical>,
 }
@@ -48,16 +52,16 @@ pub struct Session {
 /// What belongs to the object of a session.
 pub struct SessionData {
     /// `None` if there is nothing to see.
-    output: Option<Output>,
+    subject: Option<Subject>,
     cursor: bool,
     /// Whether there is a frame, of which there can only be one.
     busy: AtomicBool,
 }
 
 impl SessionData {
-    fn new(output: Option<Output>, cursor: bool) -> Self {
+    fn new(subject: Option<Subject>, cursor: bool) -> Self {
         Self {
-            output,
+            subject,
             cursor,
             busy: AtomicBool::new(false),
         }
@@ -78,18 +82,23 @@ struct Progress {
 
 pub fn announce(display: &DisplayHandle) {
     display.create_global::<Aura, ExtOutputImageCaptureSourceManagerV1, _>(1, ());
+    display.create_global::<Aura, ExtForeignToplevelImageCaptureSourceManagerV1, _>(1, ());
     display.create_global::<Aura, ExtImageCopyCaptureManagerV1, _>(1, ());
 }
 
 impl Captures {
     /// Has to be called when an output changes.
-    pub fn update_sessions(&mut self, output: &Output) {
-        let Some(size) = output.current_mode().map(|mode| mode.size) else {
-            return;
-        };
+    pub fn update_output(&mut self, output: &Output) {
+        if let Some(mode) = output.current_mode() {
+            self.update_sessions(&Subject::Screen(output.clone()), mode.size);
+        }
+    }
+
+    /// Tells everybody who watches this if they need other buffers.
+    pub(super) fn update_sessions(&mut self, subject: &Subject, size: Size<i32, Physical>) {
         let mut outdated = Vec::new();
         for session in &mut self.sessions {
-            if session.output == *output && session.size != size {
+            if session.subject == *subject && session.size != size {
                 session.size = size;
                 outdated.push(session.object.clone());
             }
@@ -97,10 +106,16 @@ impl Captures {
         for session in outdated {
             self.describe_buffers(&session, size);
         }
+        // Programs count on hearing at once that the buffer on its way does not fit any more.
+        // xdg-desktop-portal-wlr 0.8.4 would ask for a second picture before that.
+        let is_outdated = |view: &View| view.subject == *subject && view.extent.size != size;
+        for request in (self.waiting).extract_if(.., |request| is_outdated(&request.view)) {
+            request.frame.fail(FailureReason::BufferConstraints);
+        }
     }
 
-    pub(super) fn end_sessions(&mut self, output: &Output) {
-        for session in (self.sessions).extract_if(.., |session| session.output == *output) {
+    pub(super) fn end_sessions(&mut self, subject: &Subject) {
+        for session in (self.sessions).extract_if(.., |session| session.subject == *subject) {
             session.object.stopped();
         }
     }
@@ -151,18 +166,56 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     ) {
         use ext_output_image_capture_source_manager_v1::Request as Asked;
         if let Asked::CreateSource { source, output } = request {
-            data_init.init(source, Output::from_resource(&output));
+            data_init.init(source, Output::from_resource(&output).map(Subject::Screen));
         }
     }
 }
 
-impl Dispatch<ExtImageCaptureSourceV1, Option<Output>> for Aura {
+impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Aura {
+    fn bind(
+        _state: &mut Self,
+        _display: &DisplayHandle,
+        _client: &Client,
+        manager: New<ExtForeignToplevelImageCaptureSourceManagerV1>,
+        _data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(manager, ());
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        is_trusted(&client)
+    }
+}
+
+impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Aura {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _manager: &ExtForeignToplevelImageCaptureSourceManagerV1,
+        request: ext_foreign_toplevel_image_capture_source_manager_v1::Request,
+        _data: &(),
+        _display: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        use ext_foreign_toplevel_image_capture_source_manager_v1::Request as Asked;
+        if let Asked::CreateSource {
+            source,
+            toplevel_handle,
+        } = request
+        {
+            data_init.init(source, window_behind(&toplevel_handle).map(Subject::Window));
+        }
+    }
+}
+
+impl Dispatch<ExtImageCaptureSourceV1, Option<Subject>> for Aura {
     fn request(
         _state: &mut Self,
         _client: &Client,
         _source: &ExtImageCaptureSourceV1,
         _request: ext_image_capture_source_v1::Request,
-        _output: &Option<Output>,
+        _subject: &Option<Subject>,
         _display: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
@@ -205,27 +258,25 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Aura {
                 source,
                 options,
             } => {
-                let output = source.data::<Option<Output>>().cloned().flatten();
-                let output = output.filter(|output| state.outputs.contains(output));
+                let subject = source.data::<Option<Subject>>().cloned().flatten();
                 let (options, valid) = match options {
                     WEnum::Value(options) => (options, true),
                     WEnum::Unknown(_) => (Options::empty(), false),
                 };
                 let cursor = options.contains(Options::PaintCursors);
-                let object = data_init.init(session, SessionData::new(output.clone(), cursor));
+                let object = data_init.init(session, SessionData::new(subject.clone(), cursor));
                 if !valid {
                     return manager.post_error(ManagerError::InvalidOption, "unknown options");
                 }
-                let Some((output, mode)) =
-                    output.and_then(|o| Some((o.clone(), o.current_mode()?)))
-                else {
+                let extent = subject.as_ref().and_then(|it| state.extent_of(it));
+                let Some((subject, extent)) = subject.zip(extent) else {
                     return object.stopped();
                 };
-                state.captures.describe_buffers(&object, mode.size);
+                state.captures.describe_buffers(&object, extent.size);
                 state.captures.sessions.push(Session {
                     object,
-                    output,
-                    size: mode.size,
+                    subject,
+                    size: extent.size,
                 });
             }
             Asked::CreatePointerCursorSession { session, .. } => {
@@ -354,9 +405,9 @@ impl Aura {
         buffer: WlBuffer,
     ) {
         let view = session.data::<SessionData>().and_then(|data| {
-            let output = data.output.clone();
-            let output = output.filter(|output| self.outputs.contains(output))?;
-            View::new(session.id(), output, None, data.cursor)
+            let subject = data.subject.clone()?;
+            let extent = self.extent_of(&subject)?;
+            View::new(session.id(), subject, extent, None, data.cursor)
         });
         let Some(view) = view else {
             return frame.failed(FailureReason::Stopped);

@@ -396,7 +396,7 @@ impl Aura {
         if let Some(output) = self.output_of(id) {
             announce_output(&window, output, &self.outputs);
         }
-        self.needs_redraw |= self.is_in_sight(id);
+        self.needs_redraw |= self.is_watched(id);
         self.catch_up(id);
 
         // Floating windows may insist on a size of their own. That only counts

@@ -4,7 +4,8 @@
 //! A program says what it wants to see, hears which buffers would do, and hands
 //! one over. It is filled from the same [`Scene`] as the screen, right after that
 //! was drawn. So a picture never shows anything the screen does not, above all
-//! not what is behind a lock.
+//! not what is behind a lock. Somebody can also ask for a single window. That one is seen
+//! wherever it is, but there are no pictures of it while the screen is locked.
 //!
 //! There are two protocols for this. Some programs only know the old one, [`wlr`],
 //! such as hyprlock 0.9.8. Others need the current one, [`ext`]: with the old one,
@@ -20,6 +21,7 @@ use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
+use smithay::desktop::PopupManager;
 use smithay::output::Output;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, Mode, PostAction};
@@ -33,13 +35,14 @@ use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::{wl_output, wl_shm};
 use smithay::reexports::wayland_server::{DisplayHandle, Resource};
-use smithay::utils::{Logical, Physical, Rectangle, Size, Transform};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::{with_buffer_contents, with_buffer_contents_mut};
 use tracing::warn;
 
 use crate::backend::{Backend, Canvases};
-use crate::render::Scene;
+use crate::render::{Scene, SceneElement, surface_elements};
+use crate::shell::WindowId;
 use crate::state::Aura;
 
 mod ext;
@@ -59,15 +62,29 @@ pub struct Captures {
     canvases: Option<Canvases>,
 }
 
+/// What a picture can be of.
+#[derive(Debug, Clone, PartialEq)]
+enum Subject {
+    Screen(Output),
+    Window(WindowId),
+}
+
+/// How large that is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Extent {
+    size: Size<i32, Physical>,
+    scale: f64,
+}
+
 /// What somebody wants to see.
 #[derive(Debug, Clone, PartialEq)]
 struct View {
     /// Stands for whoever wants to see it.
     owner: ObjectId,
-    output: Output,
-    screen: Size<i32, Physical>,
-    scale: f64,
-    /// The part of the screen, in physical px.
+    subject: Subject,
+    /// When the program asked.
+    extent: Extent,
+    /// The part of it, in physical px.
     area: Rectangle<i32, Physical>,
     cursor: bool,
 }
@@ -134,35 +151,32 @@ impl Frame {
 }
 
 impl View {
-    /// `part` is relative to the output. `None` is all of it.
-    fn new(owner: ObjectId, output: Output, part: Option<[i32; 4]>, cursor: bool) -> Option<Self> {
-        // This would have to turn the picture if aura could rotate screens.
-        let screen = output.current_mode()?.size;
-        let scale = output.current_scale().fractional_scale();
+    /// `part` is relative to the subject. `None` is all of it.
+    fn new(
+        owner: ObjectId,
+        subject: Subject,
+        extent: Extent,
+        part: Option<[i32; 4]>,
+        cursor: bool,
+    ) -> Option<Self> {
+        let Extent { size, scale } = extent;
         let area = match part {
             Some([_, _, w, h]) if w <= 0 || h <= 0 => return None,
             Some([x, y, w, h]) => {
                 let part = Rectangle::<i32, Logical>::new((x, y).into(), (w, h).into());
-                let whole = Rectangle::from_size(screen.to_f64());
+                let whole = Rectangle::from_size(size.to_f64());
                 let part = part.to_f64().to_physical(scale).intersection(whole)?;
                 part.to_i32_round()
             }
-            None => Rectangle::from_size(screen),
+            None => Rectangle::from_size(size),
         };
         (!area.is_empty()).then_some(Self {
             owner,
-            output,
-            screen,
-            scale,
+            subject,
+            extent,
             area,
             cursor,
         })
-    }
-
-    /// Whether the screen is still what it was when the program asked.
-    fn is_current(&self) -> bool {
-        self.output.current_mode().map(|mode| mode.size) == Some(self.screen)
-            && self.output.current_scale().fractional_scale() == self.scale
     }
 
     /// Whether a picture can go there.
@@ -198,14 +212,24 @@ impl Captures {
         !self.waiting.is_empty()
     }
 
-    /// Lets everybody down who is waiting for a picture of this output.
+    /// Whether somebody wants to see this window by itself.
+    pub fn are_of(&self, id: WindowId) -> bool {
+        let is_of = |session: &ext::Session| session.subject == Subject::Window(id);
+        self.sessions.iter().any(is_of)
+    }
+
     pub fn remove_output(&mut self, output: &Output) {
+        self.give_up(&Subject::Screen(output.clone()));
+    }
+
+    /// Lets everybody down who is waiting for a picture of something that is gone.
+    fn give_up(&mut self, subject: &Subject) {
         let waiting = &mut self.waiting;
-        for request in waiting.extract_if(.., |request| request.view.output == *output) {
+        for request in waiting.extract_if(.., |request| request.view.subject == *subject) {
             request.frame.fail(FailureReason::Stopped);
         }
-        self.watchers.retain(|w| w.view.output != *output);
-        self.end_sessions(output);
+        self.watchers.retain(|w| w.view.subject != *subject);
+        self.end_sessions(subject);
     }
 
     /// The tracker that knows what the program has seen.
@@ -215,7 +239,11 @@ impl Captures {
             Some(index) => self.watchers.remove(index),
             None => Watcher {
                 view: view.clone(),
-                seen: OutputDamageTracker::new(view.area.size, view.scale, Transform::Normal),
+                seen: OutputDamageTracker::new(
+                    view.area.size,
+                    view.extent.scale,
+                    Transform::Normal,
+                ),
             },
         };
         self.watchers.truncate(WATCHERS - 1);
@@ -225,33 +253,104 @@ impl Captures {
 }
 
 impl Aura {
-    /// Hands out pictures of what an output shows. Has to be called whenever it
-    /// was drawn.
-    pub fn take_pictures(&mut self, output: &Output, scene: &Scene) {
-        let waiting = &mut self.captures.waiting;
-        let requests: Vec<_> = waiting
-            .extract_if(.., |request| request.view.output == *output)
-            .filter(|request| request.frame.is_alive())
+    fn extent_of(&self, subject: &Subject) -> Option<Extent> {
+        let output = match subject {
+            Subject::Screen(output) => (self.outputs.contains(output)).then_some(output)?,
+            Subject::Window(id) => self.output_of(*id)?,
+        };
+        let scale = output.current_scale().fractional_scale();
+        let size = match subject {
+            // This would have to turn the picture if aura could rotate screens.
+            Subject::Screen(_) => output.current_mode()?.size,
+            Subject::Window(id) => {
+                let window = self.apps.get(id)?.window.as_ref()?;
+                window.geometry().size.to_physical_precise_round(scale)
+            }
+        };
+        (!size.is_empty()).then_some(Extent { size, scale })
+    }
+
+    /// Tells those who want to see a window by itself when it has another size or is gone.
+    /// Runs after every batch of events.
+    pub fn update_shared_windows(&mut self) {
+        let windows: Vec<_> = (self.captures.sessions.iter())
+            .map(|session| session.subject.clone())
+            .filter(|subject| matches!(subject, Subject::Window(_)))
             .collect();
+        for window in windows {
+            match self.extent_of(&window) {
+                Some(extent) => self.captures.update_sessions(&window, extent.size),
+                None => self.captures.give_up(&window),
+            }
+        }
+    }
+
+    /// Hands out pictures of what an output shows, and of the windows that are on it or would
+    /// be. Has to be called whenever it was drawn.
+    pub fn take_pictures(&mut self, output: &Output, scene: &Scene) {
+        let waiting = std::mem::take(&mut self.captures.waiting);
+        let (requests, waiting): (Vec<_>, Vec<_>) = (waiting.into_iter())
+            .filter(|request| request.frame.is_alive())
+            .partition(|request| match &request.view.subject {
+                Subject::Screen(screen) => screen == output,
+                Subject::Window(id) => self.lock.is_none() && self.output_of(*id) == Some(output),
+            });
+        self.captures.waiting = waiting;
         for request in requests {
-            if let Err(err) = self.take_picture(&request, scene) {
-                warn!("cannot take a picture of {}: {err:#}", output.name());
+            let taken = match request.view.subject {
+                Subject::Screen(_) if request.view.cursor => {
+                    self.take_picture(&request, scene.elements())
+                }
+                Subject::Screen(_) => self.take_picture(&request, scene.without_cursor()),
+                Subject::Window(id) => {
+                    let elements = self.portrait(id, request.view.cursor);
+                    self.take_picture(&request, &elements)
+                }
+            };
+            if let Err(err) = taken {
+                warn!("cannot take a picture for a program: {err:#}");
                 request.frame.fail(FailureReason::Unknown);
             }
         }
     }
 
-    fn take_picture(&mut self, request: &Request, scene: &Scene) -> Result<()> {
+    /// A window by itself, together with its menus as far as they are in front of it.
+    fn portrait(&mut self, id: WindowId, cursor: bool) -> Vec<SceneElement> {
+        let app = self.apps.get(&id);
+        let window = app.and_then(|app| app.window.as_ref().zip(app.surface()));
+        let Some(((window, root), output)) = window.zip(self.output_of(id)) else {
+            return Vec::new();
+        };
+        let corner = window.geometry().loc;
+        let scale = output.current_scale().fractional_scale();
+        let mut parts: Vec<_> = PopupManager::popups_for_surface(&root)
+            .map(|(menu, at)| (menu.wl_surface().clone(), at - menu.geometry().loc))
+            .collect();
+        parts.push((root.into_owned(), Point::default() - corner));
+
+        let pointer = self.pointer.current_location();
+        let is_over_it = cursor && self.under(pointer).window == Some(id);
+        let at = (self.shell.contents_in_view(id).filter(|_| is_over_it))
+            .map(|contents| pointer - Point::from(contents.min()));
+        let renderer = self.backend.renderer();
+        let mut elements = match at {
+            Some(at) => (self.cursor).elements(renderer, at.to_physical(scale), scale),
+            None => Vec::new(),
+        };
+        for (surface, at) in parts {
+            let at = at.to_physical_precise_round(scale);
+            elements.extend(surface_elements(renderer, &surface, at, scale));
+        }
+        elements
+    }
+
+    fn take_picture(&mut self, request: &Request, shown: &[SceneElement]) -> Result<()> {
         let (view, buffer) = (&request.view, &request.buffer);
-        if !view.is_current() || !buffer.is_alive() {
+        if self.extent_of(&view.subject) != Some(view.extent) || !buffer.is_alive() {
             // Nothing to complain about. The program has to ask again.
             request.frame.fail(FailureReason::BufferConstraints);
             return Ok(());
         }
-        let shown = match view.cursor {
-            true => scene.elements(),
-            false => scene.without_cursor(),
-        };
         let offset = (-view.area.loc.x, -view.area.loc.y);
         let elements: Vec<_> = (shown.iter())
             .map(|element| RelocateRenderElement::from_element(element, offset, Relocate::Relative))
@@ -309,7 +408,7 @@ fn fill<E: RenderElement<GlesRenderer>>(
     background: [f32; 4],
 ) -> Result<SyncPoint> {
     let size = view.area.size;
-    let mut tracker = OutputDamageTracker::new(size, view.scale, Transform::Normal);
+    let mut tracker = OutputDamageTracker::new(size, view.extent.scale, Transform::Normal);
     if let Ok(dmabuf) = get_dmabuf(buffer) {
         let mut dmabuf = dmabuf.clone();
         let mut target = renderer.bind(&mut dmabuf)?;

@@ -143,6 +143,8 @@ headings that have no entries for a release.
   the program crashes the screen stays locked, and the same keys start it again.
 - Screenshots with grim and similar programs, and sharing a monitor in video calls
   through xdg-desktop-portal-wlr. What is behind a locked screen stays hidden.
+- A single window can be shared as well, wherever it is. [README.md](README.md) says how to
+  choose one.
 - Programs in a sandbox, such as those from Flatpak, cannot take pictures of the screen,
   read what others copy, type and click for you, or see and close other windows. They have
   to ask through a portal.

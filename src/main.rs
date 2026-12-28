@@ -33,6 +33,7 @@ mod input;
 mod keys;
 mod layout;
 mod leash;
+mod listing;
 mod lock;
 mod notices;
 mod panels;

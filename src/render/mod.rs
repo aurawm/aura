@@ -318,6 +318,16 @@ impl Aura {
     }
 }
 
+/// A surface and everything that belongs to it, as the client has drawn it.
+pub fn surface_elements(
+    renderer: &mut GlesRenderer,
+    root: &WlSurface,
+    at: Point<i32, Physical>,
+    scale: f64,
+) -> Vec<SceneElement> {
+    render_elements_from_surface_tree(renderer, root, at, scale, 1.0, Kind::Unspecified)
+}
+
 /// A window in one frame, in physical px relative to the output.
 struct Pose {
     /// The exact pixels it covers, once it lies still.
@@ -674,15 +684,8 @@ impl Director<'_> {
     }
 
     fn surface(&mut self, root: &WlSurface, at: Vec2) {
-        self.scene
-            .extend(render_elements_from_surface_tree::<_, SceneElement>(
-                self.renderer,
-                root,
-                self.pixel(at),
-                self.scale,
-                1.0,
-                Kind::Unspecified,
-            ));
+        let at = self.pixel(at);
+        (self.scene).extend(surface_elements(self.renderer, root, at, self.scale));
     }
 
     fn layer(&mut self, layer: WlrLayer) {

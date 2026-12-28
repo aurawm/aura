@@ -219,6 +219,17 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `resources/aura-portals.conf` installed as above or copied to
   `~/.config/xdg-desktop-portal/`. When the cursor turns into a cross, click on the
   monitor to share.
+- To share a single window instead, the portal needs a program that shows a list, such as
+  wofi. Put this into `~/.config/xdg-desktop-portal-wlr/config`, and it lists all monitors
+  and windows from the next login on:
+
+  ```ini
+  [screencast]
+  chooser_type=dmenu
+  chooser_cmd=wofi --dmenu --insensitive --prompt=Share
+  ```
+
+  Only that window is seen, also while it is on another workspace or behind others.
 - Services started by D-Bus, such as notifications, sharing the screen and the file
   dialogs of sandboxed programs, open on aura if it has the screen to itself. While
   it is a window they stay with the desktop around it. If several desktops run at
