@@ -298,7 +298,8 @@ bounce = 0.0
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
 # toggle-split, toggle-fullscreen, focus <side>, move <side>, resize <side>,
 # join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look <side>,
-# scratchpad, send-to scratchpad, overview, switch-window, switch-window back, take-keys,
+# workspace next, workspace previous, workspace last, scratchpad, send-to scratchpad,
+# overview, switch-window, switch-window back, take-keys,
 # screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
@@ -309,6 +310,9 @@ bounce = 0.0
 # "overview" shows all nine at once, until you click one or press the same keys again.
 # Drag a window to have it in another cell. The arrow keys or h, j, k and l choose a
 # cell, and return or escape goes there.
+#
+# "workspace next" and "workspace previous" go through the workspaces of this screen that
+# have a window. "workspace last" goes back to the one that you were on before.
 #
 # "send-to scratchpad" puts the focused window away. "scratchpad" brings everything from
 # there in front of whatever you are looking at, and puts it away again. These windows
@@ -423,6 +427,10 @@ bounce = 0.0
 "mod+shift+8" = "send-to 8"
 "mod+shift+9" = "send-to 9"
 "mod+shift+0" = "send-to 10"
+
+"mod+page_down" = "workspace next"
+"mod+page_up" = "workspace previous"
+"mod+b" = "workspace last"
 
 "mod+s" = "scratchpad"
 "mod+shift+s" = "send-to scratchpad"

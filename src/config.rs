@@ -494,6 +494,12 @@ pub enum Action {
     Resize(Side),
     /// Workspaces are counted from zero internally.
     Workspace(usize),
+    /// The next one that is in use, or the previous one.
+    WorkspaceBeside {
+        back: bool,
+    },
+    /// The one that was used before this one.
+    LastWorkspace,
     SendTo(usize),
     /// Brings the windows of the scratchpad, or puts them away.
     Scratchpad,
@@ -556,7 +562,16 @@ impl FromStr for Action {
             "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
             "look" => return Ok(Self::Look(side()?)),
-            "workspace" => return Ok(Self::Workspace(workspace()?)),
+            "workspace" => {
+                return Ok(match argument {
+                    Some("next") => Self::WorkspaceBeside { back: false },
+                    Some("previous") => Self::WorkspaceBeside { back: true },
+                    Some("last") => Self::LastWorkspace,
+                    _ => Self::Workspace(
+                        workspace().context("next, previous and last work as well")?,
+                    ),
+                });
+            }
             "send-to" if argument == Some("scratchpad") => return Ok(Self::Stow),
             "send-to" => return Ok(Self::SendTo(workspace()?)),
             "toggle-fullscreen" => return Ok(Self::ToggleFullscreen(fullscreen()?)),
@@ -953,6 +968,10 @@ mod tests {
         assert_eq!(action(Keysym::_0), Some(Action::Workspace(WORKSPACES - 1)));
         assert_eq!(action(Keysym::o), Some(Action::Overview));
         assert_eq!(action(Keysym::s), Some(Action::Scratchpad));
+        assert_eq!(action(Keysym::b), Some(Action::LastWorkspace));
+        let beside = |back| Some(Action::WorkspaceBeside { back });
+        assert_eq!(action(Keysym::Page_Down), beside(false));
+        assert_eq!(action(Keysym::Page_Up), beside(true));
         let shifted = pressed(false, false, true, true);
         let action = |key| binds.action(key, &shifted, Modifier::Super).cloned();
         assert_eq!(action(Keysym::s), Some(Action::Stow));
@@ -1059,6 +1078,7 @@ mod tests {
             ("[binds]\n\"mod+nokey\" = \"close\"", "nokey"),
             ("[binds]\n\"mod+x\" = \"explode\"", "explode"),
             ("[binds]\n\"mod+x\" = \"workspace 12\"", "from 1 to 10"),
+            ("[binds]\n\"mod+x\" = \"workspace nxt\"", "from 1 to 10"),
             ("[binds]\n\"mod+x\" = \"focus sideways\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"look\"", "needs a side"),
             ("[binds]\n\"mod+x\" = \"close all\"", "takes no argument"),

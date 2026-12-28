@@ -511,6 +511,14 @@ impl Aura {
             Action::Join(side) => takes_cursor = self.shell.join_side(side),
             Action::Resize(side) => self.shell.resize_side(side, step),
             Action::Workspace(index) => takes_cursor = self.shell.switch_to(index),
+            Action::WorkspaceBeside { back } => {
+                let next = self.shell.workspace_beside(back);
+                takes_cursor = next.is_some_and(|index| self.shell.switch_to(index));
+            }
+            Action::LastWorkspace => {
+                let last = self.shell.last_workspace();
+                takes_cursor = last.is_some_and(|index| self.shell.switch_to(index));
+            }
             Action::SendTo(index) => self.shell.send_to(index),
             Action::Scratchpad => {
                 self.shell.toggle_scratchpad();

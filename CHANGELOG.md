@@ -166,6 +166,8 @@ headings that have no entries for a release.
 - Remote desktops, games and virtual machines can ask for all keys, `alt+tab` for example.
   `mod+escape` takes the keys back.
 - aura goes on when it cannot write its log, for example because the disk is full.
+- `mod+page down` and `mod+page up` go to the next and the previous workspace that has a
+  window, and `mod+b` goes back to the last one.
 - If the program that should lock the screen ends without doing so, another one that is
   installed takes its place, and a message says so. If there is none, the message says that
   the screen is not locked.

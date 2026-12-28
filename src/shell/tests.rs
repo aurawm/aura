@@ -638,6 +638,54 @@ fn workspaces_tell_whether_they_are_shown_and_used() {
 }
 
 #[test]
+fn there_is_a_next_workspace_among_those_that_are_used() {
+    let mut desk = Desk::new(0);
+    assert_eq!(desk.shell.workspace_beside(false), None);
+    for index in [1, 4, 8] {
+        desk.shell.switch_to(index);
+        desk.open(None);
+    }
+    let mut go = |back| {
+        let next = desk.shell.workspace_beside(back).unwrap();
+        desk.shell.switch_to(next);
+        next
+    };
+    assert_eq!([go(false), go(false), go(false)], [1, 4, 8]);
+    assert_eq!([go(true), go(true), go(true)], [4, 1, 8]);
+    // From an empty one it goes to its neighbours.
+    desk.shell.switch_to(5);
+    assert_eq!(desk.shell.workspace_beside(false), Some(8));
+    assert_eq!(desk.shell.workspace_beside(true), Some(4));
+
+    // Each screen has its own.
+    desk.shell
+        .add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
+    desk.shell.pointer_moved(vec2(2000.0, 500.0));
+    assert_eq!(desk.shell.workspace_beside(false), None);
+}
+
+#[test]
+fn the_last_workspace_and_this_one_take_turns() {
+    let mut desk = Desk::new(1);
+    assert_eq!(desk.shell.last_workspace(), None);
+    desk.shell.switch_to(0);
+    assert_eq!(
+        desk.shell.last_workspace(),
+        None,
+        "it has not gone anywhere"
+    );
+    desk.shell.switch_to(3);
+    desk.shell.switch_to(6);
+    for expected in [3, 6, 3] {
+        assert_eq!(desk.shell.last_workspace(), Some(expected));
+        desk.shell.switch_to(expected);
+    }
+    // A window may take somebody along as well.
+    desk.shell.show(WindowId(1));
+    assert_eq!(desk.shell.last_workspace(), Some(3));
+}
+
+#[test]
 fn a_window_can_be_carried_to_another_workspace() {
     let mut desk = Desk::new(2);
     desk.grab(1, vec2(0.5, 0.5));
@@ -1849,6 +1897,16 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             }
             (5, _) if random(3) == 0 => {
                 desk.shell.show_workspace(random(4));
+            }
+            (5, _) if random(4) == 0 => {
+                let back = random(2) == 0;
+                let to = match random(2) {
+                    0 => desk.shell.workspace_beside(back),
+                    _ => desk.shell.last_workspace(),
+                };
+                if let Some(index) = to {
+                    desk.shell.switch_to(index);
+                }
             }
             (5, _) => {
                 desk.shell.switch_to(random(4));

@@ -327,6 +327,8 @@ pub struct Shell {
     workspaces: Vec<Workspace>,
     screens: Vec<Screen>,
     active_screen: usize,
+    /// The workspace the user was on before this one.
+    last_workspace: Option<usize>,
     /// Where the pointer is, once somebody has moved it.
     pointer: Option<Vec2>,
     /// What the last screen covered, for as long as there is none.
@@ -356,6 +358,7 @@ impl Shell {
             workspaces: (0..=SCRATCHPAD).map(Workspace::new).collect(),
             screens: Vec::new(),
             active_screen: 0,
+            last_workspace: None,
             pointer: None,
             dark: Rect::new(0.0, 0.0, 1280.0, 720.0),
             world: World::new(config.physics.clone()),
@@ -1358,11 +1361,50 @@ impl Shell {
     /// Shows a workspace. One that is already on another screen is focused
     /// there rather than pulled over. Says whether the user is on another screen now.
     pub fn switch_to(&mut self, index: usize) -> bool {
-        if let Some(screen) = self.screens.iter().position(|s| s.workspace == index) {
-            return std::mem::replace(&mut self.active_screen, screen) != screen;
+        self.go_to(index, self.active_screen)
+    }
+
+    /// The same, but on the screen where the workspace is or was last.
+    pub fn show_workspace(&mut self, index: usize) -> bool {
+        self.go_to(index, self.workspaces[index].screen)
+    }
+
+    /// The next workspace of this screen that has a window, or the previous one. After the
+    /// last one comes the first.
+    pub fn workspace_beside(&self, back: bool) -> Option<usize> {
+        let here = self.active_workspace();
+        let is_next = |index: &usize| {
+            let workspace = self.workspace(*index);
+            workspace.screen == self.active_screen && !workspace.is_empty
+        };
+        (1..WORKSPACES)
+            .map(|steps| if back { WORKSPACES - steps } else { steps })
+            .map(|steps| (here + steps) % WORKSPACES)
+            .find(is_next)
+    }
+
+    /// The workspace the user was on before this one.
+    pub fn last_workspace(&self) -> Option<usize> {
+        self.last_workspace
+    }
+
+    fn go_to(&mut self, index: usize, screen: usize) -> bool {
+        let last = self.active_workspace();
+        let before = std::mem::replace(&mut self.active_screen, screen);
+        match self.screens.iter().position(|s| s.workspace == index) {
+            Some(screen) => self.active_screen = screen,
+            None => self.bring(index),
         }
+        if self.active_workspace() != last {
+            self.last_workspace = Some(last);
+        }
+        self.active_screen != before
+    }
+
+    /// Shows a workspace that is on no screen on the one the user is using.
+    fn bring(&mut self, index: usize) {
         let Some(last) = self.screens.get(self.active_screen) else {
-            return false;
+            return;
         };
         let last = last.workspace;
         // Fingers that still pull at it have to let go.
@@ -1380,15 +1422,6 @@ impl Shell {
         self.workspaces[index].screen = self.active_screen;
         self.take_over_floating(index, from);
         self.arrange();
-        false
-    }
-
-    /// The same, but on the screen where the workspace is or was last.
-    pub fn show_workspace(&mut self, index: usize) -> bool {
-        let screen = self.workspaces[index].screen;
-        let before = std::mem::replace(&mut self.active_screen, screen);
-        self.switch_to(index);
-        self.active_screen != before
     }
 
     /// Focuses a window wherever it is, going to another cell or workspace if need be.
