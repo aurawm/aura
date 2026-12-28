@@ -20,6 +20,8 @@ smithay-drm-extras = { version = "0.1", default-features = false }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Only for the feature: without it there is no way to say how much may wait for a client.
+wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 xcursor = "0.3"
 
 [dependencies.smithay]

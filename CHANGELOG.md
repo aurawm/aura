@@ -167,6 +167,7 @@ headings that have no entries for a release.
   `mod+escape` takes the keys back.
 - `mod+shift+/` shows what all the keys do, as they are configured.
 - aura goes on when it cannot write its log, for example because the disk is full.
+- A program that hangs for a while keeps its windows, also when the mouse moves over them.
 - `mod+page down` and `mod+page up` go to the next and the previous workspace that has a
   window, and `mod+b` goes back to the last one.
 - A window that asks for attention gets a border in the colour of `alert`, its tab a title in

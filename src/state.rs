@@ -232,6 +232,7 @@ impl Aura {
     ) -> Result<Self> {
         let display = Display::<Self>::new().context("cannot create a Wayland display")?;
         let handle = display.handle();
+        handle.set_default_max_buffer_size(PATIENCE);
         let events = event_loop.handle();
 
         let listener = ListeningSocketSource::new_auto().context("cannot listen for clients")?;
@@ -1027,6 +1028,10 @@ impl Description {
     }
 }
 
+/// How much may wait for a program that does not listen, in bytes. If it is more, the program
+/// loses its connection and with it its windows. Each move of the mouse over a window takes
+/// some 30 of these, and programs do hang for a while.
+const PATIENCE: usize = 1024 * 1024;
 /// Frames for windows out of sight come this far apart.
 const HIDDEN_FRAME: Duration = Duration::from_millis(1000);
 /// How far to advance on the first frame after standing still.
