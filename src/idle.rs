@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use smithay::backend::input::{InputBackend, InputEvent, KeyState, KeyboardKeyEvent};
+use smithay::backend::input::{
+    InputBackend, InputEvent, KeyState, KeyboardKeyEvent, SwitchState, SwitchToggleEvent,
+};
 use smithay::desktop::layer_map_for_output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
@@ -68,6 +70,8 @@ fn due(times: &config::Idle, idle_for: f64, is_locked: bool, is_dark: bool) -> D
 pub fn is_touch<B: InputBackend>(event: &InputEvent<B>) -> bool {
     match event {
         InputEvent::Keyboard { event } => event.state() == KeyState::Pressed,
+        // Whoever opens a laptop wants to see something, and whoever closes it does not.
+        InputEvent::SwitchToggle { event } => event.state() == SwitchState::Off,
         InputEvent::DeviceAdded { .. }
         | InputEvent::DeviceRemoved { .. }
         | InputEvent::Special(_) => false,

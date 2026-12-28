@@ -234,6 +234,10 @@ than people, and there is no release.
   told when it closed. In a call inside one Firefox, through xdg-desktop-portal-wlr 0.8.4 and
   chosen with wofi, the other end saw the window, also after it had moved to another
   workspace and changed its size, and until it was closed.
+- **Closing a laptop**, in the virtual machine, with two monitors and a lid that a script
+  closed: workspaces went to the other monitor and came back, also after a switch of
+  consoles and when that monitor was unplugged meanwhile. Closing did not light up dark
+  screens, and opening did.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
@@ -274,6 +278,8 @@ than people, and there is no release.
 - The windows of the scratchpad come and go together. None can be called by name.
 - All screens go dark together. Programs that switch them off themselves, dim the colours
   at night or arrange monitors find no support for it.
+- If the lid of a laptop is closed without another monitor, its screen stays on until the
+  computer sleeps.
 - In a window of another desktop games cannot lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
   tablets do nothing.
@@ -297,7 +303,7 @@ than people, and there is no release.
   wallpapers above all.
 - How much blur costs with a background that moves all the time, such as a video.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
-- Flatpak.
+- The lid of a real laptop, and Flatpak.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.

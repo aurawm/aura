@@ -10,7 +10,7 @@ use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
     GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _, InputBackend,
     InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-    PointerMotionEvent,
+    PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent,
 };
 use smithay::input::keyboard::{
     FilterResult, Keycode, Keysym, KeysymHandle, ModifiersState, keysyms,
@@ -28,6 +28,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
+use crate::backend::tty;
 use crate::config::{Action, Modifier};
 use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
@@ -202,6 +203,9 @@ impl Aura {
                     let to = Point::from(area.min()) + event.position_transformed(size);
                     self.on_motion(to, event.time_msec());
                 }
+            }
+            InputEvent::SwitchToggle { event } if event.switch() == Some(Switch::Lid) => {
+                self.on_lid(event.state() == SwitchState::On);
             }
             InputEvent::PointerButton { event } => self.on_button::<B>(&event),
             InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
@@ -745,6 +749,15 @@ impl Aura {
         };
         files::leave_as_usual(&mut program);
         program
+    }
+
+    /// The windows on the screen of a laptop that somebody has closed go to another one, and
+    /// come back when it is opened.
+    fn on_lid(&mut self, is_closed: bool) {
+        if self.backend.set_lid(is_closed) {
+            info!("the lid is {}", if is_closed { "closed" } else { "open" });
+            tty::connect(self);
+        }
     }
 
     // --- pointer -----------------------------------------------------------

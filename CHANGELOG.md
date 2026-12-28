@@ -145,6 +145,8 @@ headings that have no entries for a release.
   through xdg-desktop-portal-wlr. What is behind a locked screen stays hidden.
 - A single window can be shared as well, wherever it is. [README.md](README.md) says how to
   choose one.
+- Closing a laptop that is connected to another monitor moves its workspaces there, and
+  opening it brings them back.
 - Programs in a sandbox, such as those from Flatpak, cannot take pictures of the screen,
   read what others copy, type and click for you, or see and close other windows. They have
   to ask through a portal.

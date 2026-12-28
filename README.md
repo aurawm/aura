@@ -230,6 +230,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   ```
 
   Only that window is seen, also while it is on another workspace or behind others.
+- When you close a laptop that is connected to another monitor, everything on it goes to
+  that monitor, and comes back when you open it.
 - Services started by D-Bus, such as notifications, sharing the screen and the file
   dialogs of sandboxed programs, open on aura if it has the screen to itself. While
   it is a window they stay with the desktop around it. If several desktops run at

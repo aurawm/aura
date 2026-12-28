@@ -109,6 +109,12 @@ impl Backend {
         }
     }
 
+    /// Has to be called when the lid of a laptop is closed or opened. Says whether that
+    /// matters to the screens.
+    pub fn set_lid(&mut self, is_closed: bool) -> bool {
+        self.tty().is_some_and(|tty| tty.set_lid(is_closed))
+    }
+
     pub fn switch_terminal(&mut self, number: i32) {
         if let Some(tty) = self.tty() {
             tty.switch_terminal(number);

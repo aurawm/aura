@@ -69,6 +69,7 @@ pub struct Tty {
     monitors: Vec<Monitor>,
     /// Whether the screens are switched off for as long as nobody is there.
     is_dark: bool,
+    is_lid_closed: bool,
     manager: Manager,
     scanner: DrmScanner,
     renderer: GlesRenderer,
@@ -248,6 +249,7 @@ impl Tty {
             watching: None,
             monitors: Vec::new(),
             is_dark: false,
+            is_lid_closed: false,
             manager,
             scanner: DrmScanner::new(),
             renderer,
@@ -356,6 +358,11 @@ impl Tty {
         }
     }
 
+    /// Says whether that is new.
+    pub fn set_lid(&mut self, is_closed: bool) -> bool {
+        std::mem::replace(&mut self.is_lid_closed, is_closed) != is_closed
+    }
+
     pub fn switch_terminal(&mut self, number: i32) {
         if let Err(err) = self.session.change_vt(number) {
             warn!("cannot switch to terminal {number}: {err}");
@@ -426,7 +433,7 @@ pub fn connect(state: &mut Aura) {
         return warn!("cannot tell which screens are plugged in: {err}");
     }
     let config = &state.config.output;
-    let plugged: Vec<_> = tty
+    let mut plugged: Vec<_> = tty
         .scanner
         .crtcs()
         .filter(|(connector, _)| !connector.modes().is_empty())
@@ -437,6 +444,12 @@ pub fn connect(state: &mut Aura) {
         })
         .map(|(connector, crtc)| (connector.clone(), crtc))
         .collect();
+    // Nobody can see the screen of a closed laptop. If there is no other one, its windows
+    // stay all the same: most likely the computer is about to sleep.
+    let is_built_in = |(connector, _): &(connector::Info, _)| is_built_in(connector.interface());
+    if tty.is_lid_closed && !plugged.iter().all(is_built_in) {
+        plugged.retain(|screen| !is_built_in(screen));
+    }
 
     let stays = |monitor: &mut Monitor| {
         (plugged.iter()).any(|(connector, crtc)| {
@@ -461,6 +474,15 @@ pub fn connect(state: &mut Aura) {
         state.keep_cursor(cursor);
     }
     state.needs_redraw = true;
+}
+
+/// Whether a screen is part of a laptop.
+fn is_built_in(interface: connector::Interface) -> bool {
+    use connector::Interface;
+    matches!(
+        interface,
+        Interface::EmbeddedDisplayPort | Interface::LVDS | Interface::DSI
+    )
 }
 
 fn name(connector: &connector::Info) -> String {
@@ -647,6 +669,8 @@ fn resume(state: &mut Aura) {
     if let Err(err) = tty.manager.activate(false) {
         warn!("cannot get the screens back: {err}");
     }
+    // If it is closed, that is reported once more together with the input devices.
+    tty.is_lid_closed = false;
     connect(state);
     // Whoever has switched back is there.
     state.on_touch();
