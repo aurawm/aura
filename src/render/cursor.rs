@@ -31,6 +31,8 @@ pub struct Cursor {
     pub image: CursorImageStatus,
     /// Takes precedence while the pointer is busy moving or resizing a window.
     pub busy: Option<CursorIcon>,
+    /// Whether it is out of the way because somebody types.
+    is_aside: bool,
 }
 
 struct Sprite {
@@ -57,6 +59,7 @@ impl Cursor {
             sprites: HashMap::new(),
             image: CursorImageStatus::default_named(),
             busy: None,
+            is_aside: false,
         }
     }
 
@@ -70,10 +73,21 @@ impl Cursor {
         };
     }
 
+    /// Hides it until the mouse is used again. Says whether that changes anything.
+    pub fn step_aside(&mut self) -> bool {
+        !std::mem::replace(&mut self.is_aside, true)
+    }
+
+    /// The other way round.
+    pub fn come_back(&mut self) -> bool {
+        std::mem::take(&mut self.is_aside)
+    }
+
     /// The image to show right now.
     pub fn current(&self) -> CursorImageStatus {
         match (&self.busy, &self.image) {
             (Some(icon), _) => CursorImageStatus::Named(*icon),
+            (None, _) if self.is_aside => CursorImageStatus::Hidden,
             (None, CursorImageStatus::Surface(surface)) if !surface.alive() => {
                 CursorImageStatus::default_named()
             }

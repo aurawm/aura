@@ -98,6 +98,8 @@ alert = "#f7768e"
 # Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE. The smallest size is 8.
 theme = ""
 size = 0
+# It is out of the way while you type, until you use the mouse again.
+hide-while-typing = true
 
 # Windows can be heard when they land, and when they bounce off the edge of the
 # screen: the harder the louder, and the larger the deeper.

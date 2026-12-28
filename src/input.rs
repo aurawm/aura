@@ -153,6 +153,19 @@ fn is_of_device(action: &Action, symbol: Keysym) -> bool {
     matches!(action, Action::Spawn(_)) && is_device_key
 }
 
+/// Whether something comes from a mouse or a touchpad.
+fn is_of_hand<B: InputBackend>(event: &InputEvent<B>) -> bool {
+    matches!(
+        event,
+        InputEvent::PointerMotion { .. }
+            | InputEvent::PointerMotionAbsolute { .. }
+            | InputEvent::PointerButton { .. }
+            | InputEvent::PointerAxis { .. }
+            | InputEvent::GestureSwipeBegin { .. }
+            | InputEvent::GesturePinchBegin { .. }
+    )
+}
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     /// Together with the key, in case it repeats.
@@ -167,6 +180,9 @@ enum Intercepted {
 impl Aura {
     pub fn process_input<B: InputBackend>(&mut self, event: InputEvent<B>) {
         let was_dark = is_touch(&event) && self.on_touch();
+        if is_of_hand(&event) {
+            self.needs_redraw |= self.cursor.come_back();
+        }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<B>(&event, was_dark),
             InputEvent::PointerMotion { event } => {
@@ -276,6 +292,7 @@ impl Aura {
         // It only was to bring the screens back. A password is typed blindly by many.
         let is_lost = was_dark && self.lock.is_none();
         let gives_all_keys = self.gives_all_keys();
+        let mut is_typed = false;
         let command = keyboard.input(
             self,
             event.key_code(),
@@ -292,7 +309,10 @@ impl Aura {
                         state.captured_keys.insert(key.raw_code());
                         FilterResult::Intercept(Some(command))
                     }
-                    None => FilterResult::Forward,
+                    None => {
+                        is_typed = !key.modified_sym().is_modifier_key();
+                        FilterResult::Forward
+                    }
                 },
                 KeyState::Released if state.captured_keys.remove(&key.raw_code()) => {
                     FilterResult::Intercept(None)
@@ -300,6 +320,10 @@ impl Aura {
                 KeyState::Released => FilterResult::Forward,
             },
         );
+        // Whoever types looks at the text, and the cursor may be in front of it.
+        if is_typed && self.config.cursor.hide_while_typing && keyboard.is_focused() {
+            self.needs_redraw |= self.cursor.step_aside();
+        }
         match command.flatten() {
             Some(Intercepted::Action(action, symbol)) => {
                 if self.repeats(&action, symbol) {

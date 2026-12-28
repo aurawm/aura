@@ -193,6 +193,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   one to use, for example `locker = "hyprlock"`. If that one ends without locking the
   screen, because of a mistake in its own configuration for example, aura uses another one
   and tells you.
+- The cursor is out of the way while you type, until you use the mouse again.
+  `hide-while-typing = false` under `[cursor]` leaves it where it is.
 - `lock-after` and `screens-off-after` under `[idle]` in the configuration lock the screen
   and switch it off when nobody has touched anything for so many seconds. Programs that
   show a video prevent that. For some, such as Firefox, that takes the file

@@ -199,11 +199,22 @@ pub enum WallpaperMode {
     Tile,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Cursor {
     pub theme: String,
     pub size: u8,
+    pub hide_while_typing: bool,
+}
+
+impl Default for Cursor {
+    fn default() -> Self {
+        Self {
+            theme: String::new(),
+            size: 0,
+            hide_while_typing: true,
+        }
+    }
 }
 
 /// What it sounds like when a window hits something.
