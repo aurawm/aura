@@ -13,8 +13,8 @@ use gio::glib::variant::{Handle, ObjectPath};
 use gio::glib::{MainContext, MainLoop, Variant};
 use gio::prelude::*;
 use gio::{
-    BusType, Cancellable, DBusCallFlags, DBusConnection, DBusConnectionFlags, DBusSignalFlags,
-    UnixFDList,
+    BusType, Cancellable, DBusCallFlags, DBusConnection, DBusConnectionFlags, DBusMessage,
+    DBusMessageFlags, DBusSendMessageFlags, DBusSignalFlags, UnixFDList,
 };
 use smithay::reexports::calloop::channel::{self, Sender};
 use tracing::{info, warn};
@@ -35,6 +35,27 @@ pub struct Sleep {
     delay: Option<OwnedFd>,
     /// Whether it wants to, and only waits for the screen to be locked.
     is_near: bool,
+    session: Option<Session>,
+    /// Whether logind has heard that the screen is locked.
+    is_known_as_locked: bool,
+}
+
+/// The session aura runs in, and how to reach it.
+struct Session {
+    bus: DBusConnection,
+    path: String,
+}
+
+impl Session {
+    /// Has logind tell everybody who asks. Does not wait for it.
+    fn hint(&self, is_locked: bool) -> Result<()> {
+        let hint =
+            DBusMessage::new_method_call(Some(LOGIND), &self.path, Some(SESSION), "SetLockedHint");
+        hint.set_body(&(is_locked,).to_variant());
+        hint.set_flags(DBusMessageFlags::NO_REPLY_EXPECTED);
+        (self.bus).send_message(&hint, DBusSendMessageFlags::NONE)?;
+        Ok(())
+    }
 }
 
 /// What the thread that listens to logind passes on.
@@ -43,6 +64,7 @@ enum News {
     /// this.
     Awake(Option<OwnedFd>),
     FallsAsleep,
+    Session(Session),
     /// Somebody has run `loginctl lock-session`, or something that does the same.
     LockUp,
 }
@@ -92,7 +114,12 @@ fn follow(sender: &Sender<News>) -> Result<()> {
         let _ = sender.send(News::Awake(delay(&bus)));
 
         let news = sender.clone();
+        let is_known = |session: &ObjectPath| {
+            let (bus, path) = (bus.clone(), session.as_str().to_owned());
+            let _ = sender.send(News::Session(Session { bus, path }));
+        };
         let _lock = session(&bus)
+            .inspect(is_known)
             .inspect_err(|err| info!("\"loginctl lock-session\" will not work: {err:#}"))
             .map(|session| {
                 bus.subscribe_to_signal(
@@ -191,14 +218,25 @@ impl Aura {
             News::LockUp => {
                 self.lock_up();
             }
+            News::Session(session) => self.sleep.session = Some(session),
         }
     }
 
     /// Runs after every batch of events, and lets the computer sleep as soon as nothing of the
     /// session can be seen any more.
     pub fn check_sleep(&mut self) {
-        if self.sleep.is_near && self.is_hidden() {
-            self.sleep = Sleep::default();
+        let is_hidden = self.is_hidden();
+        if let Some(session) = &self.sleep.session
+            && self.sleep.is_known_as_locked != is_hidden
+        {
+            self.sleep.is_known_as_locked = is_hidden;
+            if let Err(err) = session.hint(is_hidden) {
+                info!("logind does not hear whether the screen is locked: {err}");
+            }
+        }
+        if self.sleep.is_near && is_hidden {
+            self.sleep.is_near = false;
+            self.sleep.delay = None;
         }
     }
 

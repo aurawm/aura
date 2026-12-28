@@ -246,6 +246,8 @@ than people, and there is no release.
   kernel said they were: they stayed after the dark and a switch of consoles, and were
   as usual once the program or aura had ended. Files that are too short and pipes that
   nobody writes to were refused.
+- **What logind knows about the lock**, with a stand-in: once for each change, also before
+  sleep, and nothing new when a locker crashed.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus

@@ -43,7 +43,7 @@ simulation animates anything.
 | `attention` | Which windows want to be looked at, until the user does |
 | `switcher` | In which order windows were used, and the choice between them |
 | `idle` | How long nobody has touched anything, what follows from that, and what prevents it |
-| `sleep` | What logind says, and that the computer does not fall asleep before the screen is locked ([ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md)) |
+| `sleep` | What logind says, that it knows whether the screen is locked, and that the computer does not fall asleep before that ([ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md)) |
 | `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
 | `files` | How many files aura may have open, and that programs it starts have the usual limit |

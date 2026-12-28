@@ -153,6 +153,7 @@ headings that have no entries for a release.
 - Programs in a sandbox, such as those from Flatpak, cannot take pictures of the screen,
   read what others copy, type and click for you, or see and close other windows. They have
   to ask through a portal.
+- `loginctl` and programs that ask logind know whether the screen is locked.
 - A documented configuration file whose changes apply as soon as it is saved.
   Nothing has to be configured, and the keyboard layout is the one of the system. A
   file with a mistake or a number out of range is not used, and a message at the top of the
