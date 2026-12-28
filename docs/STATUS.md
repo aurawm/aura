@@ -242,6 +242,10 @@ than people, and there is no release.
   the kernel said that the buffers on the screen were those of the window, and pictures of
   it were right, also after a switch of consoles, with the cursor over it and on the way to
   another workspace. When showing one was made to fail, the window was copied from then on.
+- **Warmer colours**, in the virtual machine with a virtual screen that has some, by what the
+  kernel said they were: they stayed after the dark and a switch of consoles, and were
+  as usual once the program or aura had ended. Files that are too short and pipes that
+  nobody writes to were refused.
 - **Programs from a sandbox**, in a window, with a test program: it opened a window, did not
   hear of the protocols for the whole session, and was thrown out when it guessed one.
 - **Windows that want attention**, in a window, with a test program: marked with the focus
@@ -280,10 +284,12 @@ than people, and there is no release.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - The list of windows shows titles and no pictures, and the mouse cannot choose from it.
 - The windows of the scratchpad come and go together. None can be called by name.
-- All screens go dark together. Programs that switch them off themselves, dim the colours
-  at night or arrange monitors find no support for it.
+- All screens go dark together. Programs that switch them off themselves or arrange monitors
+  find no support for it.
 - If the lid of a laptop is closed without another monitor, its screen stays on until the
   computer sleeps.
+- A program that is ended by force gives its screens back as they are, so if aura is, the
+  colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
 - Carrying windows is the only touchpad gesture of aura itself. Touchscreens and drawing
   tablets do nothing.
@@ -309,7 +315,7 @@ than people, and there is no release.
 - Games and video players in pseudo fullscreen, and real games that lock the cursor.
 - Fullscreen windows without a copy on a real screen. aura writes "shows a window without
   copying it" into its log when that happens.
-- The lid of a real laptop, and Flatpak.
+- The lid of a real laptop, wlsunset and gammastep, and Flatpak.
 - Docks other than the taskbar of waybar.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.

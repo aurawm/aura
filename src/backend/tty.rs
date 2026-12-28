@@ -33,7 +33,9 @@ use smithay::input::keyboard::LedState;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
-use smithay::reexports::drm::control::{Mode as DrmMode, ModeTypeFlags, connector, crtc};
+use smithay::reexports::drm::control::{
+    Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc,
+};
 use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
@@ -46,6 +48,7 @@ use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
 use crate::config;
+use crate::gamma::Ramps;
 use crate::render::{Scene, SceneElement};
 use crate::shell::WindowId;
 use crate::state::{Aura, area};
@@ -106,6 +109,8 @@ struct Monitor {
     /// Whether that frame, or the one on its way, shows more than the lock.
     shows_session: bool,
     failing: bool,
+    /// The colours that a program has asked for.
+    ramps: Option<Ramps>,
     /// The window that covers all of it, and which buffers its program should use so that the
     /// screen can show them without a copy. Those that are fastest for drawing often do not
     /// suit the screen.
@@ -390,6 +395,44 @@ impl Tty {
         std::mem::replace(&mut self.is_lid_closed, is_closed) != is_closed
     }
 
+    pub fn gamma_steps(&mut self, output: &Output) -> Option<usize> {
+        let crtc = self.monitor(output)?.surface.crtc();
+        let steps = self.manager.device().get_crtc(crtc).ok()?.gamma_length();
+        // One is no choice, and some drivers have none.
+        (steps > 1).then_some(steps as usize)
+    }
+
+    pub fn tint(&mut self, output: &Output, ramps: Option<Ramps>) -> Result<()> {
+        let Some(steps) = self.gamma_steps(output) else {
+            return Ok(());
+        };
+        let is_active = self.manager.device().is_active();
+        let Some(monitor) = self.monitor(output) else {
+            return Ok(());
+        };
+        let crtc = monitor.surface.crtc();
+        let shown = ramps.clone().unwrap_or_else(|| Ramps::plain(steps));
+        monitor.ramps = ramps;
+        // While another terminal is visible the colours are not ours. They come later.
+        if is_active {
+            let [red, green, blue] = shown.colors();
+            (self.manager.device()).set_gamma(crtc, red, green, blue)?;
+        }
+        Ok(())
+    }
+
+    /// Somebody else may have changed the colours meanwhile.
+    fn tint_again(&mut self) {
+        let colors: Vec<_> = (self.monitors.iter())
+            .map(|monitor| (monitor.output.clone(), monitor.ramps.clone()))
+            .collect();
+        for (output, ramps) in colors {
+            if let Err(err) = self.tint(&output, ramps) {
+                warn!("cannot change the colours of {}: {err:#}", output.name());
+            }
+        }
+    }
+
     pub fn gpu(&self) -> Option<DrmNode> {
         self.gpu
     }
@@ -412,6 +455,14 @@ impl Tty {
 
 impl Drop for Tty {
     fn drop(&mut self) {
+        // Whoever has the screens next expects them to look as usual.
+        for output in (self.monitors.iter())
+            .filter(|monitor| monitor.ramps.is_some())
+            .map(|monitor| monitor.output.clone())
+            .collect::<Vec<_>>()
+        {
+            let _ = self.tint(&output, None);
+        }
         if let Some((events, screens)) = self.watching.take() {
             events.remove(screens);
         }
@@ -626,12 +677,17 @@ fn set_up(state: &mut Aura, connector: &connector::Info, crtc: crtc::Handle) -> 
         refreshed: Duration::ZERO,
         shows_session: false,
         failing: false,
+        ramps: None,
         covering: None,
         direct,
         is_direct: false,
         has_to_copy: false,
         feedback: None,
     });
+    // Whoever had this screen before may have left other colours behind.
+    if let Err(err) = tty.tint(&output, None) {
+        warn!("cannot show {name} in its usual colours: {err:#}");
+    }
     let is_first = state.outputs.is_empty();
     state.add_output(output);
     if is_first {
@@ -732,6 +788,7 @@ fn resume(state: &mut Aura) {
     if let Err(err) = tty.manager.activate(false) {
         warn!("cannot get the screens back: {err}");
     }
+    tty.tint_again();
     // If it is closed, that is reported once more together with the input devices.
     tty.is_lid_closed = false;
     connect(state);

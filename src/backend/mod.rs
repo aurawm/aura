@@ -1,16 +1,19 @@
 //! What aura runs on: a window of another desktop, or the hardware itself.
 
+use anyhow::Result;
 use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::EGLDevice;
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::keyboard::LedState;
+use smithay::output::Output;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufState};
 use tracing::warn;
 
 use crate::config;
+use crate::gamma::Ramps;
 use crate::shell::WindowId;
 use crate::state::Aura;
 
@@ -107,6 +110,19 @@ impl Backend {
     pub fn set_dark(&mut self, is_dark: bool) {
         if let Some(tty) = self.tty() {
             tty.set_dark(is_dark);
+        }
+    }
+
+    /// In how many steps the colours of an output can be changed, if at all.
+    pub fn gamma_steps(&mut self, output: &Output) -> Option<usize> {
+        self.tty()?.gamma_steps(output)
+    }
+
+    /// Changes the colours of an output, or shows them as they are.
+    pub fn tint(&mut self, output: &Output, ramps: Option<Ramps>) -> Result<()> {
+        match self {
+            Self::Winit(_) => Ok(()),
+            Self::Tty(tty) => tty.tint(output, ramps),
         }
     }
 

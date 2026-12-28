@@ -35,6 +35,7 @@ simulation animates anything.
 | `sandbox` | Which programs come from a sandbox, and so may do less |
 | `capture` | Who wants pictures of a screen or a window, and what they have seen already |
 | `listing` | The names by which programs can tell windows apart that they want pictures of |
+| `gamma` | Which program makes the colours of a screen warmer |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |

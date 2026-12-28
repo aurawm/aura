@@ -24,6 +24,7 @@ mod config;
 mod convert;
 mod docks;
 mod files;
+mod gamma;
 mod geom;
 mod grabs;
 mod guide;

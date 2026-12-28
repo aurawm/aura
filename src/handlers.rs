@@ -84,6 +84,7 @@ use crate::backend::Backend;
 use crate::bars;
 use crate::config::{Config, FullscreenKind};
 use crate::docks;
+use crate::gamma;
 use crate::geom::{Rect, vec2};
 use crate::grabs::Purpose;
 use crate::layout::Side;
@@ -135,6 +136,7 @@ impl Protocols {
         PresentationState::new::<Aura>(display, Monotonic::ID as u32);
         bars::announce(display);
         docks::announce(display);
+        gamma::announce(display);
 
         let mut dmabuf = DmabufState::new();
         let buffers = backend.announce_dmabuf(&mut dmabuf, display);

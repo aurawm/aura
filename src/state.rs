@@ -48,6 +48,7 @@ use crate::bars::Bar;
 use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
 use crate::docks::Dock;
+use crate::gamma::Tint;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::guide::Guide;
 use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
@@ -165,6 +166,8 @@ pub struct Aura {
     pub captures: Captures,
     pub bars: Vec<Bar>,
     pub docks: Vec<Dock>,
+    /// Who makes the colours of an output warmer.
+    pub tints: Vec<Tint>,
     pub listing: Listing,
     /// Programs that hear about every change.
     pub watchers: Vec<Watcher>,
@@ -330,6 +333,7 @@ impl Aura {
             bars: Vec::new(),
             docks: Vec::new(),
             listing,
+            tints: Vec::new(),
             watchers: Vec::new(),
             idle,
             sleep: Sleep::default(),
@@ -395,6 +399,7 @@ impl Aura {
             lock.remove_output(output);
         }
         self.captures.remove_output(output);
+        self.remove_tint(output);
         self.take_down_wallpaper(output);
         self.stage.forget(output);
         self.needs_redraw = true;
