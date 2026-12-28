@@ -65,6 +65,7 @@ use crate::power::Switch;
 use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Mood, Picture, Stage};
+use crate::rules::Rule;
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
@@ -73,6 +74,9 @@ use crate::tear_off::TearOffs;
 use crate::wallpaper::{Painted, Wallpaper};
 use crate::watch::Watch;
 use crate::x11::X11;
+
+/// How many windows a dialog may belong to, one above the other, before nobody looks further.
+const GENERATIONS: usize = 8;
 
 /// The client side of a window in the shell.
 #[derive(Debug)]
@@ -86,6 +90,8 @@ pub struct App {
     pub called_at: Option<f64>,
     /// How opaque a rule says it is.
     pub opacity: Option<f64>,
+    /// Whether a rule says that programs get no pictures of it.
+    pub is_private: bool,
     /// Whether it has not heard of its size, because it was busy with the one before.
     is_behind: bool,
 }
@@ -556,13 +562,43 @@ impl Aura {
                 draws_for: None,
                 called_at: None,
                 opacity,
+                is_private: false,
                 is_behind: false,
             },
         );
+        self.check_privacy();
         if self.shell.focused() == Some(id) {
             self.focused_layer = None;
         }
         self.needs_redraw = true;
+    }
+
+    /// Finds out which windows programs get no pictures of. Has to be called when a window is
+    /// called something else, because a browser calls it after the page.
+    pub fn check_privacy(&mut self) {
+        let is_private = |toplevel: &ToplevelSurface| {
+            let [app_id, title] = names(toplevel);
+            Rule::combined(&self.config.rule, &app_id, &title).private == Some(true)
+        };
+        // A dialog belongs to its window in this as well.
+        let family = |app: &App| {
+            let parent = |it: &ToplevelSurface| {
+                let parent = self.window_of(&it.parent()?)?;
+                self.apps.get(&parent)?.toplevel().cloned()
+            };
+            std::iter::successors(app.toplevel().cloned(), parent).take(GENERATIONS)
+        };
+        let found: Vec<_> = (self.apps.iter())
+            // The picture of one that is gone stays what it was.
+            .filter(|(_, app)| app.window.is_some())
+            .map(|(id, app)| (*id, family(app).any(|toplevel| is_private(&toplevel))))
+            .collect();
+        for (id, is_private) in found {
+            if let Some(app) = self.apps.get_mut(&id) {
+                self.needs_redraw |= app.is_private != is_private;
+                app.is_private = is_private;
+            }
+        }
     }
 
     /// Has to be called when a client takes a window away.
@@ -939,7 +975,12 @@ impl Aura {
             if let Some(window) = window.filter(|_| self.shell.tab_behind(*id).is_none())
                 && let Some(last) = window.tabs().iter().find(|tab| was_shown(tab))
             {
-                crossing.push((*id, self.apps[last].picture.as_past()));
+                let last = &self.apps[last];
+                let mut past = last.picture.as_past();
+                if let Some(past) = &mut past {
+                    past.is_private = last.is_private;
+                }
+                crossing.push((*id, past));
             }
         }
         for (id, past) in crossing {
@@ -1077,6 +1118,7 @@ impl Aura {
             let rule = app.toplevel().map(|it| self.config.rule_for(it));
             app.opacity = rule.and_then(|rule| rule.opacity);
         }
+        self.check_privacy();
         if outputs_changed {
             backend::tty::connect(self);
         }

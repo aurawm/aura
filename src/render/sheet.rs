@@ -175,7 +175,7 @@ pub enum Layer {
 
 /// The pixels of a window. The rectangles are relative to the bounds of the
 /// mesh.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Contents {
     pub texture: GlesTexture,
     /// The tabs above it.
@@ -324,7 +324,7 @@ impl Memory {
 }
 
 /// One layer of a window in one frame.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Sheet {
     id: Id,
     damage: DamageSnapshot<i32, Physical>,
@@ -347,6 +347,13 @@ impl Sheet {
             contents.opaque.clear();
         }
         self.frost = frost;
+    }
+
+    /// The same with nothing in it from what is behind it.
+    pub fn without_frost(&self) -> Self {
+        let mut sheet = self.clone();
+        sheet.set_frost(None);
+        sheet
     }
 }
 

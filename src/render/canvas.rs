@@ -33,6 +33,8 @@ pub struct Past {
     pub size: Size<i32, Physical>,
     /// Whether nothing could be seen through that.
     pub is_opaque: bool,
+    /// Whether it belongs to a window that pictures leave out.
+    pub is_private: bool,
     age: f64,
 }
 
@@ -118,6 +120,7 @@ impl Canvas {
             texture: self.texture.clone()?,
             size: self.size,
             is_opaque: self.is_opaque(),
+            is_private: false,
             age: 0.0,
         })
     }

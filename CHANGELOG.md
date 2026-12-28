@@ -112,6 +112,8 @@ headings that have no entries for a release.
   pictures show all windows, the last used one first. The arrow keys and the mouse choose one.
 - A window can stay in view: it floats and comes along to every workspace and cell that its
   screen shows, with `mod+p` or `sticky = true` in a rule.
+- `private = true` in a rule leaves a window, its menus and its dialogs out of all pictures
+  that programs take, such as screenshots and shared screens. They are black there.
 - A window that floats again gets back the size and place it had when it floated last.
 - A dialog opens in front of the window it belongs to, and leaves that one fullscreen if it
   was.

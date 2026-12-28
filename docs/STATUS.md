@@ -254,6 +254,12 @@ than people, and there is no release.
 - **Ending by a signal**, in a window and in the virtual machine, with SIGTERM, SIGINT and
   SIGHUP: the log said so, the sockets were gone, and aura could start again at once. A
   signal that was to be ignored when aura was started, as with `nohup`, still was.
+- **Private windows**, in a window: a program took some 2,000 pictures while a private window
+  was a tile, floated, had the whole screen, opened menus, was behind glass, shared a slot,
+  changed workspaces and closed. Nothing of it was seen, while the user saw it. A program that
+  shared only this window got black pictures, also when it became private meanwhile. In the
+  virtual machine with the GPU of the computer that was so as well while the kernel showed the
+  window without a copy.
 - **Fullscreen windows without a copy**, in the virtual machine with the GPU of the computer:
   the kernel said that the buffers on the screen were those of the window, and pictures of
   it were right, also after a switch of consoles, with the cursor over it and on the way to
@@ -299,6 +305,8 @@ than people, and there is no release.
 - Nothing on the screen says that it, or a window, is being shared.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
+- The titles of private windows can still be read in tabs, lists and bars, and panels and
+  notifications cannot be private.
 - The page with the keys calls commands of your own what they are, because the configuration
   has no place for a description.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.

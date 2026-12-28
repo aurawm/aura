@@ -298,13 +298,12 @@ impl Aura {
         self.captures.waiting = waiting;
         for request in requests {
             let taken = match request.view.subject {
-                Subject::Screen(_) if request.view.cursor => {
-                    self.take_picture(&request, scene.elements())
+                Subject::Screen(_) => {
+                    self.take_picture(&request, &scene.for_programs(request.view.cursor))
                 }
-                Subject::Screen(_) => self.take_picture(&request, scene.without_cursor()),
                 Subject::Window(id) => {
                     let elements = self.portrait(id, request.view.cursor);
-                    self.take_picture(&request, &elements)
+                    self.take_picture(&request, &elements.iter().collect::<Vec<_>>())
                 }
             };
             if let Err(err) = taken {
@@ -321,6 +320,11 @@ impl Aura {
         let Some(((window, root), output)) = window.zip(self.output_of(id)) else {
             return Vec::new();
         };
+        if app.is_some_and(|app| app.is_private) {
+            let extent = self.extent_of(&Subject::Window(id));
+            let blank = extent.map(|extent| self.stage.blank(extent.size));
+            return blank.into_iter().collect();
+        }
         let corner = window.geometry().loc;
         let scale = output.current_scale().fractional_scale();
         let mut parts: Vec<_> = PopupManager::popups_for_surface(&root)
@@ -344,7 +348,7 @@ impl Aura {
         elements
     }
 
-    fn take_picture(&mut self, request: &Request, shown: &[SceneElement]) -> Result<()> {
+    fn take_picture(&mut self, request: &Request, shown: &[&SceneElement]) -> Result<()> {
         let (view, buffer) = (&request.view, &request.buffer);
         if self.extent_of(&view.subject) != Some(view.extent) || !buffer.is_alive() {
             // Nothing to complain about. The program has to ask again.
@@ -353,7 +357,9 @@ impl Aura {
         }
         let offset = (-view.area.loc.x, -view.area.loc.y);
         let elements: Vec<_> = (shown.iter())
-            .map(|element| RelocateRenderElement::from_element(element, offset, Relocate::Relative))
+            .map(|element| {
+                RelocateRenderElement::from_element(*element, offset, Relocate::Relative)
+            })
             .collect();
 
         let (changed, _) = self.captures.seen(view).damage_output(1, &elements)?;

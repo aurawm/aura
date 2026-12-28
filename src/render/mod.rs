@@ -1,6 +1,7 @@
 //! Turns the state of the compositor into a list of things to draw.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
@@ -8,7 +9,7 @@ use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
 };
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::{Id, Kind, render_elements};
+use smithay::backend::renderer::element::{Element, Id, Kind, render_elements};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{Color32F, Texture};
 use smithay::output::Output;
@@ -94,12 +95,15 @@ const CHOSEN_BORDER: f64 = 2.0;
 const SMALL_RADIUS: f64 = 4.0;
 /// It takes longer to go through more parts of a window than this than to draw all of it.
 const MANY: usize = 16;
+/// What programs see in place of something private.
+const BLACK: Color = Color([0.0, 0.0, 0.0, 1.0]);
 
 /// What the renderer remembers about a panel or a menu.
 #[derive(Debug, Default)]
 pub struct PanelPicture {
     canvas: Canvas,
     contents: Memory,
+    veil: Memory,
     pane: Pane,
 }
 
@@ -129,6 +133,8 @@ pub struct Picture {
     shadow: Memory,
     /// What marks it in the overview.
     outline: Memory,
+    /// What takes its place in pictures if it is private.
+    veil: Memory,
     small: Small,
     /// What has changed in the contents that the window itself has not been drawn with yet.
     missed: Vec<Rectangle<i32, Physical>>,
@@ -148,6 +154,7 @@ pub struct Picture {
 #[derive(Debug, Default)]
 struct Small {
     contents: Memory,
+    veil: Memory,
     /// Which version of the canvas it shows.
     version: u64,
 }
@@ -252,6 +259,12 @@ impl Stage {
         })
     }
 
+    /// What there is to see of a private window by itself.
+    pub fn blank(&self, size: Size<i32, Physical>) -> SceneElement {
+        let (id, area) = (self.curtain.clone(), Rectangle::from_size(size));
+        SolidColorRenderElement::new(id, area, 0_usize, Color32F::BLACK, Kind::Unspecified).into()
+    }
+
     /// Has to be called when an output goes away.
     pub fn forget(&mut self, output: &Output) {
         self.grounds.remove(&output.name());
@@ -267,11 +280,25 @@ pub struct Scene {
     cursor: usize,
     /// The window that covers everything and that the hardware may show as it is.
     pub covering: Option<WindowId>,
+    /// What programs get to see in place of some elements, by where these are. `None` is
+    /// nothing at all.
+    instead: BTreeMap<usize, Option<SceneElement>>,
 }
 
 impl Scene {
     pub fn elements(&self) -> &[SceneElement] {
         &self.elements
+    }
+
+    /// Everything that may be in a picture for a program.
+    pub fn for_programs(&self, with_cursor: bool) -> Vec<&SceneElement> {
+        let start = if with_cursor { 0 } else { self.cursor };
+        (self.elements.iter().enumerate().skip(start))
+            .filter_map(|(index, element)| match self.instead.get(&index) {
+                Some(other) => other.as_ref(),
+                None => Some(element),
+            })
+            .collect()
     }
 
     pub fn without_cursor(&self) -> &[SceneElement] {
@@ -288,6 +315,8 @@ impl Aura {
         let screen = &self.shell.screens()[index];
         let scale = output.current_scale().fractional_scale();
         let entries = self.guide.entries(&self.config, self.modifier());
+        let private = self.apps.iter().filter(|(_, app)| app.is_private);
+        let private = private.map(|(id, _)| *id).collect();
         let mut director = Director {
             renderer: self.backend.renderer(),
             stage: &mut self.stage,
@@ -304,6 +333,8 @@ impl Aura {
             scene: Vec::new(),
             covering: None,
             frosted: Vec::new(),
+            private,
+            instead: BTreeMap::new(),
         };
 
         let mut cursor = 0;
@@ -340,6 +371,7 @@ impl Aura {
             elements: director.scene,
             cursor,
             covering: director.covering,
+            instead: director.instead,
         }
     }
 }
@@ -523,6 +555,10 @@ struct Director<'a> {
     covering: Option<WindowId>,
     /// Front to back.
     frosted: Vec<Frosted>,
+    /// The windows that programs get no pictures of.
+    private: BTreeSet<WindowId>,
+    /// As in [`Scene`].
+    instead: BTreeMap<usize, Option<SceneElement>>,
 }
 
 impl Director<'_> {
@@ -582,7 +618,12 @@ impl Director<'_> {
             for front in grounded.iter().take_while(|other| **other != id) {
                 self.lone(*front, Behind::Everything);
             }
+            let start = self.scene.len();
             self.fullscreen(&root);
+            if self.private.contains(&id) {
+                // The black behind it is all there is to see.
+                self.hide(start..self.scene.len() - 1, None);
+            }
             self.covering = Some(id);
             return self.scene.len();
         }
@@ -697,6 +738,18 @@ impl Director<'_> {
             };
             contents.uncover(sheet, changed);
             sheet.set_frost(frost.clone());
+            // Out of focus it may still give something away.
+            let is_behind = |(at, it): (&usize, &SceneElement)| {
+                self.instead.contains_key(&(window.rest + at))
+                    && it.geometry(scale.into()).overlaps(sheet.bounds())
+            };
+            let shines_through = window.behind == Behind::Everything
+                && !self.instead.is_empty()
+                && (rest.iter().enumerate()).any(|(at, it)| is_behind((&at, it)));
+            if shines_through {
+                let clear = sheet.without_frost();
+                (self.instead.entry(window.sheet)).or_insert_with(|| Some(clear.into()));
+            }
         }
     }
 
@@ -784,6 +837,13 @@ impl Director<'_> {
             ..Style::default()
         };
         let painter = &self.stage.painter;
+        let veil = self.private.contains(&card.id).then(|| {
+            let style = Style {
+                fill: BLACK,
+                ..style
+            };
+            small.veil.sheet(painter, Layer::Fill, mesh.clone(), style)
+        });
         let contents = Layer::Contents(Contents {
             texture,
             strip: None,
@@ -792,7 +852,11 @@ impl Director<'_> {
             opaque: Vec::new(),
         });
         let sheet = small.contents.sheet(painter, contents, mesh, style);
+        let at = self.scene.len();
         self.scene.push(sheet.into());
+        if veil.is_some() {
+            self.hide(at..at + 1, veil);
+        }
     }
 
     fn surface(&mut self, root: &WlSurface, at: Vec2) {
@@ -809,13 +873,14 @@ impl Director<'_> {
     }
 
     fn panels_on(&mut self, host: &Host) {
+        let is_private = matches!(host, Host::Window(id) if self.private.contains(id));
         for id in self.panels.on(host) {
-            self.panel(id);
+            self.panel(id, is_private);
         }
     }
 
     /// A panel or a menu. The picture of it is what is left to see when it is taken away.
-    fn panel(&mut self, id: u32) {
+    fn panel(&mut self, id: u32, is_private: bool) {
         let Some((nodes, is_still)) = self.panels.seen(id) else {
             return;
         };
@@ -880,11 +945,24 @@ impl Director<'_> {
             opaque,
         });
         let painter = &self.stage.painter;
+        let veil = is_private.then(|| {
+            let style = Style {
+                size,
+                alpha,
+                fill: BLACK,
+                ..Style::default()
+            };
+            (panel.picture.veil).sheet(painter, Layer::Fill, mesh.clone(), style)
+        });
         let sheet = panel.picture.contents.sheet(painter, contents, mesh, style);
         if behind == Behind::Clear {
             panel.picture.pane = Pane::default();
         }
+        let at = self.scene.len();
         self.glass(Owner::Panel(id), sheet, behind, false);
+        if veil.is_some() {
+            self.hide(at..at + 1, veil);
+        }
     }
 
     /// Adds a sheet to the scene, with a picture of what is behind it if it needs one.
@@ -900,6 +978,14 @@ impl Director<'_> {
             });
         }
         self.scene.push(sheet.into());
+    }
+
+    /// Has pictures for programs show something else than these elements.
+    fn hide(&mut self, elements: Range<usize>, instead: Option<Sheet>) {
+        self.instead.extend(elements.clone().map(|at| (at, None)));
+        if let Some(sheet) = instead {
+            self.instead.insert(elements.start, Some(sheet.into()));
+        }
     }
 
     /// The surface of a window, and where its contents begin on that.
@@ -1121,9 +1207,24 @@ impl Director<'_> {
             let outline = (picture.outline).sheet(painter, Layer::Fill, outline.mesh(0.0), style);
             self.scene.push(outline.into());
         }
+        let is_private = self.private.contains(&id) || past.is_some_and(|past| past.is_private);
+        let veil = is_private.then(|| {
+            let style = Style {
+                size: pose.size,
+                radius: pose.radius,
+                alpha,
+                fill: BLACK,
+                ..Style::default()
+            };
+            (picture.veil).sheet(painter, Layer::Fill, mesh.clone(), style)
+        });
         let sheet = picture.contents.sheet(painter, contents, mesh, style);
         let roams = is_frosted && pose.flat.is_none() && self.shell.is_one_moving();
+        let at = self.scene.len();
         self.glass(Owner::Window(id), sheet, behind, roams);
+        if veil.is_some() {
+            self.hide(at..at + 1, veil);
+        }
     }
 
     /// The higher a window is lifted the larger and softer its shadow gets.

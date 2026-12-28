@@ -193,6 +193,17 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Programs can have a workspace of their own, float in a corner, stay in view on every
   workspace, or stay opaque without the focus, which is good for videos. See `[[rule]]` in
   the configuration, and the log for how a program calls itself.
+- What nobody else should see can be left out of screenshots and shared screens, where it is
+  black then. You see it as always. These lines in the configuration do that for a password
+  manager:
+
+  ```toml
+  [[rule]]
+  app-id = "org.keepassxc.KeePassXC"
+  private = true
+  ```
+
+  Its title can still be read in tabs, in lists and in bars.
 - waybar shows the workspaces and switches between them with the module
   `ext/workspaces`, not with the ones for sway or Hyprland. Its configuration needs
   `"ext/workspaces": { "on-click": "activate" }`. Empty workspaces are left out

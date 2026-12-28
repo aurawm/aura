@@ -782,6 +782,15 @@ impl XdgShellHandler for Aura {
         if let Some(window) = id.and_then(|id| self.shell.window(id)) {
             self.needs_redraw |= window.tabs().iter().any(|id| self.is_in_sight(*id));
         }
+        self.check_privacy();
+    }
+
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.check_privacy();
+    }
+
+    fn parent_changed(&mut self, _surface: ToplevelSurface) {
+        self.check_privacy();
     }
 
     /// Every tile is as large as it can be. The protocol still wants an answer.

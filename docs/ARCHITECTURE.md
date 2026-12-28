@@ -195,6 +195,12 @@ becomes a ring that spreads from the outline of the slot and jolts each point of
 other windows it passes. The shell reports the impact, and `Aura::advance` hands its
 speed, size and place to `sound`, unless the screen is locked.
 
+**A private window.** The user sees it, and programs do not. `Director` makes each picture
+once and keeps, for every part of it that would show such a window, what programs get
+instead: black, in the same shape. `Scene::for_programs` puts those in, and whoever hands out
+a picture has to use it. That goes for its menus and small pictures as well, and for frosted
+glass in front of it, which is left clear, because its blur would give away the colours.
+
 **Fullscreen.** There are two kinds. In pseudo fullscreen a window has the slot it
 would have as the only tile, with everything that comes with a slot. In real
 fullscreen it covers the screen and is drawn without a frame. The shell also keeps

@@ -179,6 +179,8 @@ workspace-fingers = 4
 # size = [480, 270]        # in px
 # position = [1.0, 1.0]    # [0.0, 0.0] is top left and [1.0, 1.0] bottom right
 # sticky = true            # it stays in view on every workspace of its screen
+# private = true           # black in all pictures of the screen, also in a video call. This
+#                          # one goes by the title it has now, and holds for its dialogs too
 #
 # A rule does not take you to another workspace. A program that you have started
 # with a key or a launcher does, if it opens there within ten seconds and is not

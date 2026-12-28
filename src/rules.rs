@@ -26,6 +26,8 @@ pub struct Rule {
     pub opacity: Option<f64>,
     /// Whether it stays in view, whatever its screen shows.
     pub sticky: Option<bool>,
+    /// Whether pictures of the screen leave out what is in it.
+    pub private: Option<bool>,
 }
 
 impl Rule {
@@ -50,6 +52,7 @@ impl Rule {
             position: rule.position.or(all.position),
             opacity: rule.opacity.or(all.opacity),
             sticky: rule.sticky.or(all.sticky),
+            private: rule.private.or(all.private),
         })
     }
 
