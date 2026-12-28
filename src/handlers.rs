@@ -16,6 +16,7 @@ use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_to
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
     ResizeEdge, State, WmCapabilities,
 };
+use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeMode;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
@@ -63,6 +64,7 @@ use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
     WlrLayerShellState,
 };
+use smithay::wayland::shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState};
 use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
@@ -113,6 +115,7 @@ pub struct Protocols {
     ext_data_control: ext_data_control::DataControlState,
     activation: XdgActivationState,
     foreign: XdgForeignState,
+    kde_decoration: KdeDecorationState,
     pub session_lock: SessionLockManagerState,
 }
 
@@ -168,6 +171,7 @@ impl Protocols {
             primary_selection,
             activation: XdgActivationState::new::<Aura>(display),
             foreign: XdgForeignState::new::<Aura>(display),
+            kde_decoration: KdeDecorationState::new::<Aura>(display, KdeMode::Server),
             session_lock: SessionLockManagerState::new::<Aura, _>(display, is_trusted),
         }
     }
@@ -810,11 +814,19 @@ impl XdgDecorationHandler for Aura {
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: Mode) {
-        self.new_decoration(toplevel);
+        XdgDecorationHandler::new_decoration(self, toplevel);
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.new_decoration(toplevel);
+        XdgDecorationHandler::new_decoration(self, toplevel);
+    }
+}
+
+/// The same for programs that only know the older protocol, above all those that use GTK.
+/// Whoever draws a title bar all the same is not told otherwise, or that would go on forever.
+impl KdeDecorationHandler for Aura {
+    fn kde_decoration_state(&self) -> &KdeDecorationState {
+        &self.protocols.kde_decoration
     }
 }
 
@@ -1055,6 +1067,7 @@ smithay::delegate_fractional_scale!(Aura);
 smithay::delegate_output!(Aura);
 smithay::delegate_xdg_shell!(Aura);
 smithay::delegate_xdg_decoration!(Aura);
+smithay::delegate_kde_decoration!(Aura);
 smithay::delegate_xdg_activation!(Aura);
 smithay::delegate_xdg_foreign!(Aura);
 smithay::delegate_presentation!(Aura);

@@ -200,6 +200,7 @@ than people, and there is no release.
 - **The scratchpad**, in a window: a tile and a floating window put away and brought back, on
   another workspace, in front of a fullscreen window, and made a tile again. The test that
   uses the shell at random does all of that as well, and passed with 200 more seeds.
+- **Title bars**, in a window: Thunar and the volume control drew one of their own before.
 - **Lists of windows** with waybar 0.16.0 and rofi, by clicking and typing, and with a
   test program that asks for everything the protocol has.
 - **Locking the cursor**, in the virtual machine: a test program heard how the mouse moved
