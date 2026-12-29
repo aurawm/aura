@@ -329,6 +329,8 @@ than people, and there is no release.
   do not, two fingers, tabs, a title bar that was pulled, windows carried with `mod` and in
   the overview, menus, dragging something to another program, and unplugging it with a finger
   down.
+- **Changes in the overview**, in the virtual machine: a program that changed a corner of its
+  window without anything else moving. Before, it could not be seen.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

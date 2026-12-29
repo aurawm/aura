@@ -1150,10 +1150,7 @@ impl Director<'_> {
         for rect in &mut changed {
             rect.loc += (border, border + head).into();
         }
-        // What is beyond the contents takes after them.
-        if !changed.is_empty() && (size.w < inside.w || size.h + head < inside.h) {
-            changed.push(Rectangle::from_size(mesh.bounds().size));
-        }
+        let is_short = size.w < inside.w || size.h + head < inside.h;
         if let Some(tabs) = tabs {
             // They are as wide as the slot already, and the client catches up.
             let width = (slot.w * self.scale).round() - full_border * 2.0;
@@ -1162,6 +1159,11 @@ impl Director<'_> {
                 let place = Rectangle::new((border, border).into(), (size.w, head).into());
                 changed.push(place);
             }
+        }
+        // What is beyond the contents takes after them. In the overview, all of it is somewhere
+        // else on the sheet.
+        if !changed.is_empty() && (is_short || pose.flat.is_none()) {
+            changed.push(Rectangle::from_size(mesh.bounds().size));
         }
         let opacity = opacity(self.theme, *own, picture.focus, &pose);
         let is_opaque = opacity >= 1.0 && picture.is_opaque();
