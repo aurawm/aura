@@ -19,7 +19,7 @@ use smithay::desktop::utils::{
 };
 use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
-    find_popup_root_surface, layer_map_for_output,
+    layer_map_for_output,
 };
 use smithay::input::keyboard::{KeyboardHandle, Keycode, ModifiersState, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
@@ -55,7 +55,7 @@ use crate::gamma::Tint;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::guide::Guide;
 use crate::handlers::{
-    ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped, root_of,
+    ClientState, Plan, Protocols, announce_output, announce_output_to, is_mapped,
 };
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
@@ -491,7 +491,7 @@ impl Aura {
         self.arrange_panels(output);
         for panel in layer_map_for_output(output).layers() {
             // Not every one of them gets another size and draws again because of that.
-            announce_scale(panel.wl_surface(), output);
+            announce_output_to(panel.wl_surface(), output);
         }
         if let Some(lock) = &self.lock {
             lock.arrange(output, area(output));
@@ -1113,10 +1113,7 @@ impl Aura {
 
     /// Whether what `output` shows includes a surface.
     pub fn shows(&self, output: &Output, surface: &WlSurface) -> bool {
-        let mut root = root_of(surface);
-        if let Some(popup) = self.popups.find_popup(&root) {
-            root = find_popup_root_surface(&popup).unwrap_or(root);
-        }
+        let root = self.host_of(surface);
         let is_loose = |other: &WlSurface| *other == root;
         if self.cursor.surface().is_some_and(is_loose)
             || self.drag_icon.as_ref().is_some_and(is_loose)

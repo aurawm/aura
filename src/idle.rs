@@ -19,7 +19,7 @@ use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
 use tracing::{info, warn};
 
 use crate::config::{self, Action};
-use crate::handlers::{is_mapped, root_of};
+use crate::handlers::is_mapped;
 use crate::rules::StayAwake;
 use crate::state::Aura;
 
@@ -213,7 +213,7 @@ impl Aura {
 
     /// Whether somebody could be looking at a surface.
     fn is_shown(&self, surface: &WlSurface) -> bool {
-        let root = root_of(surface);
+        let root = self.host_of(surface);
         if let Some(lock) = &self.lock {
             return lock.shows(&root);
         }

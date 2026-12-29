@@ -10,7 +10,8 @@ use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_
 use smithay::desktop::{
     LayerSurface, PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab,
     PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
-    get_popup_toplevel_coords, layer_map_for_output, utils::bbox_from_surface_tree,
+    get_popup_toplevel_coords, layer_map_for_output,
+    utils::{bbox_from_surface_tree, with_surfaces_surface_tree},
 };
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -514,7 +515,7 @@ impl Aura {
                 .get::<LayerSurfaceData>()
                 .is_some_and(|data| data.lock().unwrap().initial_configure_sent)
         });
-        announce_scale(surface, output);
+        announce_output_to(surface, output);
         if !configured {
             panel.layer_surface().send_configure();
         }
@@ -538,6 +539,10 @@ impl Aura {
     }
 
     fn commit_popup(&mut self, popup: &PopupKind) {
+        // The window or the panel below may not draw for as long as the menu is open.
+        if let Some(output) = self.output_with(popup.wl_surface()) {
+            announce_output_to(popup.wl_surface(), &output);
+        }
         match popup {
             PopupKind::Xdg(popup) => {
                 if !popup.is_initial_configure_sent()
@@ -550,6 +555,23 @@ impl Aura {
             PopupKind::InputMethod(popup) => self.place_beside_text(popup),
         }
         self.needs_redraw = true;
+    }
+
+    /// The surface of the window or panel that something belongs to in the end, even if that is
+    /// a menu.
+    pub fn host_of(&self, surface: &WlSurface) -> WlSurface {
+        let root = root_of(surface);
+        let popup = self.popups.find_popup(&root);
+        (popup.and_then(|popup| find_popup_root_surface(&popup).ok())).unwrap_or(root)
+    }
+
+    /// The output that a surface is on with the window or panel that it belongs to.
+    fn output_with(&self, surface: &WlSurface) -> Option<Output> {
+        let host = self.host_of(surface);
+        match self.window_of(&host) {
+            Some(id) => self.output_of(id).cloned(),
+            None => self.panel_of(&host).map(|(output, _)| output),
+        }
     }
 
     /// The screen a popup can use, relative to the geometry of its parent.
@@ -607,6 +629,14 @@ pub fn announce_output(window: &Window, output: &Output, outputs: &[Output]) {
         for other in outputs.iter().filter(|other| *other != output) {
             other.leave(surface);
         }
+        output.enter(surface);
+        announce_scale_to(surface, states, output);
+    });
+}
+
+/// The same for a single surface and everything on it.
+pub fn announce_output_to(root: &WlSurface, output: &Output) {
+    with_surfaces_surface_tree(root, |surface, states| {
         output.enter(surface);
         announce_scale_to(surface, states, output);
     });
@@ -710,7 +740,8 @@ impl DmabufHandler for Aura {
 
 impl FractionalScaleHandler for Aura {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        if let Some(output) = self.active_output() {
+        let output = self.output_with(&surface);
+        if let Some(output) = output.as_ref().or(self.active_output()) {
             announce_scale(&surface, output);
         }
     }

@@ -35,7 +35,7 @@ use smithay::wayland::virtual_keyboard::{
 use tracing::{info, warn};
 
 use crate::geom::Rect;
-use crate::handlers::announce_scale;
+use crate::handlers::announce_output_to;
 use crate::state::{App, Aura, Under, area};
 
 /// Exists for as long as the session is hidden.
@@ -197,8 +197,7 @@ impl SessionLockHandler for Aura {
         if !root.id().same_client_as(&lock.owner.id()) {
             return;
         }
-        output.enter(root);
-        announce_scale(root, &output);
+        announce_output_to(root, &output);
         // Smithay sends this as soon as we are done here.
         resize(&surface, area(&output));
         lock.remove_output(&output);
