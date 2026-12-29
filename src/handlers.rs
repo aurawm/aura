@@ -345,8 +345,9 @@ impl Aura {
     fn plan_for(&self, toplevel: &ToplevelSurface) -> Plan {
         let rule = self.config.rule_for(toplevel);
         let parent = (toplevel.parent()).and_then(|parent| self.window_of(&parent));
-        let is_summoned = (self.summoned.as_ref())
-            .is_some_and(|(app_id, _)| parent.is_none() && *app_id == names(toplevel)[0]);
+        let is_summoned = (self.awaited.as_ref()).is_some_and(|awaited| {
+            awaited.is_summoned && parent.is_none() && awaited.app_id == names(toplevel)[0]
+        });
         let workspace = rule.workspace.filter(|_| !is_summoned);
         let screen = (rule.output.as_ref()).and_then(|name| self.shell.screen_named(name));
         let shown = screen.map(|screen| self.shell.screens()[screen].workspace);

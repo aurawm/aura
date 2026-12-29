@@ -141,19 +141,24 @@ impl Switcher {
 }
 
 impl Aura {
+    /// All windows, the last used one first.
+    pub fn windows_by_use(&mut self) -> Vec<WindowId> {
+        let is_open = |id: &WindowId| self.apps[id].window.is_some();
+        let all: Vec<_> = self.apps.keys().copied().filter(is_open).collect();
+        self.switcher.follow(self.shell.focused(), self.now());
+        self.switcher.order(&all)
+    }
+
     /// Goes on to the window used before, or the other way round.
     pub fn switch_window(&mut self, back: bool) {
         if self.switcher.is_open() {
             return self.turn(if back { Turn::Back } else { Turn::Next });
         }
-        let is_open = |id: &WindowId| self.apps[id].window.is_some();
-        let all: Vec<_> = self.apps.keys().copied().filter(is_open).collect();
-        let focused = self.shell.focused();
-        self.switcher.follow(focused, self.now());
-        let windows = self.switcher.order(&all);
+        let windows = self.windows_by_use();
         if windows.is_empty() {
             return;
         }
+        let focused = self.shell.focused();
         // The first one is where the user is already, unless nothing has the focus.
         let chosen = match (back, focused) {
             (true, _) => windows.len() - 1,

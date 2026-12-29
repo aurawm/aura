@@ -790,6 +790,12 @@ pub enum Action {
     },
     /// Sends the focused window there.
     Stow,
+    /// Goes to a window of the program with this app id, wherever that is. The command is
+    /// for when there is none.
+    GoTo {
+        app_id: String,
+        command: Option<String>,
+    },
     /// Shows the next cell of the workspace on that side.
     Look(Side),
     Overview,
@@ -884,8 +890,12 @@ impl FromStr for Action {
                     ),
                 });
             }
-            "scratchpad" => {
+            "scratchpad" | "go-to" => {
                 let Some(argument) = argument else {
+                    ensure!(
+                        name == "scratchpad",
+                        "\"{name}\" needs the app id of a program"
+                    );
                     return Ok(Self::Scratchpad);
                 };
                 let (app_id, command) = match argument.split_once(char::is_whitespace) {
@@ -893,7 +903,10 @@ impl FromStr for Action {
                     None => (argument, None),
                 };
                 let app_id = app_id.to_owned();
-                return Ok(Self::Summon { app_id, command });
+                return Ok(match name {
+                    "scratchpad" => Self::Summon { app_id, command },
+                    _ => Self::GoTo { app_id, command },
+                });
             }
             "send-to" if argument == Some("scratchpad") => return Ok(Self::Stow),
             "send-to" => return Ok(Self::SendTo(workspace()?)),

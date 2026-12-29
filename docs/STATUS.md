@@ -349,6 +349,8 @@ than people, and there is no release.
   leaving it in every way, keys and buttons that wait until they come up, that repeat or do
   not, and that work behind the lock. A modifier did something when it was tapped, and nothing
   when it was held for a key, a click or a second.
+- **Going to a program**, in a window: to the last window of it and from there to the next, and
+  to one that had to be started, once even if the key was pressed twice.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

@@ -191,6 +191,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - A window in the scratchpad can have a key of its own, which starts its program if need
   be. This line under `[binds]` does that for a terminal:
   `"mod+t" = "scratchpad notes kitty --class notes"`.
+- `"mod+w" = "go-to firefox firefox"` goes to the window of a program instead, wherever it
+  is, or starts the program.
 - `[mode.resize.binds]` in the configuration is for keys that only count from the action
   `mode resize` until `escape`. And `"mod" = "launcher"` under `[binds]` does something when
   the key is only tapped.

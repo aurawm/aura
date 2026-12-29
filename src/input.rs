@@ -38,7 +38,7 @@ use crate::idle::is_touch;
 use crate::layout::Side;
 use crate::lock::Lock;
 use crate::shell::{HELD_STEP, KEY_STEP, WindowId};
-use crate::state::{App, Aura, Under, names};
+use crate::state::{App, Aura, Awaited, Under, names};
 use crate::switcher::Turn;
 
 /// Button codes from linux/input-event-codes.h.
@@ -714,6 +714,8 @@ impl Aura {
                 self.summon(app_id, command);
                 takes_cursor = self.is_cursor_elsewhere();
             }
+            // This knows best itself whether the cursor has to come along.
+            Action::GoTo { app_id, command } => self.go_to(app_id, command),
             Action::Stow => {
                 if let Some(id) = focused {
                     self.shell.stow(id);
@@ -761,32 +763,67 @@ impl Aura {
 
     /// Brings the window of a program or puts it away, or starts the program.
     fn summon(&mut self, app_id: String, command: Option<String>) {
-        let is_it = |id: &WindowId| {
-            let toplevel = self.apps[id].toplevel();
-            toplevel.is_some_and(|toplevel| names(toplevel)[0] == app_id)
-        };
-        let ids: Vec<_> = self.apps.keys().copied().filter(is_it).collect();
+        let ids = self.windows_of(&app_id);
         let has_own_key = |id: &&WindowId| self.shell.has_own_key(**id);
         if let Some(id) = ids.iter().find(has_own_key).or(ids.first()) {
             return self.shell.toggle_own(*id);
         }
+        self.start_awaited(app_id, command, true);
+    }
+
+    /// Goes to the window of a program that was used last, or from there to the next one, or
+    /// starts the program.
+    fn go_to(&mut self, app_id: String, command: Option<String>) {
+        let ids = self.windows_of(&app_id);
+        let now = (self.shell.focused()).and_then(|id| ids.iter().position(|it| *it == id));
+        let next = match now {
+            // In the order in which they have been opened, so that all of them have their turn.
+            Some(index) => ids.get((index + 1) % ids.len()).copied(),
+            None => self
+                .windows_by_use()
+                .into_iter()
+                .find(|id| ids.contains(id)),
+        };
+        match next {
+            Some(id) => self.pick(id),
+            None => self.start_awaited(app_id, command, false),
+        }
+    }
+
+    /// The windows of a program, the oldest one first.
+    fn windows_of(&self, app_id: &str) -> Vec<WindowId> {
+        let is_it = |id: &WindowId| {
+            let toplevel = self.apps[id].toplevel();
+            toplevel.is_some_and(|toplevel| names(toplevel)[0] == app_id)
+        };
+        self.apps.keys().copied().filter(is_it).collect()
+    }
+
+    fn start_awaited(&mut self, app_id: String, command: Option<String>, is_summoned: bool) {
         // Somebody who presses the key again because the program takes its time does not
         // want it twice.
         let now = self.now();
         let is_on_its_way =
-            |(other, since): &(String, f64)| *other == app_id && now - since < SUMMONING_TIME;
-        if self.summoned.as_ref().is_some_and(is_on_its_way) {
+            |other: &Awaited| other.app_id == app_id && now - other.since < SUMMONING_TIME;
+        if self.awaited.as_ref().is_some_and(is_on_its_way) {
             return;
         }
         match command {
             Some(command) => {
-                self.summoned = Some((app_id, now));
+                self.awaited = Some(Awaited {
+                    app_id,
+                    since: now,
+                    is_summoned,
+                });
                 self.spawn(&command);
             }
-            None => self.remark(format!(
-                "There is no window of {app_id}\nThe key for it can start the program as well: \
-                 \"scratchpad {app_id} <command>\""
-            )),
+            None => {
+                let action = if is_summoned { "scratchpad" } else { "go-to" };
+                self.remark(format!(
+                    "There is no window of {app_id}\nThe key for it can start the program as \
+                     well: \"{action} {app_id} <command>\""
+                ));
+            }
         }
     }
 

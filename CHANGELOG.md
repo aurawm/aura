@@ -279,3 +279,5 @@ headings that have no entries for a release.
 - Actions can have more to them: `release` does something when the key comes up, `repeat`
   says whether it goes on while the key is held, and `while-locked` lets it happen while the
   screen is locked.
+- `go-to firefox` goes to the window of a program that was used last, wherever it is, or to
+  its next one, and starts the program if there is none.

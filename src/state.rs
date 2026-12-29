@@ -106,6 +106,14 @@ pub struct App {
     pub layout: u32,
 }
 
+/// A program that is on its way because somebody has pressed its key.
+pub struct Awaited {
+    pub app_id: String,
+    pub since: f64,
+    /// Whether it opens in the scratchpad.
+    pub is_summoned: bool,
+}
+
 impl App {
     pub fn toplevel(&self) -> Option<&ToplevelSurface> {
         self.window.as_ref()?.toplevel()
@@ -219,7 +227,7 @@ pub struct Aura {
     pub passes_swipe: bool,
     /// The app id of a window that will belong to the scratchpad, and since when it is
     /// awaited.
-    pub summoned: Option<(String, f64)>,
+    pub awaited: Option<Awaited>,
     /// What fingers do that go through the workspaces.
     pub browses: Option<Browse>,
     /// The same if something is bound to them.
@@ -397,7 +405,7 @@ impl Aura {
             pointer_focus: None,
             carried_by_fingers: None,
             passes_swipe: false,
-            summoned: None,
+            awaited: None,
             browses: None,
             sign: None,
             fingers: Fingers::default(),
@@ -539,10 +547,8 @@ impl Aura {
     pub fn open(&mut self, newcomer: Newcomer, plan: &Plan) {
         let Newcomer { window, is_awaited } = newcomer;
         let toplevel = window.toplevel();
-        info!(
-            "opening a window of {:?}",
-            toplevel.map(names).unwrap_or_default()[0]
-        );
+        let [app_id, _] = toplevel.map(names).unwrap_or_default();
+        info!("opening a window of {app_id:?}");
         // It may want another size than the one it was asked for. If it was not
         // asked yet, that happens once it is open.
         let told = toplevel.and_then(|toplevel| toplevel.current_state().size);
@@ -570,9 +576,9 @@ impl Aura {
             (false, _) => {}
         }
         if plan.is_summoned {
-            self.summoned = None;
             self.shell.give_own_key(id);
         }
+        self.awaited.take_if(|awaited| awaited.app_id == app_id);
         if plan.sticky {
             self.shell.make_sticky(id);
         }

@@ -426,10 +426,11 @@ bounce = 0.0
 # toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>, resize
 # <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look
 # <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
-# scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
-# switch-window, switch-window back, show-urgent, show-keys, take-keys, toggle-touchpad,
-# layout next, layout previous, layout <number>, mode <name>, mode off, screens-off,
-# show-window <number>, reload, quit, none. A side is left, right, up or down.
+# scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview, go-to
+# <program> [<command>], switch-window, switch-window back, show-urgent, show-keys,
+# take-keys, toggle-touchpad, layout next, layout previous, layout <number>, mode <name>,
+# mode off, screens-off, show-window <number>, reload, quit, none. A side is left, right,
+# up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -473,6 +474,9 @@ bounce = 0.0
 # Keep alt down, or whatever its key has beside it, to choose another one from a list: the
 # same key again goes on, "switch-window back", the arrow keys and the mouse do so as well,
 # and escape leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
+#
+# "go-to firefox firefox" goes to the window of the program that calls itself so, wherever
+# that is, and from there to its next one. If there is none, it runs the command.
 #
 # "show-urgent" goes to the window that has asked for attention last. Its border has the
 # colour of "alert" until you go there, and bars can mark its workspace.

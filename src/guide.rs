@@ -222,6 +222,10 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
             let name = app_id.rsplit('.').next().unwrap_or(app_id);
             return Some((23, format!("bring {name}, or put it away")));
         }
+        Action::GoTo { app_id, .. } => {
+            let name = app_id.rsplit('.').next().unwrap_or(app_id);
+            return Some((23, format!("go to {name}")));
+        }
         Action::Stow => (24, "put the window into the scratchpad"),
         Action::ShowWindow(number) => return Some((25, format!("go to window {number}"))),
         Action::Spawn(command) => return Some((26, picture(command).unwrap_or(command).into())),
