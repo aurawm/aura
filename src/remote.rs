@@ -114,6 +114,8 @@ struct ScreenReport {
     place: Place,
     workspace: usize,
     is_active: bool,
+    /// Whether a program keeps taking pictures of it.
+    is_shared: bool,
 }
 
 #[derive(Serialize)]
@@ -144,6 +146,8 @@ struct WindowReport {
     /// Whether it stays in view, whatever its screen shows.
     is_sticky: bool,
     is_urgent: bool,
+    /// Whether a program keeps taking pictures of it alone.
+    is_shared: bool,
     fullscreen: Option<&'static str>,
 }
 
@@ -300,6 +304,11 @@ impl Aura {
             place: screen.area.into(),
             workspace: screen.workspace + 1,
             is_active: index == shell.active_screen(),
+            is_shared: (self
+                .outputs
+                .iter()
+                .find(|output| output.name() == screen.name))
+            .is_some_and(|output| self.captures.is_screen_seen(output)),
         });
         let count = |workspace| {
             let cells = self.apps.keys().filter_map(|id| shell.window(*id));
@@ -331,6 +340,7 @@ impl Aura {
                 is_floating: window.is_floating(),
                 is_sticky: shell.is_sticky(*id),
                 is_urgent: app.is_urgent(),
+                is_shared: self.captures.is_window_seen(*id),
                 fullscreen: shell.fullscreen_kind(*id).map(|kind| match kind {
                     FullscreenKind::Pseudo => "pseudo",
                     FullscreenKind::Real => "real",

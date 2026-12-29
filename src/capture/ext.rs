@@ -417,12 +417,14 @@ impl Aura {
         if !view.fits(&buffer) {
             return frame.failed(FailureReason::BufferConstraints);
         }
-        self.captures.waiting.push(Request {
+        let request = Request {
             frame: Frame::Ext(frame.clone()),
             view,
             buffer,
             on_change: true,
-        });
+        };
+        let now = self.clock.now().into();
+        self.captures.ask(request, now);
         self.needs_redraw = true;
     }
 }

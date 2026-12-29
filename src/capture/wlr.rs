@@ -126,12 +126,14 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Aura {
         if state.extent_of(&view.subject).is_none() {
             return frame.failed();
         }
-        state.captures.waiting.push(Request {
+        let request = Request {
             frame: Frame::Wlr(frame.clone()),
             view: view.clone(),
             buffer,
             on_change,
-        });
+        };
+        let now = state.clock.now().into();
+        state.captures.ask(request, now);
         state.needs_redraw = true;
     }
 }

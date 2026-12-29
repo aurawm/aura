@@ -874,6 +874,7 @@ impl Aura {
         self.update_pointer_focus();
         self.check_leash();
         self.check_idle();
+        self.check_audience();
         if std::mem::take(&mut self.needs_redraw) || self.shell.is_animating() {
             self.backend.queue_redraw();
         }
@@ -925,6 +926,7 @@ impl Aura {
                 is_focused,
                 is_inviting: is_with(inviting),
                 is_calling: app.is_urgent(),
+                is_seen: self.captures.is_window_seen(*id),
             };
             moving |= app.picture.animate(mood, step);
         }
@@ -933,6 +935,7 @@ impl Aura {
         moving |= self.notices.animate(step);
         moving |= self.switcher.animate(step, to.as_secs_f64());
         moving |= self.guide.animate(step);
+        moving |= self.captures.audience.animate(step);
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;
 

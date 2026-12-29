@@ -246,3 +246,6 @@ headings that have no entries for a release.
 - Rules can be for bars, launchers and notifications, with `panel` in place of `app-id`.
   `private = true` leaves them out of pictures without a trace, and `frosted` says whether they
   are frosted glass. `aura state` lists what is there under `panels`.
+- A frame around the screen, or the border of a window, shows that a program keeps taking
+  pictures of it. The pictures do not show the frame. `shared` under `[theme]` is its colour,
+  and `aura state` says it with `is_shared`.

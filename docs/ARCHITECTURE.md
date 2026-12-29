@@ -33,7 +33,7 @@ simulation animates anything.
 | `notices` | What aura itself has to tell the user: a mistake in the configuration, or a program that is missing |
 | `lock` | Whether the session is hidden, and which client may show it again |
 | `sandbox` | Which programs come from a sandbox, and so may do less |
-| `capture` | Who wants pictures of a screen or a window, and what they have seen already |
+| `capture` | Who wants pictures of a screen or a window, what they have seen already, and who goes on looking (`audience`) |
 | `listing` | The names by which programs can tell windows apart that they want pictures of |
 | `gamma` | Which program makes the colours of a screen warmer |
 | `mouse` | What programs do with the mouse in place of the user |

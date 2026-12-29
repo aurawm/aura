@@ -31,7 +31,7 @@ use smithay::reexports::wayland_protocols::ext::image_copy_capture::v1::server::
 use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{
     Flags, ZwlrScreencopyFrameV1,
 };
-use smithay::reexports::wayland_server::backend::ObjectId;
+use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::{wl_output, wl_shm};
 use smithay::reexports::wayland_server::{DisplayHandle, Resource};
@@ -40,11 +40,13 @@ use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::{with_buffer_contents, with_buffer_contents_mut};
 use tracing::warn;
 
+use self::audience::Audience;
 use crate::backend::{Backend, Canvases};
 use crate::render::{Scene, SceneElement, surface_elements};
 use crate::shell::WindowId;
 use crate::state::{Aura, pixels};
 
+mod audience;
 mod ext;
 mod wlr;
 
@@ -60,6 +62,7 @@ pub struct Captures {
     sessions: Vec<ext::Session>,
     /// What buffers on the GPU have to be like, if there is one.
     canvases: Option<Canvases>,
+    pub audience: Audience,
 }
 
 /// What a picture can be of.
@@ -128,6 +131,15 @@ impl Frame {
             Self::Ext(frame) => frame.is_alive(),
             Self::Wlr(frame) => frame.is_alive(),
         }
+    }
+
+    /// Whose it is, unless it is gone.
+    fn client(&self) -> Option<ClientId> {
+        let client = match self {
+            Self::Ext(frame) => frame.client(),
+            Self::Wlr(frame) => frame.client(),
+        };
+        client.map(|client| client.id())
     }
 
     fn fail(&self, reason: FailureReason) {
@@ -225,7 +237,13 @@ impl Captures {
             watchers: Vec::new(),
             sessions: Vec::new(),
             canvases: backend.canvases(),
+            audience: Audience::default(),
         }
+    }
+
+    fn ask(&mut self, request: Request, now: Duration) {
+        self.audience.note(&request, now);
+        self.waiting.push(request);
     }
 
     /// Whether somebody is waiting for the next frame.
@@ -251,6 +269,7 @@ impl Captures {
         }
         self.watchers.retain(|w| w.view.subject != *subject);
         self.end_sessions(subject);
+        self.audience.forget(subject);
     }
 
     /// The tracker that knows what the program has seen.
@@ -393,6 +412,8 @@ impl Aura {
             self.captures.waiting.push(request.clone());
             return Ok(());
         }
+        let now = self.clock.now().into();
+        self.captures.audience.note(request, now);
         let background = self.config.theme.background.0;
         let drawn = fill(self.backend.renderer(), buffer, view, &elements, background)?;
         let changed = if request.on_change {

@@ -156,6 +156,8 @@ pub struct Theme {
     pub font: String,
     /// What is around a message from aura.
     pub alert: Color,
+    /// What is around something that a program keeps taking pictures of.
+    pub shared: Color,
 }
 
 impl Default for Theme {
@@ -184,6 +186,7 @@ impl Default for Theme {
             text: Color::rgb(0xc0, 0xca, 0xf5),
             font: "sans 10".into(),
             alert: Color::rgb(0xf7, 0x76, 0x8e),
+            shared: Color::rgb(0xe0, 0xaf, 0x68),
         }
     }
 }

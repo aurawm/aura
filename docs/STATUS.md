@@ -317,6 +317,9 @@ than people, and there is no release.
 - **Private notifications**, in a window, with dunst 1.13.2: some 480 pictures for programs
   while notifications came, grew and went, over tiles, a fullscreen window and the overview.
   One could not tell from any of them that there was a notification.
+- **The frame around what is shared**, in a window, with both protocols: it was there for
+  recordings and not for screenshots, on none of the pictures that the program got, and
+  gone once that had ended.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -328,7 +331,9 @@ than people, and there is no release.
   one looks at.
 - Of Hyprland's options and commands for the dwindle layout, aura only has what
   `preserve_split` and `togglesplit` do.
-- Nothing on the screen says that it, or a window, is being shared.
+- A window that has the whole screen has no border, so nothing on the screen says that it is
+  being shared by itself.
+- Which program takes pictures is not said anywhere.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
 - The titles of private windows can still be read in tabs, lists and bars.

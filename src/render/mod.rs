@@ -122,6 +122,8 @@ pub struct Mood {
     pub is_inviting: bool,
     /// Whether it wants to be looked at.
     pub is_calling: bool,
+    /// Whether a program goes on looking at it.
+    pub is_seen: bool,
 }
 
 /// What the renderer remembers about a window.
@@ -146,6 +148,8 @@ pub struct Picture {
     inviting: f64,
     /// 1 if it wants to be looked at, 0 if not.
     calling: f64,
+    /// 1 if a program goes on looking at it, 0 if not.
+    seen: f64,
     /// Whether it could be seen in the last frame, and not another tab in its place.
     pub was_shown: bool,
 }
@@ -172,6 +176,7 @@ impl Picture {
             (&mut self.focus, mood.is_focused),
             (&mut self.inviting, mood.is_inviting),
             (&mut self.calling, mood.is_calling),
+            (&mut self.seen, mood.is_seen),
         ] {
             let target = f64::from(u8::from(is_on));
             *value += (target - *value) * (1.0 - (-FOCUS_SPEED * dt).exp());
@@ -350,6 +355,13 @@ impl Aura {
         match &self.lock {
             Some(lock) => director.lock(lock),
             None => {
+                let width = f64::from(director.theme.border_width.max(2)) * scale;
+                let color = director.theme.shared;
+                director.frames(
+                    self.captures
+                        .audience
+                        .frames(output, width.round() as i32, color),
+                );
                 if self.switcher.list.is_on(&output.name()) {
                     director.list(&mut self.switcher.list);
                 }
@@ -582,6 +594,14 @@ impl Director<'_> {
             true => self.cover(self.stage.alarm.clone(), ALARM),
             false => self.cover(self.stage.curtain.clone(), Color32F::BLACK),
         }
+    }
+
+    /// Shows the user what programs keep looking at. Those do not have to see that.
+    fn frames(&mut self, frames: Vec<SolidColorRenderElement>) {
+        let start = self.scene.len();
+        self.scene
+            .extend(frames.into_iter().map(SceneElement::from));
+        self.hide(start..self.scene.len(), None);
     }
 
     /// Fills the whole screen with one colour.
@@ -1170,6 +1190,7 @@ impl Director<'_> {
         let border_color = |i: usize| {
             let (off, on) = (theme.border_unfocused[i], theme.border_focused[i]);
             let color = mix(off, on, picture.focus as f32);
+            let color = over(fade(theme.shared, picture.seen as f32), color);
             let color = over(flash, mix(color, theme.alert, picture.calling as f32));
             fade(color, (1.0 - far) as f32)
         };

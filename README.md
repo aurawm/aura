@@ -219,6 +219,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   Its title can still be read in tabs, in lists and in bars. With
   `panel = "notifications"` in place of `app-id` the same goes for notifications, and there
   is no trace of those in the pictures.
+- A thin frame around the screen, or a border in that colour around a window, says that a
+  program keeps taking pictures of it, as for a video call. Only you see the frame. `shared`
+  under `[theme]` is its colour.
 - Everything that a key can do, the other buttons of a mouse and its wheel can do as well:
   `"mouse-back" = "workspace last"` or `"mod+wheel-up" = "workspace next"` under `[binds]`.
 - waybar shows the workspaces and switches between them with the module

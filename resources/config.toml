@@ -94,6 +94,10 @@ font = "sans 10"
 # Around a message from aura, such as that there is a mistake in this file, and around a
 # window that wants attention.
 alert = "#f7768e"
+# As long as a program keeps taking pictures, as for a video call or a recording: a frame
+# around what it sees of the screen, or the border of the window it sees. Its pictures do
+# not show the frame. "#00000000" is for none.
+shared = "#e0af68"
 
 [cursor]
 # Empty uses $XCURSOR_THEME, and 0 uses $XCURSOR_SIZE. The smallest size is 8.
