@@ -828,6 +828,54 @@ pub enum Action {
     None,
 }
 
+impl Action {
+    /// Whether it is about windows or where they are. Whoever does that has finished typing
+    /// into a panel, but not whoever makes it louder or takes another keyboard layout.
+    pub fn is_about_windows(&self) -> bool {
+        match self {
+            Self::Terminal
+            | Self::Launcher
+            | Self::Lock
+            | Self::Spawn(_)
+            | Self::ShowKeys
+            | Self::TakeKeys
+            | Self::ToggleTouchpad
+            | Self::Zoom(_)
+            | Self::SwitchLayout(_)
+            | Self::ScreensOff
+            | Self::Mode(_)
+            | Self::Reload
+            | Self::Quit
+            | Self::None => false,
+            Self::Close
+            | Self::ToggleFloating
+            | Self::ToggleSticky
+            | Self::ToggleFullscreen(_)
+            | Self::ToggleSplit
+            | Self::NextTab
+            | Self::PreviousTab
+            | Self::Focus(_)
+            | Self::Move(_)
+            | Self::Join(_)
+            | Self::Resize(_)
+            | Self::Workspace(_)
+            | Self::WorkspaceBeside { .. }
+            | Self::LastWorkspace
+            | Self::MoveWorkspace(_)
+            | Self::SendTo(_)
+            | Self::Scratchpad
+            | Self::Summon { .. }
+            | Self::Stow
+            | Self::GoTo { .. }
+            | Self::Look(_)
+            | Self::Overview
+            | Self::SwitchWindow { .. }
+            | Self::ShowWindow(_)
+            | Self::ShowUrgent => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zoom {
     In,

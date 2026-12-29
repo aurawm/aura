@@ -297,3 +297,5 @@ headings that have no entries for a release.
 - A magnifier: `mod+z`, or `mod+ctrl` and the mouse wheel, makes everything around the cursor
   larger, also while the screen is locked. With `shift`, or the other way round, it gets
   smaller again. Pictures of the screen and calls do not show it.
+- Whoever types into a bar or another panel goes on doing so after a key that has nothing to
+  do with windows, such as those for the volume or the keyboard layout.

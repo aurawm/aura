@@ -652,6 +652,7 @@ impl Aura {
     fn act(&mut self, action: Action, step: f64) {
         self.needs_redraw = true;
         let focused = self.shell.focused();
+        let is_about_windows = action.is_about_windows();
         // Which actions take the cursor along is the same as in Hyprland.
         let mut takes_cursor = false;
         match action {
@@ -751,7 +752,9 @@ impl Aura {
             Action::Quit => self.stop.stop(),
             Action::None => {}
         }
-        self.focused_layer = None;
+        if is_about_windows {
+            self.focused_layer = None;
+        }
         if takes_cursor {
             self.bring_cursor();
         }
