@@ -80,6 +80,7 @@ use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatHandler};
 use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
+use smithay::wayland::xdg_system_bell::XdgSystemBellState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
@@ -144,6 +145,7 @@ impl Protocols {
         CursorShapeManagerState::new::<Aura>(display);
         TabletManagerState::new::<Aura>(display);
         PointerGesturesState::new::<Aura>(display);
+        XdgSystemBellState::new::<Aura>(display);
         PointerConstraintsState::new::<Aura>(display);
         RelativePointerManagerState::new::<Aura>(display);
         TextInputManagerState::new::<Aura>(display);
@@ -223,6 +225,15 @@ impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
+/// The surface that all of these belong to in the end: that of a window, a panel or a menu.
+pub fn root_of(surface: &WlSurface) -> WlSurface {
+    let mut root = surface.clone();
+    while let Some(parent) = get_parent(&root) {
+        root = parent;
+    }
+    root
+}
+
 /// Whether a surface has anything to show.
 pub fn is_mapped(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
@@ -280,10 +291,7 @@ impl CompositorHandler for Aura {
         if is_sync_subsurface(surface) {
             return;
         }
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = root_of(surface);
         self.popups.commit(surface);
         self.panels.invalidate(&root);
 

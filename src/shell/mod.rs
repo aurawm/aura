@@ -1116,6 +1116,13 @@ impl Shell {
         }
     }
 
+    /// Lets the border of a window light up.
+    pub fn light_up(&mut self, id: WindowId) {
+        if let Some(body) = self.world.body_mut(id) {
+            body.light_up();
+        }
+    }
+
     /// If it is a tab behind another one, it is shown now.
     fn give_focus(&mut self, id: WindowId) {
         let Some(window) = self.windows.get(&id).filter(|w| w.closing.is_none()) else {

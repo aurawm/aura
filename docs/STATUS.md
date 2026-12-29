@@ -425,6 +425,7 @@ than people, and there is no release.
 - A computer that really goes to sleep, and elogind.
 - Sharing the screen with Chromium, and in a call over a network.
 - Real drawing tablets, and drawing programs other than GTK 4.
+- Whether the bell sounds pleasant. It was not listened to.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

@@ -133,6 +133,10 @@ pitch = 90.0
 length = 0.3
 # 0 is as soft as felt, 1 as hard as wood.
 hardness = 0.4
+# Whether programs can ring, for example when a command in a terminal is done. That sounds
+# like something small out of the same glass. The border of the window lights up as well, or
+# it is marked like one that asks for attention if you are not in it.
+bell = true
 
 [input]
 focus-follows-mouse = true

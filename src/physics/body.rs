@@ -343,6 +343,12 @@ impl Body {
         self.lift.value.clamp(0.0, 1.0)
     }
 
+    /// As if it had been hit, but without moving.
+    pub fn light_up(&mut self) {
+        self.glow = 1.0;
+        self.awake = true;
+    }
+
     /// How hard the body was hit, from 0 to 1. Fades within a moment.
     pub fn glow(&self) -> f64 {
         self.glow

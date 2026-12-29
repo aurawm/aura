@@ -58,6 +58,7 @@ impl Knock {
             pitch,
             length,
             hardness,
+            bell: _,
         } = style;
         let brightness = hardness * (0.4 + 0.6 * force);
 
@@ -260,6 +261,7 @@ mod tests {
             pitch,
             length,
             hardness,
+            bell: true,
         };
         let styles = [style(0.0, 20.0, 0.02, 0.0), style(1.0, 2_000.0, 3.0, 1.0)];
         let values = [f64::NAN, f64::INFINITY, -1.0, 0.0, 1e-9, 1e9];

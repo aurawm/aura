@@ -270,6 +270,8 @@ pub struct Sound {
     pub length: f64,
     /// From 0 to 1.
     pub hardness: f64,
+    /// Whether programs can ring.
+    pub bell: bool,
 }
 
 impl Default for Sound {
@@ -279,6 +281,7 @@ impl Default for Sound {
             pitch: 90.0,
             length: 0.3,
             hardness: 0.4,
+            bell: true,
         }
     }
 }

@@ -281,3 +281,6 @@ headings that have no entries for a release.
   screen is locked.
 - `go-to firefox` goes to the window of a program that was used last, wherever it is, or to
   its next one, and starts the program if there is none.
+- A program that rings the bell is marked like one that asks for attention, a border that has
+  the focus already lights up, and a quiet knock can be heard. `bell = false` under
+  `[sound]` leaves the knock out.

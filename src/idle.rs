@@ -14,13 +14,12 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{DisplayHandle, Resource};
-use smithay::wayland::compositor::get_parent;
 use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
 use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
 use tracing::{info, warn};
 
 use crate::config::{self, Action};
-use crate::handlers::is_mapped;
+use crate::handlers::{is_mapped, root_of};
 use crate::state::Aura;
 
 pub struct Idle {
@@ -190,10 +189,7 @@ impl Aura {
 
     /// Whether somebody could be looking at a surface.
     fn is_shown(&self, surface: &WlSurface) -> bool {
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = root_of(surface);
         if let Some(lock) = &self.lock {
             return lock.shows(&root);
         }

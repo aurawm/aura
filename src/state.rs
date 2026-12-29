@@ -209,7 +209,7 @@ pub struct Aura {
     pub keyboard: KeyboardHandle<Self>,
     pub pointer: PointerHandle<Self>,
     pub cursor: Cursor,
-    sound: Sound,
+    pub sound: Sound,
     /// What is being dragged from one client to another.
     pub drag_icon: Option<WlSurface>,
     pub arrangement: Arrangement,
@@ -228,6 +228,8 @@ pub struct Aura {
     /// The app id of a window that will belong to the scratchpad, and since when it is
     /// awaited.
     pub awaited: Option<Awaited>,
+    /// When a program has rung the last time.
+    pub last_ring: f64,
     /// What fingers do that go through the workspaces.
     pub browses: Option<Browse>,
     /// The same if something is bound to them.
@@ -406,6 +408,7 @@ impl Aura {
             carried_by_fingers: None,
             passes_swipe: false,
             awaited: None,
+            last_ring: f64::NEG_INFINITY,
             browses: None,
             sign: None,
             fingers: Fingers::default(),

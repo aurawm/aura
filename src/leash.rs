@@ -7,11 +7,12 @@
 use smithay::input::pointer::{PointerHandle, RelativeMotionEvent};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
-use smithay::wayland::compositor::{RegionAttributes, get_parent};
+use smithay::wayland::compositor::RegionAttributes;
 use smithay::wayland::pointer_constraints::{
     PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
 };
 
+use crate::handlers::root_of;
 use crate::state::Aura;
 
 /// How close a cursor that is kept inside gets to the edge, in px.
@@ -106,10 +107,7 @@ impl Aura {
         let Some((surface, origin)) = &self.pointer_focus else {
             return;
         };
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = root_of(surface);
         // In a window of another desktop nobody tells us how the mouse moves.
         let is_allowed = !self.backend.is_nested()
             && self.keyboard.current_focus() == Some(root)
