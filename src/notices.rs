@@ -9,8 +9,10 @@ use tracing::warn;
 use crate::render::Slip;
 use crate::state::Aura;
 
-/// How long something is shown that went wrong once.
+/// How long something is shown that one has to read, and something that a glance is enough
+/// for.
 const REMARK_TIME: Duration = Duration::from_secs(6);
+const GLANCE_TIME: Duration = Duration::from_millis(1500);
 
 /// What a slip says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,11 @@ impl Aura {
     /// Shows something that is good to know for a while, in the same place.
     pub fn mention(&mut self, text: String) {
         self.say(text, false, REMARK_TIME);
+    }
+
+    /// Shows what has just become of something, in the same place.
+    pub fn show_briefly(&mut self, text: String) {
+        self.say(text, false, GLANCE_TIME);
     }
 
     fn say(&mut self, text: String, is_bad: bool, time: Duration) {

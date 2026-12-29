@@ -150,6 +150,8 @@ layout = ""
 variant = ""
 model = ""
 options = ""
+# With more than one layout, whether every window keeps the one that was used in it.
+layout-per-window = false
 # Whether num lock is on from the start.
 num-lock = false
 # Repeats per second, and ms before a held key starts repeating. That goes for the keys
@@ -405,7 +407,7 @@ bounce = 0.0
 # "swipe-3-up" three fingers carry no windows any more.
 #
 # The name of a modifier alone is for pressing it and letting it go, with nothing else in
-# between: "mod" = "launcher", or "alt+shift" = "overview".
+# between: "mod" = "launcher", or "alt+shift" = "layout next".
 #
 # There can be more to say about a key than its action:
 #
@@ -426,8 +428,8 @@ bounce = 0.0
 # <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
 # scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
 # switch-window, switch-window back, show-urgent, show-keys, take-keys, toggle-touchpad,
-# mode <name>, mode off, screens-off, show-window <number>, reload, quit, none. A side is
-# left, right, up or down.
+# layout next, layout previous, layout <number>, mode <name>, mode off, screens-off,
+# show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -483,6 +485,9 @@ bounce = 0.0
 # from the program and gives them back.
 #
 # "toggle-touchpad" switches the touchpad off, and on again.
+#
+# "layout next" goes on to the next one of the layouts in [input.keyboard], and works while
+# the screen is locked as well. The names of the layouts are in `aura state`.
 #
 # "screens-off" makes the screens dark until you touch a key, the mouse or the touchpad.
 #

@@ -266,6 +266,11 @@ headings that have no entries for a release.
   into them, and programs hear at once that there is a new picture.
 - What changes in the windows can be seen in the overview while it happens. Before, a video
   there stood still until something moved.
+- Keyboard layouts can be switched: `layout next`, `layout previous` and `layout 2` are
+  actions for keys. The screen shows the name for a moment, also if an xkb option such as
+  `grp:alt_shift_toggle` has switched, and `aura state` says it under `keyboard`. They work
+  while the screen is locked, for the password. `layout-per-window = true` under
+  `[input.keyboard]` has each window remember its own.
 - Keys can have modes: what is in `[mode.resize.binds]` counts from `mode resize` until
   `escape` or `mode off`. The screen shows the mode, and `aura state` says it. With
   `once = true` a mode ends after one key.

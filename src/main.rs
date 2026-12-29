@@ -37,6 +37,7 @@ mod include;
 mod input;
 mod keys;
 mod layout;
+mod layouts;
 mod leash;
 mod linger;
 mod listing;

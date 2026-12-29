@@ -4,6 +4,7 @@
 use crate::config::{Action, Binds, Combination, Config, FullscreenKind, Modifier, Trigger};
 use crate::input::{BUTTON_LEFT, BUTTON_RIGHT};
 use crate::layout::Side;
+use crate::layouts::LayoutChoice;
 use crate::render::{Entry, Page};
 use crate::state::Aura;
 
@@ -229,6 +230,11 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::ScreensOff => (29, "switch the screens off"),
         Action::TakeKeys => (30, "take the keys back from a program"),
         Action::ToggleTouchpad => (31, "switch the touchpad off or on"),
+        Action::SwitchLayout(LayoutChoice::Next) => (31, "use the next keyboard layout"),
+        Action::SwitchLayout(LayoutChoice::Previous) => (31, "use the previous keyboard layout"),
+        Action::SwitchLayout(LayoutChoice::Number(number)) => {
+            return Some((31, format!("use keyboard layout {}", number + 1)));
+        }
         Action::Mode(Some(name)) => return Some((32, format!("use the keys of \"{name}\""))),
         Action::Mode(None) => (32, "go back to the usual keys"),
         Action::Reload => (32, "read the configuration again"),

@@ -194,6 +194,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - `[mode.resize.binds]` in the configuration is for keys that only count from the action
   `mode resize` until `escape`. And `"mod" = "launcher"` under `[binds]` does something when
   the key is only tapped.
+- With several keyboard layouts, `"mod+backslash" = "layout next"` switches between them,
+  and `layout-per-window = true` under `[input.keyboard]` keeps one for each window.
 - Pull a tab out of a browser such as Chromium, and it is a window in your hand that you can
   drop or throw. To put it into another window of that browser, hold it over the tabs there.
 - Hold something that you drag, such as a file, over a tab for a moment, and that tab comes to

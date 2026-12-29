@@ -58,6 +58,7 @@ use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_sc
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::keys::Keys;
+use crate::layouts::Layouts;
 use crate::linger::Linger;
 use crate::listing::Listing;
 use crate::lock::Lock;
@@ -101,6 +102,8 @@ pub struct App {
     pub is_private: bool,
     /// Whether it has not heard of its size, because it was busy with the one before.
     is_behind: bool,
+    /// The keyboard layout that was used in it last.
+    pub layout: u32,
 }
 
 impl App {
@@ -224,6 +227,7 @@ pub struct Aura {
     /// Those on a touchscreen.
     pub fingers: Fingers,
     pub pen: Pen,
+    pub layouts: Layouts,
     pub bindings: Bindings,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
@@ -346,7 +350,7 @@ impl Aura {
         render::prepare_tabs(&config.theme);
         let panels = Panels::new(config.physics.clone());
         info!("clients can connect to {}", socket.display());
-        Ok(Self {
+        let mut state = Self {
             display: handle,
             event_loop: events,
             stop: event_loop.get_signal(),
@@ -398,6 +402,7 @@ impl Aura {
             sign: None,
             fingers: Fingers::default(),
             pen: Pen::default(),
+            layouts: Layouts::default(),
             bindings: Bindings::default(),
             used: None,
             moved: 0.0,
@@ -411,7 +416,9 @@ impl Aura {
             needs_redraw: true,
             animated_until: None,
             protocols,
-        })
+        };
+        state.look_at_layouts();
+        Ok(state)
     }
 
     /// Seconds on the clock that everything in the shell is measured by.
@@ -595,6 +602,7 @@ impl Aura {
                 opacity,
                 is_private: false,
                 is_behind: false,
+                layout: 0,
             },
         );
         self.check_privacy();
@@ -863,6 +871,7 @@ impl Aura {
         let keyboard = self.keyboard.clone();
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
+            self.recall_layout();
             self.needs_redraw = true;
         }
     }
@@ -1138,6 +1147,7 @@ impl Aura {
             if let Err(err) = keyboard.set_xkb_config(self, xkb(&wanted)) {
                 warn!("cannot use the configured keyboard layout: {err}");
             }
+            self.look_at_layouts();
             if wanted.num_lock != self.config.input.keyboard.num_lock {
                 set_num_lock(&keyboard, wanted.num_lock);
             }

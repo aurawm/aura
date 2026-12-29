@@ -342,6 +342,9 @@ than people, and there is no release.
   switched off, kept in proportion, and used for a turned screen.
 - **Changes in the overview**, in the virtual machine: a program that changed a corner of its
   window without anything else moving. Before, it could not be seen.
+- **Switching keyboard layouts**, in a window, with an English, a Russian and a German one: by
+  every form of the action, by an option of xkb, and with one for each window. `mod+h` went on
+  working while the letters were Russian, and no program got the key that switches.
 - **Modes and the options of bindings**, in a window: what counts in a mode and what does not,
   leaving it in every way, keys and buttons that wait until they come up, that repeat or do
   not, and that work behind the lock. A modifier did something when it was tapped, and nothing

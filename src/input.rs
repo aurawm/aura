@@ -479,6 +479,7 @@ impl Aura {
             None => {}
         }
         self.watch_for_tap(is_modifier && !is_lost, is_pressed, &modifiers);
+        self.check_layout();
         self.check_choice();
     }
 
@@ -522,7 +523,8 @@ impl Aura {
         self.lock.as_ref().is_none_or(|lock| match action {
             // Somebody has to be in charge of the lock again.
             Action::Lock => lock.is_abandoned(),
-            Action::ScreensOff => true,
+            // A password may need another layout.
+            Action::ScreensOff | Action::SwitchLayout(_) => true,
             _ => false,
         })
     }
@@ -736,6 +738,7 @@ impl Aura {
             Action::ShowKeys => self.guide.toggle(),
             Action::TakeKeys => self.take_keys(),
             Action::ToggleTouchpad => self.toggle_touchpad(),
+            Action::SwitchLayout(to) => self.switch_layout(to),
             Action::Mode(name) => self.change_mode(name),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),

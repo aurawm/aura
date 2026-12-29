@@ -27,6 +27,7 @@ simulation animates anything.
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
 | `include` | Which files the configuration consists of, and how they add up to one |
 | `binds` | Which mode the keys are in, and what waits until a key comes up or was only tapped |
+| `layouts` | Which keyboard layout is in use, and which one each window had |
 | `rules` | What the configuration says about the windows and panels of certain programs, and which ones that means |
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |

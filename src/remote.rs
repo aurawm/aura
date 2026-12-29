@@ -154,6 +154,10 @@ struct WindowReport {
 
 #[derive(Serialize)]
 struct KeyboardReport {
+    /// The name of the layout that is used, and its number.
+    layout: Option<String>,
+    number: u32,
+    layouts: Vec<String>,
     /// The name of the one that is on.
     mode: Option<String>,
 }
@@ -378,6 +382,9 @@ impl Aura {
             windows: windows.collect(),
             panels: panels.collect(),
             keyboard: KeyboardReport {
+                layout: (self.layouts.names.get(self.layouts.now as usize)).cloned(),
+                number: self.layouts.now + 1,
+                layouts: self.layouts.names.clone(),
                 mode: self.mode().map(|(name, _)| name.to_owned()),
             },
             is_locked: self.lock.is_some(),

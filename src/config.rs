@@ -18,6 +18,7 @@ use smithay::utils::Transform;
 
 use crate::include::{self, In};
 use crate::layout::Side;
+use crate::layouts::LayoutChoice;
 use crate::physics;
 use crate::rules::{self, Rule};
 
@@ -337,6 +338,8 @@ pub struct Keyboard {
     pub variant: String,
     pub model: String,
     pub options: String,
+    /// Whether every window keeps the layout that was used in it.
+    pub layout_per_window: bool,
     pub num_lock: bool,
     pub repeat_rate: u16,
     pub repeat_delay: u16,
@@ -349,6 +352,7 @@ impl Default for Keyboard {
             variant: String::new(),
             model: String::new(),
             options: String::new(),
+            layout_per_window: false,
             num_lock: false,
             repeat_rate: 30,
             repeat_delay: 300,
@@ -803,6 +807,8 @@ pub enum Action {
     /// Takes the keys from a program that has asked for all of them, or gives them back.
     TakeKeys,
     ToggleTouchpad,
+    /// Uses another one of the keyboard layouts.
+    SwitchLayout(LayoutChoice),
     ScreensOff,
     /// Uses the keys of the mode that has this name, or the usual ones again.
     Mode(Option<String>),
@@ -855,6 +861,16 @@ impl FromStr for Action {
                     Some("off") => None,
                     Some(name) => Some(name.to_owned()),
                     None => bail!("\"mode\" needs the name of one, or off"),
+                }));
+            }
+            "layout" => {
+                return Ok(Self::SwitchLayout(match argument {
+                    Some("next") => LayoutChoice::Next,
+                    Some("previous") => LayoutChoice::Previous,
+                    _ => match argument.and_then(|a| a.parse::<u32>().ok()) {
+                        Some(number @ 1..) => LayoutChoice::Number(number - 1),
+                        _ => bail!("\"layout\" needs next, previous or the number of one"),
+                    },
                 }));
             }
             "move-workspace" => return Ok(Self::MoveWorkspace(side()?)),
@@ -1575,7 +1591,7 @@ mod tests {
             "mouse-back" = { release = "close" }
             "mod+x" = { action = "focus left", repeat = true }
             "mod" = "overview"
-            "alt+shift" = "close"
+            "alt+shift" = "layout next"
         "#;
         let binds = Config::parse(own).unwrap().binds;
         let find = |trigger, mods| binds.bound_to(trigger, mods, Modifier::Super);
@@ -1595,7 +1611,7 @@ mod tests {
         assert_eq!(bound.action, Action::Overview);
         let both = pressed(false, true, true, false);
         let bound = find(Trigger::Tap, &both).unwrap();
-        assert_eq!(bound.action, Action::Close);
+        assert_eq!(bound.action, Action::SwitchLayout(LayoutChoice::Next));
         for name in ["mod", "alt+shift", "mod+ctrl+x"] {
             assert_eq!(name.parse::<Keys>().unwrap().to_string(), name);
         }
