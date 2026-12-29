@@ -241,3 +241,5 @@ headings that have no entries for a release.
   marked.
 - Swipes and pinches with fingers on a touchpad can do what keys can do, for example
   `"swipe-3-up" = "scratchpad"` or `"mod+pinch-2-in" = "close"` under `[binds]`.
+- The buttons of programs that maximize their window work. They do what `mod+f` does. When a
+  program asks for that by itself, because it was large the last time, nothing happens.

@@ -218,6 +218,8 @@ pub struct Aura {
     pub browses: Option<Browse>,
     /// The same if something is bound to them.
     pub sign: Option<Sign>,
+    /// The window in which somebody has pressed a button or a key last, and when.
+    pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
     /// cursor to have rested long enough.
     pub moved: f64,
@@ -387,6 +389,7 @@ impl Aura {
             summoned: None,
             browses: None,
             sign: None,
+            used: None,
             moved: 0.0,
             awaits_rest: false,
             scrolling: Scrolling::default(),
@@ -639,10 +642,12 @@ impl Aura {
             return;
         };
         let fills = self.shell.fullscreen_kind(id) == Some(FullscreenKind::Pseudo);
+        let is_fullscreen = self.shell.is_fullscreen_to_program(id);
         let description = Description {
             size: Some(contents.size().into()),
             is_focused: self.shell.focused() == Some(id),
-            is_fullscreen: self.shell.is_fullscreen_to_program(id),
+            is_fullscreen,
+            is_maximized: fills && !is_fullscreen,
             is_resizing: self.shell.is_resizing(id),
             is_tile: fills || self.shell.window(id).is_some_and(|w| !w.is_floating()),
         };
@@ -1160,6 +1165,8 @@ pub struct Description {
     pub size: Option<Size<i32, Logical>>,
     pub is_focused: bool,
     pub is_fullscreen: bool,
+    /// As large as it can be without that. Then its button for this turns it back.
+    pub is_maximized: bool,
     pub is_resizing: bool,
     /// Whether it should fill the size exactly, with nothing of its own around it.
     pub is_tile: bool,
@@ -1173,6 +1180,7 @@ impl Description {
             for (flag, on) in [
                 (State::Activated, self.is_focused),
                 (State::Fullscreen, self.is_fullscreen),
+                (State::Maximized, self.is_maximized),
                 (State::Resizing, self.is_resizing),
                 (State::TiledLeft, self.is_tile),
                 (State::TiledRight, self.is_tile),

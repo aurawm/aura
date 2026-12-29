@@ -384,6 +384,9 @@ impl Aura {
             },
         );
         // Whoever types looks at the text, and the cursor may be in front of it.
+        if is_typed && let Some(id) = self.shell.focused() {
+            self.used = Some((id, self.now()));
+        }
         if is_typed && self.config.cursor.hide_while_typing && keyboard.is_focused() {
             self.needs_redraw |= self.cursor.step_aside();
         }
@@ -1013,6 +1016,7 @@ impl Aura {
                     self.grab_in_overview(under.window, start(None), serial);
                 }
             } else if let Some(id) = under.tab.or(under.window) {
+                self.used = Some((id, self.now()));
                 self.shell.focus(id);
                 if let Some(purpose) = purpose {
                     self.grab_window(id, purpose, start(None), serial);
@@ -1022,6 +1026,8 @@ impl Aura {
 
         if event.state() == ButtonState::Released {
             self.announce_drop(button);
+            // Buttons in programs do what they do when they are let go.
+            self.used = self.used.map(|(id, _)| (id, self.now()));
         }
         let held = self.held_by_client();
         // If the pointer was just grabbed no client gets to see this.

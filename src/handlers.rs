@@ -106,6 +106,9 @@ use crate::tear_off;
 /// How long a request to focus a window stays valid, in seconds.
 const ACTIVATION_LIFETIME: u64 = 10;
 
+/// How long after a click or a key a program can still mean that, in seconds.
+const USED: f64 = 1.0;
+
 /// Bookkeeping of the protocol implementations.
 pub struct Protocols {
     /// Which buffers programs should use in general.
@@ -172,7 +175,7 @@ impl Protocols {
             dmabuf,
             xdg_shell: XdgShellState::new_with_capabilities::<Aura>(
                 display,
-                [WmCapabilities::Fullscreen],
+                [WmCapabilities::Fullscreen, WmCapabilities::Maximize],
             ),
             layer_shell: WlrLayerShellState::new_with_filter::<Aura, _>(display, is_trusted),
             seat,
@@ -403,6 +406,7 @@ impl Aura {
             let description = Description {
                 size,
                 is_fullscreen: covers || (fills && plan.asks_for_fullscreen),
+                is_maximized: fills && !plan.asks_for_fullscreen,
                 is_tile: !floats || fills,
                 ..Description::default()
             };
@@ -809,11 +813,15 @@ impl XdgShellHandler for Aura {
         self.check_privacy();
     }
 
-    /// Every tile is as large as it can be. The protocol still wants an answer.
+    /// Makes the window as large as if it was the only tile, as the key for that does. Many
+    /// programs ask for this when they start, because they were large the last time. That
+    /// would hide the other tiles, so somebody has to have used the window just before.
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if surface.is_initial_configure_sent() {
-            surface.send_configure();
-        }
+        self.request_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.request_maximized(&surface, false);
     }
 }
 
@@ -832,6 +840,23 @@ fn sides_of(edges: ResizeEdge) -> Edges {
 }
 
 impl Aura {
+    fn request_maximized(&mut self, surface: &ToplevelSurface, is_wanted: bool) {
+        if let Some(id) = self.window_of(surface.wl_surface()) {
+            let now = self.now();
+            let is_used = (self.used).is_some_and(|(it, at)| it == id && now - at < USED);
+            if is_used && !self.shell.is_fullscreen_to_program(id) {
+                self.shell
+                    .set_fullscreen(id, is_wanted.then_some(FullscreenKind::Pseudo));
+                self.describe(id);
+                self.needs_redraw = true;
+            }
+        }
+        // The protocol wants an answer in any case.
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
     fn request_fullscreen(&mut self, surface: &ToplevelSurface, fullscreen: bool) {
         if let Some(id) = self.window_of(surface.wl_surface()) {
             let kind = fullscreen.then_some(self.config.layout.fullscreen);

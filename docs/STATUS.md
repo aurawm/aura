@@ -312,6 +312,8 @@ than people, and there is no release.
 - **Actions for gestures**, in the virtual machine with the copy of a touchpad: swipes and
   pinches with and without a modifier, too short ones, and ones that nothing is bound to,
   which programs still heard of.
+- **Buttons that maximize a window**, in a window, with a test program. It was only maximized
+  after it had been clicked or typed in, and not when it asked by itself.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
