@@ -259,5 +259,7 @@ headings that have no entries for a release.
 - Touchscreens work. Programs that know about fingers hear of all of them, and elsewhere the
   first one does what the mouse does. `[input.touchscreen]` switches them off, or says which
   monitor they are part of.
+- Recordings and shared screens are as smooth as the screen. Only what has changed is drawn
+  into them, and programs hear at once that there is a new picture.
 - What changes in the windows can be seen in the overview while it happens. Before, a video
   there stood still until something moved.

@@ -141,6 +141,13 @@ than people, and there is no release.
   and showed the lock, and when it changed its size. Scripts that wait for changes
   got each one and nothing in between, also across a switch of consoles, and were
   told when their monitor was unplugged. Requests that break the rules did no harm.
+- **Recording with OBS** 33.0.3, through the same portal, in a window of sway at 58.8 Hz
+  with something that moves all the time: 55 to 57 different pictures per second, and 57 in
+  sway itself. With aura from before there were 53 to 55, and some 25 of 300 came late
+  instead of 2 to 4. The frame that says that somebody records is not in the recording.
+  Pictures of which only parts were drawn were compared with whole ones: some 280 from the
+  GPU and as many without it, and 200 on turned screens in the virtual machine, were the
+  same.
 - **Scrolling and the overview**, in a window and in the virtual machine, with a copy of a
   real touchpad there: slow pulls, flicks, pulls that are not far enough, a held one, a
   wheel, keys, and a window that is carried meanwhile. In the overview, windows were
@@ -400,7 +407,7 @@ than people, and there is no release.
 - Real programs that ask for attention, real portals that open a dialog for a window, and
   video players that go by when their pictures were seen.
 - A computer that really goes to sleep, and elogind.
-- Sharing the screen with Chromium or OBS, and in a call over a network.
+- Sharing the screen with Chromium, and in a call over a network.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

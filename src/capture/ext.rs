@@ -77,6 +77,8 @@ pub struct FrameData {
 #[derive(Default)]
 struct Progress {
     buffer: Option<WlBuffer>,
+    /// Which parts of it do not hold what they did in the last picture.
+    stale: Vec<[i32; 4]>,
     captured: bool,
 }
 
@@ -367,7 +369,6 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, FrameData> for Aura {
         }
         match request {
             Asked::AttachBuffer { buffer } => progress.buffer = Some(buffer),
-            // What the buffer holds already does not matter, all of it is drawn.
             Asked::DamageBuffer {
                 x,
                 y,
@@ -376,12 +377,19 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, FrameData> for Aura {
             } if x < 0 || y < 0 || width <= 0 || height <= 0 => {
                 frame.post_error(FrameError::InvalidBufferDamage, "buffers have no such part");
             }
+            Asked::DamageBuffer {
+                x,
+                y,
+                width,
+                height,
+            } => progress.stale.push([x, y, width, height]),
             Asked::Capture => {
                 let Some(buffer) = progress.buffer.take() else {
                     return frame.post_error(FrameError::NoBuffer, "there is no buffer");
                 };
                 progress.captured = true;
-                state.capture(frame, &data.session, buffer);
+                let stale = std::mem::take(&mut progress.stale);
+                state.capture(frame, &data.session, buffer, &stale);
             }
             _ => {}
         }
@@ -405,6 +413,7 @@ impl Aura {
         frame: &ExtImageCopyCaptureFrameV1,
         session: &ExtImageCopyCaptureSessionV1,
         buffer: WlBuffer,
+        stale: &[[i32; 4]],
     ) {
         let view = session.data::<SessionData>().and_then(|data| {
             let subject = data.subject.clone()?;
@@ -419,6 +428,7 @@ impl Aura {
         }
         let request = Request {
             frame: Frame::Ext(frame.clone()),
+            stale: stale.iter().map(|part| view.out_of_buffer(*part)).collect(),
             view,
             buffer,
             on_change: true,

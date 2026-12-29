@@ -130,6 +130,8 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Aura {
             frame: Frame::Wlr(frame.clone()),
             view: view.clone(),
             buffer,
+            // It does not say what is in the buffer.
+            stale: vec![view.all()],
             on_change,
         };
         let now = state.clock.now().into();

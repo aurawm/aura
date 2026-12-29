@@ -13,14 +13,14 @@
 
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, ensure};
 use smithay::backend::allocator::{Buffer as _, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::RenderElement;
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
-use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
+use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
-use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
+use smithay::backend::renderer::{Bind, ExportMem, Frame as _, Offscreen, Renderer};
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
 use smithay::reexports::calloop::generic::Generic;
@@ -35,7 +35,7 @@ use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::{wl_output, wl_shm};
 use smithay::reexports::wayland_server::{DisplayHandle, Resource};
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::{with_buffer_contents, with_buffer_contents_mut};
 use tracing::warn;
@@ -52,6 +52,8 @@ mod wlr;
 
 /// How many views to remember. More are only in use if somebody makes them up.
 const WATCHERS: usize = 16;
+/// In how many parts to draw a picture at most. With more, everything in between is drawn too.
+const PARTS: usize = 32;
 
 /// Everybody who wants pictures.
 #[derive(Debug)]
@@ -107,6 +109,8 @@ struct Request {
     frame: Frame,
     view: View,
     buffer: WlBuffer,
+    /// The parts of the area of which the buffer does not hold what the program has seen.
+    stale: Vec<Rectangle<i32, Physical>>,
     /// Whether to wait until there is something the program has not seen yet.
     on_change: bool,
 }
@@ -212,6 +216,26 @@ impl View {
         (self.extent.turned.invert()).transform_rect_in(part, &self.area.size)
     }
 
+    /// The other way round. Programs say "all of it" with numbers that are far too large.
+    fn out_of_buffer(&self, [x, y, w, h]: [i32; 4]) -> Rectangle<i32, Physical> {
+        let size = self.buffer_size();
+        let from = Point::<i32, Physical>::from((x.clamp(0, size.w), y.clamp(0, size.h)));
+        let to = (x.saturating_add(w), y.saturating_add(h));
+        let to = Point::from((to.0.clamp(from.x, size.w), to.1.clamp(from.y, size.h)));
+        let turned = self.extent.turned;
+        // Smithay mirrors at a diagonal with these, and that is undone by doing it again.
+        let back = if turned.flipped() {
+            turned.invert()
+        } else {
+            turned
+        };
+        back.transform_rect_in(Rectangle::from_extremities(from, to), &size)
+    }
+
+    fn all(&self) -> Rectangle<i32, Physical> {
+        Rectangle::from_size(self.area.size)
+    }
+
     /// Whether a picture can go there.
     fn fits(&self, buffer: &WlBuffer) -> bool {
         let (w, h) = (self.buffer_size().w, self.buffer_size().h);
@@ -270,6 +294,12 @@ impl Captures {
         self.watchers.retain(|w| w.view.subject != *subject);
         self.end_sessions(subject);
         self.audience.forget(subject);
+    }
+
+    /// Has to be called when a program does not get a picture that was taken for it. The next
+    /// one is a whole one.
+    fn forget_seen(&mut self, view: &View) {
+        self.watchers.retain(|w| w.view != *view);
     }
 
     /// The tracker that knows what the program has seen.
@@ -352,6 +382,7 @@ impl Aura {
             };
             if let Err(err) = taken {
                 warn!("cannot take a picture for a program: {err:#}");
+                self.captures.forget_seen(&request.view);
                 request.frame.fail(FailureReason::Unknown);
             }
         }
@@ -415,7 +446,15 @@ impl Aura {
         let now = self.clock.now().into();
         self.captures.audience.note(request, now);
         let background = self.config.theme.background.0;
-        let drawn = fill(self.backend.renderer(), buffer, view, &elements, background)?;
+        let parts = apart(request.stale.iter().chain(&changed), view.all());
+        let drawn = fill(
+            self.backend.renderer(),
+            buffer,
+            view,
+            &elements,
+            &parts,
+            background,
+        )?;
         let changed = if request.on_change {
             changed
                 .into_iter()
@@ -424,24 +463,34 @@ impl Aura {
         } else {
             Vec::new()
         };
-        self.announce_picture(&request.frame, changed, view.extent.turned, &drawn);
+        self.announce_picture(request, changed, &drawn);
         Ok(())
     }
 
-    /// Tells the program about its picture as soon as the GPU is done with it.
+    /// Tells the program about its picture as soon as it can be read.
     fn announce_picture(
         &self,
-        frame: &Frame,
+        request: &Request,
         changed: Vec<Rectangle<i32, Physical>>,
-        turned: Transform,
         drawn: &SyncPoint,
     ) {
         let time = Duration::from(self.clock.now());
+        let turned = request.view.extent.turned;
+        // The sooner programs know, the sooner they ask again. If that is only shortly before
+        // the next picture, some of them miss it.
+        let canvases = self.captures.canvases.as_ref();
+        if canvases.is_some_and(|it| it.are_fenced) && get_dmabuf(&request.buffer).is_ok() {
+            return request.frame.finish(&changed, turned, time);
+        }
         if let Some(fence) = drawn.export().filter(|_| !drawn.is_reached()) {
-            let (frame, changed) = (frame.clone(), changed.clone());
+            let (request, changed) = (request.clone(), changed.clone());
             let fence = Generic::new(fence, Interest::READ, Mode::OneShot);
-            let source = self.event_loop.insert_source(fence, move |_, _, _| {
-                frame.finish(&changed, turned, time);
+            let source = self.event_loop.insert_source(fence, move |_, _, state| {
+                if !request.frame.is_alive() {
+                    // The program has changed its mind and does not know what was new in it.
+                    state.captures.forget_seen(&request.view);
+                }
+                request.frame.finish(&changed, turned, time);
                 Ok(PostAction::Remove)
             });
             match source {
@@ -451,53 +500,180 @@ impl Aura {
         }
         // Being interrupted only means that the picture may be a little early.
         let _ = drawn.wait();
-        frame.finish(&changed, turned, time);
+        request.frame.finish(&changed, turned, time);
     }
 }
 
-/// Draws into a buffer of a client.
+/// The same parts without any that overlap, for what is translucent would be drawn twice there.
+fn apart<'a>(
+    parts: impl Iterator<Item = &'a Rectangle<i32, Physical>> + Clone,
+    all: Rectangle<i32, Physical>,
+) -> Vec<Rectangle<i32, Physical>> {
+    let parts = parts.filter_map(|part| part.intersection(all));
+    let mut apart: Vec<Rectangle<i32, Physical>> = Vec::new();
+    for part in parts.clone().filter(|part| !part.is_empty()) {
+        let new = Rectangle::subtract_rects_many_in_place(vec![part], apart.iter().copied());
+        apart.extend(new);
+        if apart.len() > PARTS {
+            return parts.reduce(Rectangle::merge).into_iter().collect();
+        }
+    }
+    apart
+}
+
+/// Brings some parts of a buffer of a client up to date.
 fn fill<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     buffer: &WlBuffer,
     view: &View,
     elements: &[E],
+    parts: &[Rectangle<i32, Physical>],
     background: [f32; 4],
 ) -> Result<SyncPoint> {
-    let size = view.buffer_size();
-    let mut tracker = OutputDamageTracker::new(size, view.extent.scale, view.extent.turned);
     if let Ok(dmabuf) = get_dmabuf(buffer) {
         let mut dmabuf = dmabuf.clone();
         let mut target = renderer.bind(&mut dmabuf)?;
-        let drawn = tracker
-            .render_output(renderer, &mut target, 0, elements, background)
-            .map_err(|err| anyhow!("{err}"))?;
-        return Ok(drawn.sync);
+        return draw(renderer, &mut target, view, elements, parts, background);
     }
 
-    let size = Size::from((size.w, size.h));
-    let mut picture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, size)?;
+    let area = (parts.iter().map(|part| view.in_buffer(*part))).reduce(Rectangle::merge);
+    let Some(area) = area.filter(|area| !area.is_empty()) else {
+        return Ok(SyncPoint::signaled());
+    };
+    let size = view.buffer_size();
+    let mut picture: GlesTexture =
+        renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
     let mut target = renderer.bind(&mut picture)?;
-    tracker
-        .render_output(renderer, &mut target, 0, elements, background)
-        .map_err(|err| anyhow!("{err}"))?;
+    // What lies between the parts gets copied as well.
+    let whole = [view.out_of_buffer([area.loc.x, area.loc.y, area.size.w, area.size.h])];
+    // Reading the pixels waits for it.
+    let _ = draw(renderer, &mut target, view, elements, &whole, background)?;
     // The same bytes as Xrgb8888, where the last one does not matter.
-    let area = Rectangle::from_size(size);
+    let (x, y, w, h) = (area.loc.x, area.loc.y, area.size.w, area.size.h);
+    let area = Rectangle::new((x, y).into(), (w, h).into());
     let pixels = renderer.copy_framebuffer(&target, area, Fourcc::Argb8888)?;
     drop(target);
     let pixels = renderer.map_texture(&pixels)?;
-    let row = 4 * size.w as usize;
+    let (x, y, h, row) = (4 * x as usize, y as usize, h as usize, 4 * w as usize);
     with_buffer_contents_mut(buffer, |start, len, data| {
         let (offset, stride) = (data.offset as usize, data.stride as usize);
-        let end = offset + stride * (size.h as usize - 1) + row;
-        ensure!(stride >= row && end <= len, "the buffer is too small");
-        for (y, pixels) in pixels.chunks_exact(row).enumerate() {
+        let end = offset + stride * (y + h - 1) + x + row;
+        ensure!(stride >= x + row && end <= len, "the buffer is too small");
+        for (line, pixels) in pixels.chunks_exact(row).take(h).enumerate() {
             // SAFETY: even the last row fits, and `pixels` is not client memory.
             unsafe {
-                let to = start.add(offset + stride * y);
+                let to = start.add(offset + stride * (y + line) + x);
                 to.copy_from_nonoverlapping(pixels.as_ptr(), row);
             }
         }
         Ok(())
     })??;
     Ok(SyncPoint::signaled())
+}
+
+/// Draws some parts of a view, which must not overlap.
+fn draw<E: RenderElement<GlesRenderer>>(
+    renderer: &mut GlesRenderer,
+    target: &mut GlesTarget<'_>,
+    view: &View,
+    elements: &[E],
+    parts: &[Rectangle<i32, Physical>],
+    background: [f32; 4],
+) -> Result<SyncPoint> {
+    let scale = Scale::from(view.extent.scale);
+    let mut layers = Vec::new();
+    // From front to back, as nothing has to be drawn behind what is opaque.
+    let mut left = parts.to_vec();
+    for element in elements {
+        let place = element.geometry(scale);
+        let mut damage: Vec<_> = (left.iter())
+            .filter_map(|part| part.intersection(place))
+            .collect();
+        if damage.is_empty() {
+            continue;
+        }
+        damage.iter_mut().for_each(|part| part.loc -= place.loc);
+        let opaque = element.opaque_regions(scale);
+        let hidden = opaque.iter().map(|part| {
+            let mut part = *part;
+            part.loc += place.loc;
+            part
+        });
+        left = Rectangle::subtract_rects_many_in_place(left, hidden);
+        layers.push((element, place, damage, opaque));
+    }
+
+    let turned = view.extent.turned.invert();
+    let mut frame = renderer.render(target, view.buffer_size(), turned)?;
+    frame.clear(background.into(), &left)?;
+    for (element, place, damage, opaque) in layers.iter().rev() {
+        element.draw(&mut frame, element.src(), *place, damage, opaque)?;
+    }
+    Ok(frame.finish()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::LANDING_SPOT;
+
+    fn part(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    fn area_of(parts: &[Rectangle<i32, Physical>]) -> i32 {
+        parts.iter().map(|part| part.size.w * part.size.h).sum()
+    }
+
+    #[test]
+    fn parts_to_draw_do_not_overlap() {
+        let all = part(0, 0, 100, 100);
+        let parts = [
+            part(10, 10, 20, 20),
+            part(20, 20, 20, 20),
+            part(90, 90, 50, 50),
+        ];
+        let apart = super::apart(parts.iter(), all);
+        assert_eq!(area_of(&apart), 400 + 300 + 100);
+        for (index, one) in apart.iter().enumerate() {
+            assert!(all.contains_rect(*one));
+            assert!(!apart[..index].iter().any(|other| one.overlaps(*other)));
+        }
+        // The same part twice is one part, and nothing is nothing.
+        assert_eq!(super::apart([all, all].iter(), all), [all]);
+        assert_eq!(super::apart([part(5, 5, 0, 9)].iter(), all), []);
+    }
+
+    #[test]
+    fn parts_are_the_same_in_a_turned_buffer() {
+        for turned in [
+            Transform::Normal,
+            Transform::_90,
+            Transform::_180,
+            Transform::Flipped,
+            Transform::Flipped90,
+            Transform::Flipped270,
+        ] {
+            let extent = Extent {
+                size: (300, 200).into(),
+                scale: 1.0,
+                turned,
+            };
+            let subject = Subject::Window(LANDING_SPOT);
+            let view = View::new(ObjectId::null(), subject, extent, None, false).unwrap();
+            let there = view.in_buffer(part(10, 20, 30, 40));
+            let there = [there.loc.x, there.loc.y, there.size.w, there.size.h];
+            assert_eq!(view.out_of_buffer(there), part(10, 20, 30, 40));
+            let far_too_large = [0, 0, i32::MAX, i32::MAX];
+            assert_eq!(view.out_of_buffer(far_too_large), view.all());
+            assert!(view.out_of_buffer([i32::MAX, 5, i32::MAX, 5]).is_empty());
+        }
+    }
+
+    #[test]
+    fn many_parts_are_drawn_as_one() {
+        let all = part(0, 0, 1000, 1000);
+        let parts: Vec<_> = (0..200).map(|n| part(n * 5, n * 4, 2, 2)).collect();
+        assert_eq!(super::apart(parts.iter(), all), [part(0, 0, 997, 798)]);
+    }
 }

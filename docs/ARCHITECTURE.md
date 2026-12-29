@@ -279,6 +279,10 @@ drawn into that buffer. So a lock hides as much from the program as from anybody
 in front of the screen. A program that only wants changes is served by its own
 damage tracker, and waits for as long as that finds none.
 
+Only the parts that have changed since, or that the program says are old in its buffer, are
+drawn. If the driver makes others wait for a buffer until it is finished, as Mesa does, the
+program hears at once that it is ready, and otherwise once the GPU is done.
+
 ## Constraints
 
 - Clicks and keys go by a window's slot, not by where its body is at the moment, and by

@@ -1,11 +1,13 @@
 //! What aura runs on: a window of another desktop, or the hardware itself.
 
+use std::ffi::CStr;
+
 use anyhow::Result;
 use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::EGLDevice;
 use smithay::backend::renderer::ImportDma;
-use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::gles::{GlesRenderer, ffi};
 use smithay::input::keyboard::LedState;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::DisplayHandle;
@@ -35,6 +37,9 @@ pub enum Backend {
 pub struct Canvases {
     pub device: u64,
     pub modifiers: Vec<Modifier>,
+    /// Whether everybody who reads one waits until the GPU is done with it, without being
+    /// told to.
+    pub are_fenced: bool,
 }
 
 fn render_node(renderer: &GlesRenderer) -> Option<DrmNode> {
@@ -175,7 +180,19 @@ impl Backend {
             .filter(|format| format.code == Fourcc::Xrgb8888 && known.contains(format))
             .map(|format| format.modifier)
             .collect();
-        (!modifiers.is_empty()).then_some(Canvases { device, modifiers })
+        // The drivers of Mesa note that in the buffer. NVIDIA's do not.
+        let version = renderer.with_context(|gl| unsafe {
+            // SAFETY: the context is current, and the string lives as long as it does.
+            let version = gl.GetString(ffi::VERSION);
+            (!version.is_null()).then(|| CStr::from_ptr(version.cast()).to_owned())
+        });
+        let version = version.ok().flatten().unwrap_or_default();
+        let are_fenced = version.to_string_lossy().contains("Mesa");
+        (!modifiers.is_empty()).then_some(Canvases {
+            device,
+            modifiers,
+            are_fenced,
+        })
     }
 
     /// Lets clients hand over buffers without copying them, and says which ones they hear
