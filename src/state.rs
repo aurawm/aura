@@ -75,6 +75,7 @@ use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
 use crate::switcher::Switcher;
 use crate::tear_off::TearOffs;
+use crate::touch::Fingers;
 use crate::wallpaper::{Painted, Wallpaper};
 use crate::watch::Watch;
 use crate::x11::X11;
@@ -218,6 +219,8 @@ pub struct Aura {
     pub browses: Option<Browse>,
     /// The same if something is bound to them.
     pub sign: Option<Sign>,
+    /// Those on a touchscreen.
+    pub fingers: Fingers,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
@@ -389,6 +392,7 @@ impl Aura {
             summoned: None,
             browses: None,
             sign: None,
+            fingers: Fingers::default(),
             used: None,
             moved: 0.0,
             awaits_rest: false,
@@ -801,12 +805,12 @@ impl Aura {
         self.needs_redraw = true;
     }
 
-    /// Closes the menu if the cursor is neither on it nor on what it was opened from.
-    pub fn close_menu_elsewhere(&mut self) {
+    /// Closes the menu if somebody clicks neither on it nor on what it was opened from.
+    pub fn close_menu_elsewhere(&mut self, at: Point<f64, Logical>) {
         let Some(menu) = self.menu.as_ref() else {
             return;
         };
-        let under = self.under(self.pointer.current_location());
+        let under = self.under(at);
         let is_window = under.window.is_some() && under.window == self.window_of(&menu.root);
         let is_panel = (under.layer.as_ref()).is_some_and(|it| *it.wl_surface() == menu.root);
         if self.pointer.has_grab(menu.serial) && !is_window && !is_panel {

@@ -324,6 +324,11 @@ than people, and there is no release.
   virtual machine with two monitors, one of which came and went. Rules that name a monitor.
 - **A configuration in several files**, in a window: an included file was saved, had a mistake
   in it, was missing and came back. What programs found in their environment.
+- **Touchscreens**, in the virtual machine with a copy of one that a script moved its fingers
+  on, on a turned screen as well: taps in programs that know about fingers and in ones that
+  do not, two fingers, tabs, a title bar that was pulled, windows carried with `mod` and in
+  the overview, menus, dragging something to another program, and unplugging it with a finger
+  down.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -346,7 +351,8 @@ than people, and there is no release.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
-- Touchscreens and drawing tablets do nothing.
+- Gestures with fingers on a touchscreen do nothing by themselves, and one that takes the
+  place of the mouse cannot scroll. Drawing tablets do nothing.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -374,7 +380,8 @@ than people, and there is no release.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Turned monitors on real hardware.
-- Gestures with an action done by real fingers.
+- Real touchscreens, gestures with an action done by real fingers, and resizing with a finger
+  by the edge of a program that draws its own.
 - Whether windows move more smoothly on a busy computer outside of the virtual machine once
   aura may go first.
 - Switching real monitors off and on, and swayidle itself.

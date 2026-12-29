@@ -171,6 +171,14 @@ middle-emulation = false
 # another one that [binds] knows. Without one, only what has no wheel may do that.
 scroll-button = ""
 
+[input.touchscreen]
+# Programs that know about fingers hear of them. Everywhere else, the first finger does what
+# the left button of the mouse would do.
+off = false
+# Which monitor it is part of, by the name that [output] uses. Empty means the one of a
+# laptop or a tablet, or else the first one.
+output = ""
+
 [input.touchpad]
 off = false
 # Whether it is off while a mouse is there.

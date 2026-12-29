@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
-    GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _, InputBackend,
-    InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-    PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
+    GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _,
+    InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TouchEvent,
 };
 use smithay::input::keyboard::{
     FilterResult, Keycode, Keysym, KeysymHandle, ModifiersState, keysyms,
@@ -249,7 +249,9 @@ impl Aura {
             InputEvent::SwitchToggle { event } if event.switch() == Some(Switch::Lid) => {
                 self.on_lid(event.state() == SwitchState::On);
             }
-            InputEvent::PointerButton { event } => self.on_button::<B>(&event),
+            InputEvent::PointerButton { event } => {
+                self.press(event.button_code(), event.state(), event.time_msec());
+            }
             InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
             InputEvent::GestureSwipeBegin { event } => self.on_swipe_begin::<B>(&event),
             InputEvent::GestureSwipeUpdate { event } if self.sign.is_some() => {
@@ -317,6 +319,31 @@ impl Aura {
                 };
                 self.pointer.clone().gesture_hold_end(self, &event);
             }
+            InputEvent::DeviceAdded { device }
+                if device.has_capability(DeviceCapability::Touch) =>
+            {
+                self.add_touchscreen();
+            }
+            InputEvent::DeviceRemoved { device }
+                if device.has_capability(DeviceCapability::Touch) =>
+            {
+                self.remove_touchscreen();
+            }
+            // Nobody can see yet what they would touch.
+            InputEvent::TouchDown { .. } if was_dark => {}
+            InputEvent::TouchDown { event } => {
+                if let Some(at) = self.touched_at(&event) {
+                    self.on_finger_down(event.slot(), at, event.time_msec());
+                }
+            }
+            InputEvent::TouchMotion { event } => {
+                if let Some(at) = self.touched_at(&event) {
+                    self.on_finger_motion(event.slot(), at, event.time_msec());
+                }
+            }
+            InputEvent::TouchUp { event } => self.on_finger_up(event.slot(), event.time_msec()),
+            InputEvent::TouchFrame { .. } => self.on_finger_frame(),
+            InputEvent::TouchCancel { event } => self.lift_all(event.time_msec()),
             _ => {}
         }
     }
@@ -977,29 +1004,29 @@ impl Aura {
         self.awaits_rest = waits.is_ok();
     }
 
-    fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {
+    /// A button goes down or comes up again.
+    pub fn press(&mut self, button: u32, state: ButtonState, time: u32) {
         let serial = SERIAL_COUNTER.next_serial();
-        let button = event.button_code();
         let pointer = self.pointer.clone();
         self.needs_redraw = true;
 
-        if event.state() == ButtonState::Released && self.captured_buttons.remove(&button) {
+        if state == ButtonState::Released && self.captured_buttons.remove(&button) {
             return;
         }
-        if event.state() == ButtonState::Pressed && self.is_list_shown() && !pointer.is_grabbed() {
+        if state == ButtonState::Pressed && self.is_list_shown() && !pointer.is_grabbed() {
             self.captured_buttons.insert(button);
             let at = pointer.current_location().into();
             return self.click_list(at, button == BUTTON_LEFT);
         }
-        if event.state() == ButtonState::Pressed {
-            self.close_menu_elsewhere();
+        if state == ButtonState::Pressed {
+            self.close_menu_elsewhere(pointer.current_location());
             self.close_guide();
             if let Some(action) = self.action_of_button(button) {
                 self.captured_buttons.insert(button);
                 return self.perform(action);
             }
         }
-        if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
             let location = pointer.current_location();
             let under = self.under(location);
             let held = self.modifier().is_pressed(&self.keyboard.modifier_state());
@@ -1031,7 +1058,7 @@ impl Aura {
             }
         }
 
-        if event.state() == ButtonState::Released {
+        if state == ButtonState::Released {
             self.announce_drop(button);
             // Buttons in programs do what they do when they are let go.
             self.used = self.used.map(|(id, _)| (id, self.now()));
@@ -1042,14 +1069,14 @@ impl Aura {
             self,
             &ButtonEvent {
                 button,
-                state: event.state(),
+                state,
                 serial,
-                time: event.time_msec(),
+                time,
             },
         );
         pointer.frame(self);
         if let Some(start) = held.filter(|_| !pointer.is_grabbed()) {
-            self.let_go(&start, event.time_msec());
+            self.let_go(&start, time);
         }
     }
 

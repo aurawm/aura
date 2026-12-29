@@ -256,3 +256,6 @@ headings that have no entries for a release.
   enough.
 - `[environment]` says what programs find in their environment.
 - `aura --check-config` says whether there is a mistake in the configuration, and where.
+- Touchscreens work. Programs that know about fingers hear of all of them, and elsewhere the
+  first one does what the mouse does. `[input.touchscreen]` switches them off, or says which
+  monitor they are part of.

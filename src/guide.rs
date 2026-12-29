@@ -14,6 +14,10 @@ pub struct Guide {
 }
 
 impl Guide {
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
     pub fn toggle(&mut self) {
         self.is_open = !self.is_open;
     }

@@ -155,6 +155,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   `workspace-fingers` in the configuration change the number of fingers.
 - Other gestures can do everything that a key can do: `"swipe-3-up" = "scratchpad"` or
   `"mod+pinch-2-in" = "close"` under `[binds]`.
+- Fingers on a touchscreen work in programs that know about them. Everywhere else, the first
+  one is the mouse with its left button held: it drags tabs and what is in the overview,
+  and together with `mod` whole windows.
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
   `[sound]` in the configuration makes them louder, softer or deeper, and
   `volume = 0` turns them off.

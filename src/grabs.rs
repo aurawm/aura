@@ -70,6 +70,9 @@ impl Aura {
         let Some(id) = self.window_of(toplevel.wl_surface()) else {
             return;
         };
+        if let Some(touch) = self.seat.get_touch().filter(|touch| touch.has_grab(serial)) {
+            return self.grab_for_finger(id, &touch, serial, purpose);
+        }
         if !self.pointer.has_grab(serial) {
             return;
         }

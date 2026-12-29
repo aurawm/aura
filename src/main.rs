@@ -58,6 +58,7 @@ mod sound;
 mod state;
 mod switcher;
 mod tear_off;
+mod touch;
 mod wallpaper;
 mod watch;
 mod x11;

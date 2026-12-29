@@ -45,6 +45,7 @@ simulation animates anything.
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
 | `browse` | What fingers on a touchpad mean that change the workspace or open the overview |
 | `signs` | When fingers on a touchpad have gone far enough for what is bound to them |
+| `touch` | Which fingers on a touchscreen programs hear of, and which one is the mouse |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |
@@ -70,7 +71,7 @@ Windows are plain ids to them, which is what makes them testable without a
 compositor. `convert` holds the conversions to Smithay's types.
 
 - Everything on the Wayland side reads the shell, but only `handlers`, `input`,
-  `grabs`, `browse`, `tear_off`, `linger`, `bars`, `docks`, `leash`, `switcher`, `attention` and
+  `grabs`, `browse`, `touch`, `tear_off`, `linger`, `bars`, `docks`, `leash`, `switcher`, `attention` and
   `state` change it.
   What `remote` is asked for goes through `input`, like a key.
 - The shell does not know about the lock. Windows open, close and move behind it

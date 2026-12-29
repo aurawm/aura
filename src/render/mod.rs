@@ -322,6 +322,7 @@ impl Aura {
         let entries = self.guide.entries(&self.config, self.modifier());
         let private = self.apps.iter().filter(|(_, app)| app.is_private);
         let private = private.map(|(id, _)| *id).collect();
+        let dragged = self.dragged_at().into();
         let mut director = Director {
             renderer: self.backend.renderer(),
             stage: &mut self.stage,
@@ -348,9 +349,13 @@ impl Aura {
             let at = director.place(pointer);
             director.scene = (self.cursor).elements(director.renderer, (at.x, at.y).into(), scale);
             cursor = director.scene.len();
-            if let Some(icon) = &self.drag_icon {
-                director.surface(icon, pointer);
-            }
+        }
+        if let Some(icon) = self
+            .drag_icon
+            .as_ref()
+            .filter(|_| screen.area.contains(dragged))
+        {
+            director.surface(icon, dragged);
         }
         match &self.lock {
             Some(lock) => director.lock(lock),

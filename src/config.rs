@@ -266,6 +266,7 @@ pub struct Input {
     pub keyboard: Keyboard,
     pub mouse: Mouse,
     pub touchpad: Touchpad,
+    pub touchscreen: Touchscreen,
 }
 
 impl Default for Input {
@@ -277,8 +278,17 @@ impl Default for Input {
             keyboard: Keyboard::default(),
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),
+            touchscreen: Touchscreen::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Touchscreen {
+    pub off: bool,
+    /// The screen it lies on, or empty for the one that is part of the computer.
+    pub output: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
