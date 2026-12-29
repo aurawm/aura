@@ -2256,6 +2256,7 @@ fn a_program_that_sends_its_window_away_takes_the_focus_from_nobody() {
     let mut desk = Desk::new(3);
     (desk.shell).add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
     desk.shell.focus(WindowId(2));
+    assert_eq!(desk.shell.interrupted_by(WindowId(3), 1), None);
     assert!(!desk.shell.move_to_screen(WindowId(3), 1));
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
     assert_eq!(desk.shell.screen_of(WindowId(3)), Some(1));
@@ -2265,6 +2266,31 @@ fn a_program_that_sends_its_window_away_takes_the_focus_from_nobody() {
     desk.shell.focus(WindowId(1));
     assert!(!desk.shell.move_to_screen(floating, 1));
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+}
+
+#[test]
+fn a_program_that_wants_to_be_where_somebody_works_would_interrupt_them() {
+    let (mut desk, used) = busy_on_the_second();
+    assert_eq!(desk.shell.interrupted_by(WindowId(1), 1), Some(used));
+    // Also from where nobody can see it.
+    desk.shell.focus(WindowId(1));
+    desk.shell.send_to(5);
+    desk.shell.focus(used);
+    assert_eq!(desk.shell.interrupted_by(WindowId(1), 1), Some(used));
+    // It would indeed.
+    let mut other = busy_on_the_second().0;
+    other.shell.move_to_screen(WindowId(1), 1);
+    assert_eq!(other.shell.focused(), Some(WindowId(1)));
+    // Not where it is already, nor by what is in use, nor where nobody is.
+    assert_eq!(desk.shell.interrupted_by(WindowId(2), 0), None);
+    assert_eq!(desk.shell.interrupted_by(used, 0), None);
+    desk.shell.focus(WindowId(2));
+    assert_eq!(desk.shell.interrupted_by(used, 0), Some(WindowId(2)));
+    assert_eq!(desk.shell.interrupted_by(WindowId(2), 1), None);
+    desk.shell.focus(used);
+    desk.shell.send_to(7);
+    assert_eq!(desk.shell.focused(), None);
+    assert_eq!(desk.shell.interrupted_by(WindowId(2), 1), None);
 }
 
 #[test]

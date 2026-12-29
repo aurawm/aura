@@ -1719,6 +1719,13 @@ impl Shell {
         was_focused && self.show(id)
     }
 
+    /// The window that would lose the focus if another one came to a screen by itself.
+    /// Nobody expects that while they type.
+    pub fn interrupted_by(&self, id: WindowId, screen: usize) -> Option<WindowId> {
+        let is_new = self.active_screen == screen && self.screen_of(id) != Some(screen);
+        self.focused().filter(|focused| is_new && *focused != id)
+    }
+
     /// While every screen is off there is no other place for a window.
     fn can_go(&self, id: WindowId, index: usize) -> bool {
         let is_elsewhere = (self.windows.get(&id)).is_some_and(|w| w.cell.workspace != index);

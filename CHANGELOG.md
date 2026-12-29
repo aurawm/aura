@@ -298,7 +298,8 @@ headings that have no entries for a release.
   larger, also while the screen is locked. With `shift`, or the other way round, it gets
   smaller again. Pictures of the screen and calls do not show it.
 - A program can choose the monitor that it is fullscreen on, as presentations and video
-  players do. The window goes there, and stays there afterwards.
+  players do. The window goes there, and stays there afterwards. If somebody uses another
+  program on that monitor, it is fullscreen where it is instead.
 - Whoever types into a bar or another panel goes on doing so after a key that has nothing to
   do with windows, such as those for the volume or the keyboard layout.
 - Programs go on once per second while the screens are dark or another console is in front,

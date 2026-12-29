@@ -896,7 +896,11 @@ impl XdgShellHandler for Aura {
         } else if let Some(id) = self.window_of(surface.wl_surface())
             && let Some(screen) = output.and_then(|output| self.screen_on(&output))
         {
-            is_elsewhere = self.shell.move_to_screen(id, screen);
+            // Whoever works there with another program would type into this one.
+            let interrupted = self.shell.interrupted_by(id, screen);
+            if interrupted.is_none_or(|other| self.is_of_program(surface.wl_surface(), other)) {
+                is_elsewhere = self.shell.move_to_screen(id, screen);
+            }
         }
         self.request_fullscreen(&surface, true);
         if is_elsewhere {
