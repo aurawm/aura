@@ -683,6 +683,8 @@ impl Aura {
         if let Some(toplevel) = window.toplevel() {
             self.tear_offs.forget(toplevel);
         }
+        // It may have been one of two dialogs that hold up the same window.
+        self.check_dialogs();
         Some(window)
     }
 
