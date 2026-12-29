@@ -573,7 +573,9 @@ impl Aura {
             self.enter(id, window, plan.opacity);
             return self.introduce_kin(id);
         }
-        let id = self.shell.open(plan.cell, floating);
+        let over = plan.over.filter(|_| floating.is_none());
+        let id = (over.and_then(|other| self.shell.open_over(other)))
+            .unwrap_or_else(|| self.shell.open(plan.cell, floating));
         let kind = Some(self.config.layout.fullscreen);
         match (plan.fullscreen, plan.asks_for_fullscreen) {
             (true, true) => self.shell.request_fullscreen(id, kind),

@@ -861,12 +861,18 @@ impl Shell {
     pub fn contents_for_new(
         &self,
         cell: CellId,
+        over: Option<WindowId>,
         floats: bool,
         fullscreen: Option<FullscreenKind>,
     ) -> Option<Rect> {
         let index = self.workspaces[cell.workspace].screen;
         let screen = self.screens.get(index)?;
-        let tile = (!floats).then(|| self.slot_for_new(cell)).flatten();
+        let tile = (!floats).then(|| self.slot_for_new(cell, over)).flatten();
+        // It takes that from the one it opens over.
+        let given = over
+            .filter(|_| !floats)
+            .and_then(|over| self.fullscreen_kind(over));
+        let fullscreen = fullscreen.or(given);
         match fullscreen {
             Some(FullscreenKind::Real) => Some(screen.area),
             Some(FullscreenKind::Pseudo) => {
@@ -929,10 +935,12 @@ impl Shell {
     }
 
     /// The slot a new tile will get in a cell, and whether it will be a tab there.
-    fn slot_for_new(&self, cell: CellId) -> Option<(Rect, bool)> {
+    fn slot_for_new(&self, cell: CellId, over: Option<WindowId>) -> Option<(Rect, bool)> {
         let area = self.area_of(cell.workspace)?;
         let mut tree = self.cells[cell].tree.clone();
-        tree.insert(LANDING_SPOT, &self.place_for_new(cell, area));
+        let place = (over.and_then(|over| tree.place_among(over)))
+            .unwrap_or_else(|| self.place_for_new(cell, area));
+        tree.insert(LANDING_SPOT, &place);
         tree.arrange(area, self.gap)
             .into_iter()
             .find(|(ids, _)| ids.contains(&LANDING_SPOT))
@@ -973,6 +981,28 @@ impl Shell {
         }
         self.arrange();
         id
+    }
+
+    /// Opens a tile as a tab in front of another one, if that is a tile as well. It gets the
+    /// focus if that one has it.
+    pub fn open_over(&mut self, other: WindowId) -> Option<WindowId> {
+        let is_free = !self.is_dragging(other);
+        let window = self.windows.get(&other).filter(|_| is_free)?;
+        let (index, slot) = (window.cell, window.slot);
+        let place = self.cells[index].tree.place_among(other)?;
+        let before = self.cells[index].focus.clone();
+        let id = self.add(index, None, slot);
+        let cell = &mut self.cells[index];
+        cell.tree.insert(id, &place);
+        if before.last() == Some(&other) {
+            // Now that both are in the same slot it takes over whatever the other one was.
+            cell.promote(id);
+        } else {
+            cell.focus = before;
+            cell.focus.insert(0, id);
+        }
+        self.arrange();
+        Some(id)
     }
 
     /// Adds a window that still needs a place in the tree, if it does not float.
@@ -1040,7 +1070,26 @@ impl Shell {
         let is_focused = self.cells[index].focus.last() == Some(&id);
         let tiles = self.tiles(index);
         let tile = tiles.iter().find(|(shown, _)| *shown == id);
+        let mut tabs = self.cells[index].tree.tabs(id).to_vec();
+        tabs.retain(|other| *other != id);
+        // Among tabs it is the slot that fills the screen, unless it is only for this one.
+        let large = self
+            .fullscreen(id)
+            .filter(|it| it.kind == FullscreenKind::Pseudo);
         self.detach(id);
+        if !tabs.is_empty()
+            && let Some(large) = large
+        {
+            let cell = &mut self.cells[index];
+            let next = cell.shown(&tabs);
+            cell.fullscreen = Some(Fullscreen {
+                id: next,
+                by_user: true,
+                by_program: false,
+                ..large
+            });
+            cell.promote(next);
+        }
         let middle = tile.filter(|_| is_focused).map(|(_, slot)| slot.center());
         // Nobody sees what is behind a fullscreen window.
         let Some(middle) = middle.filter(|_| self.cells[index].fullscreen.is_none()) else {

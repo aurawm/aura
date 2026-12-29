@@ -354,6 +354,8 @@ than people, and there is no release.
 - **The bell and dialogs that have to be answered**, in a window: with a test program and
   kitty, and with GTK 4, by the borders that lit up and by where the keys went.
 - **Staying awake by rule**, in the virtual machine, by when its screen went off.
+- **Opening in place of the terminal**, in a window, with kitty: in the same slot, with the
+  whole screen handed over and given back, and from a terminal on another workspace.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -381,6 +383,8 @@ than people, and there is no release.
 - Of drawing tablets only the pen works: not the buttons, rings and strips on the tablet, nor a
   mouse that belongs to it. Programs are not told when a tablet is unplugged, and something
   that is dragged with a pen out of a program that knows about pens does not come along.
+- A window that opens in place cannot always tell where it was started from: X11 programs do
+  not say, and if a terminal has several windows, it is the one that was used last.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved

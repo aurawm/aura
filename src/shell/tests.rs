@@ -145,7 +145,7 @@ fn a_client_is_told_the_size_it_will_actually_get() {
                 let floats = floating.is_some();
                 let promised =
                     desk.shell
-                        .contents_for_new(desk.shell.active_cell(), floats, fullscreen);
+                        .contents_for_new(desk.shell.active_cell(), None, floats, fullscreen);
                 let id = desk.open(floating);
                 desk.shell.set_fullscreen(id, fullscreen);
                 let tabs = if among_tabs && !floats { 3 } else { 0 };
@@ -3772,6 +3772,40 @@ fn workspaces_move_when_the_configuration_says_so() {
     assert_eq!(state(&desk).len(), 2);
     desk.wait(2.0);
     desk.assert_at_rest();
+}
+
+#[test]
+fn a_window_opens_in_the_place_of_the_one_it_comes_from() {
+    for fullscreen in [
+        None,
+        Some(FullscreenKind::Pseudo),
+        Some(FullscreenKind::Real),
+    ] {
+        let mut desk = Desk::new(2);
+        let terminal = desk.shell.focused().unwrap();
+        desk.shell.set_fullscreen(terminal, fullscreen);
+        let cell = desk.shell.active_cell();
+        let expected = desk
+            .shell
+            .contents_for_new(cell, Some(terminal), false, None);
+        let id = desk.shell.open_over(terminal).unwrap();
+        assert_eq!(desk.shell.focused(), Some(id));
+        assert_eq!(desk.shell.contents(id), expected, "{fullscreen:?}");
+        assert_eq!(desk.shell.fullscreen_kind(id), fullscreen);
+        assert!(desk.shell.window(terminal).unwrap().is_covered());
+        desk.shell.close(id);
+        assert_eq!(desk.shell.focused(), Some(terminal));
+        assert!(!desk.shell.window(terminal).unwrap().is_covered());
+        let is_left = fullscreen.filter(|kind| *kind == FullscreenKind::Pseudo);
+        assert_eq!(desk.shell.fullscreen_kind(terminal), is_left);
+    }
+    // If somebody works in another window by now, that stays so.
+    let mut desk = Desk::new(2);
+    let (terminal, other) = (WindowId(1), WindowId(2));
+    desk.shell.focus(other);
+    let id = desk.shell.open_over(terminal).unwrap();
+    assert_eq!(desk.shell.focused(), Some(other));
+    assert!(desk.shell.window(id).unwrap().is_covered());
 }
 
 #[test]

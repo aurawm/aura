@@ -282,6 +282,13 @@ workspace-fingers = 4
 # app-id = "*"
 # stay-awake = "fullscreen"
 #
+# What you start from a terminal can open in its place. It becomes a tab in the same slot,
+# and once you close it you are back in the terminal:
+#
+# [[rule]]
+# app-id = "mpv"
+# in-place = true
+#
 # A rule for a window does not take you to another workspace. A program that you have started
 # with a key or a launcher does, if it opens there within ten seconds and is not
 # an X11 program.

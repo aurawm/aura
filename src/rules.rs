@@ -31,6 +31,8 @@ pub struct Rule {
     pub opacity: Option<f64>,
     /// Whether it stays in view, whatever its screen shows.
     pub sticky: Option<bool>,
+    /// Whether it opens as a tab in front of the window it has been started from.
+    pub in_place: Option<bool>,
     /// When the computer neither locks the screen nor makes it dark because of it.
     pub stay_awake: Option<StayAwake>,
     /// Whether pictures of the screen leave out what is in it.
@@ -76,6 +78,7 @@ impl Rule {
             position: other.position.or(self.position),
             opacity: other.opacity.or(self.opacity),
             sticky: other.sticky.or(self.sticky),
+            in_place: other.in_place.or(self.in_place),
             stay_awake: other.stay_awake.or(self.stay_awake),
             private: other.private.or(self.private),
             frosted: other.frosted.or(self.frosted),
@@ -107,6 +110,8 @@ impl Rule {
             Some("needs an app-id or a title to say which windows it is for, or a panel")
         } else if self.floating != Some(true) && (self.size.is_some() || self.position.is_some()) {
             Some("needs floating = true, because tiles have no size or position of their own")
+        } else if self.floating == Some(true) && self.in_place == Some(true) {
+            Some("cannot have both floating and in-place, because only tiles share a slot")
         } else if self.floating != Some(true) && self.sticky == Some(true) {
             Some("needs floating = true, because tiles stay in their cell")
         } else if !self.position.iter().flatten().all(is_share) {
@@ -264,6 +269,13 @@ mod tests {
         let rule = read("stay-awake = \"fullscreen\"").unwrap();
         assert_eq!(rule.stay_awake, Some(StayAwake::Fullscreen));
         assert!(read("stay-awake = true").is_err());
+    }
+
+    #[test]
+    fn only_tiles_open_in_place() {
+        assert_eq!(read("in-place = true").unwrap().in_place, Some(true));
+        let err = read("in-place = true\nfloating = true").unwrap_err();
+        assert!(err.to_string().contains("only tiles share a slot"), "{err}");
     }
 
     #[test]

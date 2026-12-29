@@ -46,6 +46,7 @@ mod lock;
 mod monitors;
 mod mouse;
 mod notices;
+mod origin;
 mod panels;
 mod pen;
 mod physics;

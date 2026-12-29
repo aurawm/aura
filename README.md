@@ -198,6 +198,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   the key is only tapped.
 - With several keyboard layouts, `"mod+backslash" = "layout next"` switches between them,
   and `layout-per-window = true` under `[input.keyboard]` keeps one for each window.
+- A program that you start in a terminal, such as a video player, can take its place until it
+  closes, with a rule: `app-id = "mpv"` and `in-place = true` under `[[rule]]`.
 - Pull a tab out of a browser such as Chromium, and it is a window in your hand that you can
   drop or throw. To put it into another window of that browser, hold it over the tabs there.
 - Hold something that you drag, such as a file, over a tab for a moment, and that tab comes to

@@ -289,3 +289,5 @@ headings that have no entries for a release.
 - `stay-awake` in a rule keeps the screens on and unlocked as long as a certain window can be
   seen, or only while it is fullscreen. That is for programs that do not ask for it
   themselves.
+- `in-place = true` in a rule opens a window as a tab in front of the one that it was started
+  from, such as a video player in front of its terminal, which is back when it closes.

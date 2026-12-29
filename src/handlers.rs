@@ -316,6 +316,8 @@ impl CompositorHandler for Aura {
 /// How a new window opens.
 pub struct Plan {
     pub cell: CellId,
+    /// The one whose slot it opens in, as a tab in front of it.
+    pub over: Option<WindowId>,
     pub floats: bool,
     pub fullscreen: bool,
     /// Whether the program itself wants it to be, whatever the rules say.
@@ -358,11 +360,14 @@ impl Aura {
         let is_summoned = (self.awaited.as_ref()).is_some_and(|awaited| {
             awaited.is_summoned && parent.is_none() && awaited.app_id == names(toplevel)[0]
         });
+        let over = (rule.in_place == Some(true) && !is_summoned)
+            .then(|| self.origin_of(toplevel))
+            .flatten();
         let workspace = rule.workspace.filter(|_| !is_summoned);
         let screen = (rule.output.as_ref()).and_then(|name| self.shell.screen_named(name));
         let shown = screen.map(|screen| self.shell.screens()[screen].workspace);
         let workspace = workspace.or(shown.filter(|_| !is_summoned));
-        let cell = (parent.and_then(|parent| self.shell.window(parent)))
+        let cell = (parent.or(over).and_then(|other| self.shell.window(other)))
             .map(|parent| parent.cell())
             .or(workspace.map(|workspace| self.shell.view(workspace)))
             .unwrap_or_else(|| self.shell.active_cell());
@@ -371,6 +376,7 @@ impl Aura {
         let room = self.shell.room_on(cell.workspace).map(|room| room.size());
         Plan {
             cell,
+            over,
             floats: is_summoned || rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
             fullscreen: rule.fullscreen.unwrap_or(asks_for_fullscreen),
             asks_for_fullscreen,
@@ -413,8 +419,10 @@ impl Aura {
             let is_in_hand = self.tear_offs.held_at(toplevel).is_some();
             let size = match (kind, floats || is_in_hand) {
                 (None, true) => plan.size,
-                _ => (self.shell.contents_for_new(plan.cell, floats, kind))
-                    .map(|contents| contents.size().into()),
+                _ => (self
+                    .shell
+                    .contents_for_new(plan.cell, plan.over, floats, kind))
+                .map(|contents| contents.size().into()),
             };
             if let Some(output) = self.output_on(screen) {
                 announce_scale(toplevel.wl_surface(), output);
