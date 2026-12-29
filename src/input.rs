@@ -43,6 +43,7 @@ use crate::switcher::Turn;
 /// Button codes from linux/input-event-codes.h.
 pub const BUTTON_LEFT: u32 = 0x110;
 pub const BUTTON_RIGHT: u32 = 0x111;
+pub const BUTTON_MIDDLE: u32 = 0x112;
 
 /// How long it takes at most to lift all fingers off a touchpad, in seconds.
 /// While that goes on nothing is heard of the ones that still move.
@@ -196,7 +197,7 @@ fn is_of_device(action: &Action, symbol: Keysym) -> bool {
     matches!(action, Action::Spawn(_)) && is_device_key
 }
 
-/// Whether something comes from a mouse or a touchpad.
+/// Whether something comes from a mouse, a touchpad or a pen.
 fn is_of_hand<B: InputBackend>(event: &InputEvent<B>) -> bool {
     matches!(
         event,
@@ -206,6 +207,10 @@ fn is_of_hand<B: InputBackend>(event: &InputEvent<B>) -> bool {
             | InputEvent::PointerAxis { .. }
             | InputEvent::GestureSwipeBegin { .. }
             | InputEvent::GesturePinchBegin { .. }
+            | InputEvent::TabletToolAxis { .. }
+            | InputEvent::TabletToolProximity { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. }
     )
 }
 
@@ -344,6 +349,25 @@ impl Aura {
             InputEvent::TouchUp { event } => self.on_finger_up(event.slot(), event.time_msec()),
             InputEvent::TouchFrame { .. } => self.on_finger_frame(),
             InputEvent::TouchCancel { event } => self.lift_all(event.time_msec()),
+            InputEvent::DeviceAdded { device }
+                if device.has_capability(DeviceCapability::TabletTool) =>
+            {
+                self.add_tablet(&device);
+            }
+            InputEvent::DeviceRemoved { device }
+                if device.has_capability(DeviceCapability::TabletTool) =>
+            {
+                self.remove_tablet(&device);
+            }
+            InputEvent::TabletToolProximity { event } => self.on_pen_in_reach::<B>(&event),
+            // A program that has the mouse to itself does not lose it to a pen.
+            InputEvent::TabletToolAxis { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. }
+                if self.is_cursor_leashed() => {}
+            InputEvent::TabletToolAxis { event } => self.on_pen(&event),
+            InputEvent::TabletToolTip { event } => self.on_pen_tip::<B>(&event),
+            InputEvent::TabletToolButton { event } => self.on_pen_button::<B>(&event),
             _ => {}
         }
     }
@@ -920,7 +944,7 @@ impl Aura {
 
     /// Focuses the window under the cursor if that is wanted. In the overview, one can point
     /// at an empty cell as well.
-    fn follow(&mut self, under: &Under, cursor: Vec2) {
+    pub fn follow(&mut self, under: &Under, cursor: Vec2) {
         // Not only when the cursor comes from another window: keys, menus, panels and new
         // windows take the focus away from one that it never leaves. Behind a launcher the
         // focus stays where the next window is meant to open.

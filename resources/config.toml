@@ -179,6 +179,20 @@ off = false
 # laptop or a tablet, or else the first one.
 output = ""
 
+[input.tablet]
+# One that is drawn on with a pen. Programs that know about pens hear of everything that it
+# does. Everywhere else its tip is the left button of the mouse, and the two on it are the
+# right and the middle one.
+off = false
+# Which monitor it stands for, by the name that [output] uses. Empty means the one with the
+# focus. Name the monitor if the tablet is one.
+output = ""
+# Whether circles stay circles if the tablet has another shape than the monitor. Then some of
+# its edge does nothing.
+keep-ratio = false
+# Whether it lies the other way round, so that its buttons are on the right.
+left-handed = false
+
 [input.touchpad]
 off = false
 # Whether it is off while a mouse is there.

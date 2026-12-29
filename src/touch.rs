@@ -85,8 +85,7 @@ impl Aura {
         let under = self.under(at);
         let is_held = self.modifier().is_pressed(&self.keyboard.modifier_state());
         let is_ours = is_held || self.is_list_shown() || self.guide.is_open();
-        let focus = under.surface.clone();
-        let focus = focus.filter(|(surface, _)| !is_ours && self.knows_fingers(surface));
+        let focus = (under.surface).filter(|(it, _)| !is_ours && self.has_object(it, "wl_touch"));
         if focus.is_none() {
             if !touch.is_grabbed() {
                 self.fingers.as_mouse = Some(slot);
@@ -96,17 +95,8 @@ impl Aura {
             return;
         }
 
-        self.shell.pointer_moved(at.into());
-        self.close_menu_elsewhere(at);
-        if self.menu.is_none() && self.lock.is_none() {
-            self.focused_layer = (under.layer).filter(|panel| panel.can_receive_keyboard_focus());
-            if let Some(id) = under.window {
-                self.used = Some((id, self.now()));
-                self.shell.focus(id);
-            }
-        }
+        self.attend(at);
         self.fingers.theirs.push((slot, at));
-        self.needs_redraw = true;
         let event = DownEvent {
             slot,
             location: at,
@@ -114,6 +104,23 @@ impl Aura {
             time,
         };
         touch.down(self, focus, &event);
+    }
+
+    /// Something else than the mouse touches this, and the program will hear of it. What is
+    /// there gets the focus.
+    pub fn attend(&mut self, at: Point<f64, Logical>) {
+        self.shell.pointer_moved(at.into());
+        self.close_menu_elsewhere(at);
+        self.needs_redraw = true;
+        if self.menu.is_some() || self.lock.is_some() {
+            return;
+        }
+        let under = self.under(at);
+        self.focused_layer = (under.layer).filter(|panel| panel.can_receive_keyboard_focus());
+        if let Some(id) = under.window {
+            self.used = Some((id, self.now()));
+            self.shell.focus(id);
+        }
     }
 
     pub fn on_finger_motion(&mut self, slot: TouchSlot, at: Point<f64, Logical>, time: u32) {
@@ -182,15 +189,16 @@ impl Aura {
         touch.cancel(self);
     }
 
-    /// Whether the program that has drawn this wants to hear of fingers.
-    fn knows_fingers(&self, surface: &WlSurface) -> bool {
+    /// Whether the program that has drawn this uses an interface. So it says that it wants
+    /// to hear of fingers, for example.
+    pub fn has_object(&self, surface: &WlSurface, interface: &str) -> bool {
         let Some(client) = surface.client() else {
             return false;
         };
         let mut knows = false;
         let display = self.display.backend_handle();
         let _ = display.with_all_objects_for(client.id(), |object| {
-            knows |= object.interface().name == "wl_touch";
+            knows |= object.interface().name == interface;
         });
         knows
     }
@@ -221,18 +229,31 @@ impl Aura {
         if !start.focus.as_ref().is_some_and(is_own) || self.pointer.is_grabbed() {
             return;
         }
-        let time = self.milliseconds();
         let at = (self.fingers.theirs.iter()).find(|(slot, _)| *slot == start.slot);
         let at = at.map_or(start.location, |(_, at)| *at);
-        self.cancel_fingers(touch, time);
+        self.cancel_fingers(touch, self.milliseconds());
         self.fingers.as_mouse = Some(start.slot);
-        self.on_motion(start.location, time);
+        self.grab_as_mouse(id, purpose, start.location, at, serial);
+    }
+
+    /// Takes hold of a window as if the left button had gone down on it at `start`. Whatever
+    /// did that is somewhere else by now.
+    pub fn grab_as_mouse(
+        &mut self,
+        id: WindowId,
+        purpose: Purpose,
+        start: Point<f64, Logical>,
+        now: Point<f64, Logical>,
+        serial: Serial,
+    ) {
+        let time = self.milliseconds();
+        self.on_motion(start, time);
         let start = GrabStartData {
             focus: None,
             button: BUTTON_LEFT,
-            location: start.location,
+            location: start,
         };
         self.grab_window(id, purpose, start, serial);
-        self.on_motion(at, time);
+        self.on_motion(now, time);
     }
 }

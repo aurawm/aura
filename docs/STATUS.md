@@ -336,6 +336,10 @@ than people, and there is no release.
   do not, two fingers, tabs, a title bar that was pulled, windows carried with `mod` and in
   the overview, menus, dragging something to another program, and unplugging it with a finger
   down.
+- **Drawing tablets**, in the virtual machine with a copy of one: a test program and GTK 4
+  heard of pressure, tilt and buttons, also when a line left the window. Elsewhere the pen was
+  the mouse, in menus, title bars, the overview and with `mod`. It was unplugged while it drew,
+  switched off, kept in proportion, and used for a turned screen.
 - **Changes in the overview**, in the virtual machine: a program that changed a corner of its
   window without anything else moving. Before, it could not be seen.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
@@ -361,7 +365,10 @@ than people, and there is no release.
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
 - Gestures with fingers on a touchscreen do nothing by themselves, and one that takes the
-  place of the mouse cannot scroll. Drawing tablets do nothing.
+  place of the mouse cannot scroll.
+- Of drawing tablets only the pen works: not the buttons, rings and strips on the tablet, nor a
+  mouse that belongs to it. Programs are not told when a tablet is unplugged, and something
+  that is dragged with a pen out of a program that knows about pens does not come along.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -408,6 +415,7 @@ than people, and there is no release.
   video players that go by when their pictures were seen.
 - A computer that really goes to sleep, and elogind.
 - Sharing the screen with Chromium, and in a call over a network.
+- Real drawing tablets, and drawing programs other than GTK 4.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

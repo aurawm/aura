@@ -259,6 +259,9 @@ headings that have no entries for a release.
 - Touchscreens work. Programs that know about fingers hear of all of them, and elsewhere the
   first one does what the mouse does. `[input.touchscreen]` switches them off, or says which
   monitor they are part of.
+- Drawing tablets work. Programs that know about pens hear of pressure, tilt and buttons, and
+  elsewhere a pen does what the mouse does. `[input.tablet]` says which monitor it stands
+  for, whether circles stay circles, and whether it lies the other way round.
 - Recordings and shared screens are as smooth as the screen. Only what has changed is drawn
   into them, and programs hear at once that there is a new picture.
 - What changes in the windows can be seen in the overview while it happens. Before, a video

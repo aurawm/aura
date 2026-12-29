@@ -63,6 +63,7 @@ use crate::lock::Lock;
 use crate::monitors::Arrangement;
 use crate::notices::Notices;
 use crate::panels::{Panels, is_demanding, shown_in};
+use crate::pen::Pen;
 use crate::physics::Impact;
 use crate::power::Switch;
 use crate::remote::Watcher;
@@ -221,6 +222,7 @@ pub struct Aura {
     pub sign: Option<Sign>,
     /// Those on a touchscreen.
     pub fingers: Fingers,
+    pub pen: Pen,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
@@ -393,6 +395,7 @@ impl Aura {
             browses: None,
             sign: None,
             fingers: Fingers::default(),
+            pen: Pen::default(),
             used: None,
             moved: 0.0,
             awaits_rest: false,
@@ -764,7 +767,7 @@ impl Aura {
     fn update_pointer_focus(&mut self) {
         let location = self.pointer.current_location();
         let under = self.under(location);
-        if self.pointer.is_grabbed() {
+        if self.pointer.is_grabbed() || self.pen.is_theirs() {
             return;
         }
         if under.surface != self.pointer_focus {
@@ -1058,10 +1061,7 @@ impl Aura {
             }
         }
         let lock = self.lock.as_ref().and_then(|lock| lock.surface_on(output));
-        let cursor = match &self.cursor.image {
-            CursorImageStatus::Surface(surface) => Some(surface),
-            _ => None,
-        };
+        let cursor = self.cursor.surface();
         for surface in lock.into_iter().chain(cursor).chain(&self.drag_icon) {
             send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
         }

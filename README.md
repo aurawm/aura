@@ -158,6 +158,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Fingers on a touchscreen work in programs that know about them. Everywhere else, the first
   one is the mouse with its left button held: it drags tabs and what is in the overview,
   and together with `mod` whole windows.
+- A pen on a drawing tablet has pressure and tilt in programs that know about them.
+  Everywhere else it is the mouse. `[input.tablet]` in the configuration says which monitor
+  the tablet stands for; without that, it is the one with the focus.
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
   `[sound]` in the configuration makes them louder, softer or deeper, and
   `volume = 0` turns them off.

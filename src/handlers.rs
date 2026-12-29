@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::input::TabletToolDescriptor;
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::desktop::{
@@ -75,7 +76,7 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
-use smithay::wayland::tablet_manager::TabletSeatHandler;
+use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatHandler};
 use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
@@ -141,6 +142,7 @@ impl Protocols {
         FractionalScaleManagerState::new::<Aura>(display);
         SinglePixelBufferState::new::<Aura>(display);
         CursorShapeManagerState::new::<Aura>(display);
+        TabletManagerState::new::<Aura>(display);
         PointerGesturesState::new::<Aura>(display);
         PointerConstraintsState::new::<Aura>(display);
         RelativePointerManagerState::new::<Aura>(display);
@@ -496,7 +498,7 @@ impl Aura {
 
     /// Surfaces that hang from the pointer.
     fn commit_loose(&mut self, surface: &WlSurface) {
-        if matches!(&self.cursor.image, CursorImageStatus::Surface(image) if image == surface) {
+        if self.cursor.surface() == Some(surface) {
             with_states(surface, |states| {
                 let mut attributes = states.cached_state.get::<SurfaceAttributes>();
                 let moved = attributes.current().buffer_delta.take();
@@ -1043,7 +1045,14 @@ impl SeatHandler for Aura {
     }
 }
 
-impl TabletSeatHandler for Aura {}
+impl TabletSeatHandler for Aura {
+    fn tablet_tool_image(&mut self, _pen: &TabletToolDescriptor, image: CursorImageStatus) {
+        if self.pen.is_theirs() {
+            self.cursor.pen = Some(image);
+            self.needs_redraw = true;
+        }
+    }
+}
 
 /// A window may belong to one of another program, such as the dialog of a portal.
 impl XdgForeignHandler for Aura {
@@ -1154,6 +1163,7 @@ smithay::delegate_presentation!(Aura);
 smithay::delegate_layer_shell!(Aura);
 smithay::delegate_seat!(Aura);
 smithay::delegate_cursor_shape!(Aura);
+smithay::delegate_tablet_manager!(Aura);
 smithay::delegate_pointer_gestures!(Aura);
 smithay::delegate_pointer_constraints!(Aura);
 smithay::delegate_relative_pointer!(Aura);

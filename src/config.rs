@@ -267,6 +267,7 @@ pub struct Input {
     pub mouse: Mouse,
     pub touchpad: Touchpad,
     pub touchscreen: Touchscreen,
+    pub tablet: Tablet,
 }
 
 impl Default for Input {
@@ -279,6 +280,7 @@ impl Default for Input {
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),
             touchscreen: Touchscreen::default(),
+            tablet: Tablet::default(),
         }
     }
 }
@@ -289,6 +291,18 @@ pub struct Touchscreen {
     pub off: bool,
     /// The screen it lies on, or empty for the one that is part of the computer.
     pub output: String,
+}
+
+/// One that is drawn on with a pen.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Tablet {
+    pub off: bool,
+    /// The screen it stands for, or empty for the one with the focus.
+    pub output: String,
+    /// Whether circles stay circles if it has another shape than the screen.
+    pub keep_ratio: bool,
+    pub left_handed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

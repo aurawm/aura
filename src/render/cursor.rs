@@ -11,6 +11,7 @@ use smithay::backend::renderer::element::surface::render_elements_from_surface_t
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{IsAlive, Physical, Point, Transform};
 use smithay::wayland::compositor::with_states;
 use tracing::warn;
@@ -29,6 +30,8 @@ pub struct Cursor {
     sprites: HashMap<(CursorIcon, u32), Sprite>,
     /// What the client under the pointer asked for.
     pub image: CursorImageStatus,
+    /// The same for a pen, as long as there is one in a program that knows about them.
+    pub pen: Option<CursorImageStatus>,
     /// Takes precedence while the pointer is busy moving or resizing a window.
     pub busy: Option<CursorIcon>,
     /// Whether it is out of the way because somebody types.
@@ -58,6 +61,7 @@ impl Cursor {
             size,
             sprites: HashMap::new(),
             image: CursorImageStatus::default_named(),
+            pen: None,
             busy: None,
             is_aside: false,
         }
@@ -68,6 +72,7 @@ impl Cursor {
     pub fn reconfigure(&mut self, config: &config::Cursor) {
         *self = Self {
             image: std::mem::replace(&mut self.image, CursorImageStatus::Hidden),
+            pen: self.pen.take(),
             busy: self.busy,
             ..Self::new(config)
         };
@@ -83,9 +88,17 @@ impl Cursor {
         std::mem::take(&mut self.is_aside)
     }
 
+    /// What a program draws for it, even if it is out of the way.
+    pub fn surface(&self) -> Option<&WlSurface> {
+        match self.pen.as_ref().unwrap_or(&self.image) {
+            CursorImageStatus::Surface(surface) => Some(surface),
+            _ => None,
+        }
+    }
+
     /// The image to show right now.
     pub fn current(&self) -> CursorImageStatus {
-        match (&self.busy, &self.image) {
+        match (&self.busy, self.pen.as_ref().unwrap_or(&self.image)) {
             (Some(icon), _) => CursorImageStatus::Named(*icon),
             (None, _) if self.is_aside => CursorImageStatus::Hidden,
             (None, CursorImageStatus::Surface(surface)) if !surface.alive() => {

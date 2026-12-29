@@ -73,6 +73,9 @@ impl Aura {
         if let Some(touch) = self.seat.get_touch().filter(|touch| touch.has_grab(serial)) {
             return self.grab_for_finger(id, &touch, serial, purpose);
         }
+        if self.pen.came_down_with(serial) {
+            return self.grab_for_pen(id, serial, purpose);
+        }
         if !self.pointer.has_grab(serial) {
             return;
         }

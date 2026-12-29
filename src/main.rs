@@ -44,6 +44,7 @@ mod monitors;
 mod mouse;
 mod notices;
 mod panels;
+mod pen;
 mod physics;
 mod power;
 mod priority;

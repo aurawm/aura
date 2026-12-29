@@ -20,7 +20,7 @@ use smithay::backend::drm::{
 };
 use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
-use smithay::backend::input::InputEvent;
+use smithay::backend::input::{Device as _, InputEvent};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::damage::Error as DamageError;
@@ -444,6 +444,13 @@ impl Tty {
         for device in &mut self.devices {
             configure(device, config, self.are_touchpads_off);
         }
+    }
+
+    /// How wide a tablet is for its height, if it says how large it is.
+    pub fn ratio_of(&self, id: &str) -> Option<f64> {
+        let device = self.devices.iter().find(|device| device.id() == id)?;
+        let (width, height) = device.size()?;
+        (width > 0.0 && height > 0.0).then_some(width / height)
     }
 
     fn on_other_devices(&self, config: &config::Input) {

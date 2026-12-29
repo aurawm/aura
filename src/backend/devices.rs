@@ -1,4 +1,4 @@
-//! What mice and touchpads are told to do by the configuration.
+//! What mice, touchpads and tablets are told to do by the configuration.
 
 use smithay::reexports::input::{
     AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod, SendEventsMode, TapButtonMap,
@@ -14,11 +14,19 @@ pub fn is_touchpad(device: &Device) -> bool {
 /// `is_off` says that somebody has switched touchpads off with a key.
 pub fn configure(device: &mut Device, config: &Input, is_off: bool) {
     // Every device supports only some of all this, and says so with an error.
-    if device.has_capability(DeviceCapability::Touch) {
-        let _ = device.config_send_events_set_mode(match config.touchscreen.off {
+    let sends = |device: &mut Device, is_off| {
+        let _ = device.config_send_events_set_mode(match is_off {
             true => SendEventsMode::DISABLED,
             false => SendEventsMode::ENABLED,
         });
+    };
+    if device.has_capability(DeviceCapability::TabletTool) {
+        sends(device, config.tablet.off);
+        let _ = device.config_left_handed_set(config.tablet.left_handed);
+        return;
+    }
+    if device.has_capability(DeviceCapability::Touch) {
+        sends(device, config.touchscreen.off);
     }
     match is_touchpad(device) {
         true => configure_touchpad(device, &config.touchpad, is_off),
