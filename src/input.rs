@@ -1284,7 +1284,9 @@ impl Aura {
 
     /// While there is a list of windows, the wheel goes through that. Says whether it does.
     fn turn_list<B: InputBackend>(&mut self, event: &B::PointerAxisEvent) -> bool {
-        if !self.is_list_shown() {
+        // Fingers that were scrolling before it came up still have to let go of that.
+        let goes_on = event.source() == AxisSource::Finger && self.scrolling.is_workspace.is_some();
+        if !self.is_list_shown() || goes_on {
             return false;
         }
         for side in self.scrolling.turn(wheel_steps::<B>(event)) {

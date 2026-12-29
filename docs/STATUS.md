@@ -366,6 +366,8 @@ than people, and there is no release.
   the cursor stays there and can be clicked, everything is as before afterwards, and grim does
   not show it.
 - **A layout for every window**, in a window, by keys that go from one to the other.
+- **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
+  before afterwards.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
