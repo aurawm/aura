@@ -184,6 +184,8 @@ impl SessionLockHandler for Aura {
     fn unlock(&mut self) {
         info!("the screen is unlocked");
         self.lock = None;
+        // It does not take a key or the mouse, but somebody has shown a finger, for example.
+        self.on_touch();
         self.needs_redraw = true;
         self.make_late_remark();
     }

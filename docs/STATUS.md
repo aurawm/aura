@@ -231,9 +231,11 @@ than people, and there is no release.
   off at the right times, and a movement, a key or another console brought it back. A lock
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
   until then. Both happened again as soon after somebody had been there as the first time,
-  also with a long time between the two settings. A test program heard when it should, as
-  swayidle would. Firefox kept the
-  screen on for a video with sound while that could be seen, also with D-Bus and portals.
+  also with a long time between the two settings. The same after swaylock was told by a
+  signal to unlock, which is as close to a fingerprint as it gets there: the screens came
+  on, and it locked again after the usual time. A test program heard when it should, as
+  swayidle would. Firefox kept the screen on for a video with sound while that could be
+  seen, also with D-Bus and portals.
 - **Going to sleep**, in the virtual machine, with a stand-in for logind: the screen was
   locked with swaylock before the computer slept, some 40 ms after it was to, also while it
   was dark, on another console, with a window in the hand and after a locker had crashed. A
@@ -440,6 +442,7 @@ than people, and there is no release.
 - Docks other than the taskbar of waybar.
 - Real presentations and video players that choose their monitor, and real panels that hide
   without closing.
+- Unlocking with a real fingerprint.
 - Turned monitors on real hardware.
 - Real touchscreens, gestures with an action done by real fingers, and resizing with a finger
   by the edge of a program that draws its own.

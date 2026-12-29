@@ -304,3 +304,5 @@ headings that have no entries for a release.
   do with windows, such as those for the volume or the keyboard layout.
 - Programs go on once per second while the screens are dark or another console is in front,
   instead of waiting until somebody is back.
+- Unlocking the screen counts as somebody being there even without a key or the mouse, such as
+  with a fingerprint. The screens are on then, and lock again after the usual time.
