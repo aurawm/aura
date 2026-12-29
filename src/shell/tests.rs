@@ -1872,7 +1872,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             .collect();
         let any = ids.get(random(ids.len().max(1))).copied();
         let point = vec2(random(3000) as f64 - 200.0, random(1100) as f64 - 100.0);
-        match (random(43), any) {
+        match (random(44), any) {
             (0 | 1, _) if ids.len() < 9 => {
                 let size = vec2(300.0, 200.0 + random(400) as f64);
                 let position = vec2(random(2) as f64, random(2) as f64);
@@ -1983,6 +1983,13 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (41, Some(id)) => desk.shell.toggle_sticky(id),
             (42, _) if random(3) == 0 => {
                 desk.shell.move_workspace(sides[random(4)]);
+            }
+            (43, _) if random(4) == 0 => {
+                let some = [random(WORKSPACES), random(WORKSPACES)];
+                let screen = ["A", "B"][random(2)];
+                let mut config = claiming(&[(screen, &some[..random(3)])]);
+                config.layout.drop_preview = preview;
+                desk.shell.reconfigure(&config);
             }
             _ => desk.wait(0.05),
         }
@@ -3678,4 +3685,91 @@ fn a_workspace_that_was_put_on_a_screen_stays_there() {
         desk.shell.screens[desk.shell.workspaces[there].screen].name,
         "C"
     );
+}
+
+/// A second screen on the right, and workspaces that belong to certain screens.
+fn claiming(claims: &[(&str, &[usize])]) -> Config {
+    let mut config = Config::default();
+    for (name, workspaces) in claims {
+        let output = config.output.entry((*name).into()).or_default();
+        output.workspaces = workspaces.to_vec();
+    }
+    config
+}
+
+#[test]
+fn workspaces_are_on_the_screen_they_belong_to() {
+    let right = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    let shown =
+        |desk: &Desk| -> Vec<_> { desk.shell.screens.iter().map(|s| s.workspace).collect() };
+    let on = |desk: &Desk, index: usize| {
+        let screen = desk.shell.workspaces[index].screen;
+        desk.shell.screens[screen].name.clone()
+    };
+    let mut desk = Desk::configured(&claiming(&[("B", &[0, 8])]), 1);
+    desk.shell.switch_to(8);
+    desk.open(None);
+    assert_eq!(shown(&desk), [8], "nobody else is there to show it");
+
+    // It gets them once it is there, even the one that somebody is looking at.
+    desk.shell.add_screen("B".into(), right);
+    assert_eq!((on(&desk, 0), on(&desk, 8)), ("B".into(), "B".into()));
+    assert_eq!(shown(&desk), [1, 0]);
+    assert_eq!(desk.shell.active_screen(), 0);
+
+    // That is where windows are sent, and where one goes to see them.
+    let small = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.send_to(8);
+    assert_eq!((shown(&desk), desk.shell.active_screen()), (vec![1, 0], 0));
+    assert!(desk.shell.switch_to(8));
+    assert_eq!((shown(&desk), desk.shell.active_screen()), (vec![1, 8], 1));
+    assert_eq!(desk.slot(2), right.inset(10.0));
+    assert!(right.contains(desk.slot(small.0).center()));
+
+    // Nothing new begins on a workspace of another screen.
+    desk.shell.pointer_moved(SCREEN.center());
+    desk.open(None);
+    while let Some(next) = desk.shell.neighbour(false) {
+        assert_ne!(next, 8);
+        assert!(!desk.shell.switch_to(next));
+        desk.open(None);
+    }
+    assert_eq!(desk.shell.active_workspace(), WORKSPACES - 1);
+
+    // By hand it can be somewhere else, until one comes back to it.
+    desk.shell.show_workspace(8);
+    assert!(desk.shell.move_workspace(Side::Left));
+    assert_eq!(on(&desk, 8), "A");
+    desk.shell.switch_to(1);
+    assert!(desk.shell.switch_to(8));
+    assert_eq!(on(&desk, 8), "B");
+    desk.wait(2.0);
+    desk.assert_at_rest();
+}
+
+#[test]
+fn workspaces_move_when_the_configuration_says_so() {
+    let mut desk = Desk::new(1);
+    let right = Rect::new(1600.0, 0.0, 1280.0, 1024.0);
+    desk.shell.add_screen("B".into(), right);
+    let state =
+        |desk: &Desk| -> Vec<_> { desk.shell.screens.iter().map(|s| s.workspace).collect() };
+    assert_eq!(state(&desk), [0, 1]);
+    desk.shell.reconfigure(&claiming(&[("B", &[0, 5])]));
+    assert_eq!(state(&desk), [2, 0], "B showed an empty one");
+    assert_eq!(desk.slot(1), right.inset(10.0));
+    // The next screen in line gets them once the first one is gone.
+    desk.shell
+        .reconfigure(&claiming(&[("B", &[0, 5]), ("A", &[5])]));
+    assert_eq!(desk.shell.workspaces[5].screen, 0);
+    desk.shell.remove_screen("A");
+    assert_eq!(desk.shell.workspaces[5].screen, 0);
+    assert_eq!(state(&desk), [0]);
+    // All of them belong somewhere else, and still there is something to see.
+    let all: Vec<_> = (0..WORKSPACES).collect();
+    desk.shell.reconfigure(&claiming(&[("B", &all)]));
+    desk.shell.add_screen("A".into(), SCREEN);
+    assert_eq!(state(&desk).len(), 2);
+    desk.wait(2.0);
+    desk.assert_at_rest();
 }

@@ -510,6 +510,9 @@ pub struct Output {
     pub transform: Option<Turn>,
     /// Instead of the one in the theme.
     pub wallpaper: Option<String>,
+    /// Those that belong there, counted from zero.
+    #[serde(deserialize_with = "crate::rules::workspaces")]
+    pub workspaces: Vec<usize>,
 }
 
 /// How much larger than 1:1 everything on a screen can be.

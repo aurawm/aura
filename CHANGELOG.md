@@ -249,3 +249,6 @@ headings that have no entries for a release.
 - A frame around the screen, or the border of a window, shows that a program keeps taking
   pictures of it. The pictures do not show the frame. `shared` under `[theme]` is its colour,
   and `aura state` says it with `is_shared`.
+- Workspaces can belong to a monitor: `workspaces = [9, 10]` under `[output.NAME]`. They go
+  there as soon as it is connected.
+- `output` in a rule opens windows on a certain monitor.

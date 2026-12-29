@@ -272,6 +272,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Monitors are configured under `[output.NAME]`: their mode, scale and place, and whether
   they stand on their side, with `transform = "90"`. kanshi, wdisplays and wlr-randr work,
   too, if aura has the screen to itself.
+- Workspaces can belong to a monitor, with `workspaces = [9, 10]` under `[output.NAME]`. They
+  are on that one whenever it is there.
 - When you close a laptop that is connected to another monitor, everything on it goes to
   that monitor, and comes back when you open it.
 - Programs such as wlsunset and gammastep can make the colours warmer at night, if aura has

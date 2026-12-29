@@ -320,6 +320,8 @@ than people, and there is no release.
 - **The frame around what is shared**, in a window, with both protocols: it was there for
   recordings and not for screenshots, on none of the pictures that the program got, and
   gone once that had ended.
+- **Workspaces that belong to a monitor**, by unit tests, one of them at random, and in the
+  virtual machine with two monitors, one of which came and went. Rules that name a monitor.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -327,7 +329,7 @@ than people, and there is no release.
 - X11 programs need xwayland-satellite, which has to be installed separately.
 - X11 programs do not take you along to the workspace a rule sends them to, because
   xwayland-satellite does not pass on who started them.
-- Rules cannot name a monitor or a cell, only a workspace, and bars do not show which cell
+- Rules cannot name a cell, only a workspace or a monitor, and bars do not show which cell
   one looks at.
 - Of Hyprland's options and commands for the dwindle layout, aura only has what
   `preserve_split` and `togglesplit` do.

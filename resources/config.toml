@@ -204,6 +204,8 @@ workspace-fingers = 4
 # transform = "normal"     # "90", "180" or "270" for a screen that stands on its side or its
 #                          # head, and "flipped", "flipped-90" and so on for a mirror
 # wallpaper = "~/Pictures/hills.jpg"    # "" for none
+# workspaces = [9, 10]     # they are always on this one while it is there, and it starts with
+#                          # the first. If several want the same, the first one there gets it
 
 # Rules for where the windows of certain programs open, as many as you like. If
 # several are for the same window they add up, and the last one wins. The title that
@@ -214,6 +216,7 @@ workspace-fingers = 4
 # app-id = "firefox"       # what the program calls itself, see the log
 # title = "*video*"        # * stands for anything, and case does not matter
 # workspace = 2            # 1 to 10, in the cell that it shows
+# output = "HDMI-A-1"      # or on whatever this monitor shows, while there is one
 # fullscreen = false
 # opacity = 1.0            # with the focus as well as without, and it is never darker
 # floating = true          # false makes a tile of it. The rest is for true only:

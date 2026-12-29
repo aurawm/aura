@@ -346,6 +346,9 @@ impl Aura {
         let is_summoned = (self.summoned.as_ref())
             .is_some_and(|(app_id, _)| parent.is_none() && *app_id == names(toplevel)[0]);
         let workspace = rule.workspace.filter(|_| !is_summoned);
+        let screen = (rule.output.as_ref()).and_then(|name| self.shell.screen_named(name));
+        let shown = screen.map(|screen| self.shell.screens()[screen].workspace);
+        let workspace = workspace.or(shown.filter(|_| !is_summoned));
         let cell = (parent.and_then(|parent| self.shell.window(parent)))
             .map(|parent| parent.cell())
             .or(workspace.map(|workspace| self.shell.view(workspace)))

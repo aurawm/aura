@@ -355,7 +355,18 @@ pub struct Shell {
     border: f64,
     tab_height: f64,
     drop_preview: bool,
+    /// The workspaces that belong to a screen, by its name, even while it is not there.
+    claims: BTreeMap<String, Vec<usize>>,
     last_id: u32,
+}
+
+/// Which workspaces belong to which screen, as far as the user cares.
+fn claims(config: &Config) -> BTreeMap<String, Vec<usize>> {
+    let claims = config.output.iter();
+    let claims = claims.filter(|(_, output)| !output.workspaces.is_empty());
+    claims
+        .map(|(name, output)| (name.clone(), output.workspaces.clone()))
+        .collect()
 }
 
 impl Shell {
@@ -383,6 +394,7 @@ impl Shell {
             border: config.theme.border_width.into(),
             tab_height: config.theme.tab_height.into(),
             drop_preview: config.layout.drop_preview,
+            claims: claims(config),
             last_id: LANDING_SPOT.0,
         }
     }
@@ -394,6 +406,11 @@ impl Shell {
         self.tab_height = config.theme.tab_height.into();
         self.drop_preview = config.layout.drop_preview;
         self.world.set_params(config.physics.clone());
+        let claims = claims(config);
+        if claims != self.claims {
+            self.claims = claims;
+            self.sort_workspaces();
+        }
         self.arrange();
     }
 
@@ -581,11 +598,18 @@ impl Shell {
     }
 
     /// A screen that was here before gets its workspaces back, except for those
-    /// that are shown somewhere else by now.
+    /// that are shown somewhere else by now. It gets all that belong to it.
     pub fn add_screen(&mut self, name: String, area: Rect) {
         self.stop_slide(0.0);
         let taken = |ws: usize| self.screens.iter().any(|s| s.workspace == ws);
-        let Some(mut workspace) = (0..WORKSPACES).find(|ws| !taken(*ws)) else {
+        let free = (0..WORKSPACES).filter(|ws| !taken(*ws));
+        let own = self.claims.get(&name);
+        let rank = |ws: &usize| match own.is_some_and(|own| own.contains(ws)) {
+            true => 0,
+            false if self.own_screen(*ws).is_none() => 1,
+            false => 2,
+        };
+        let Some(mut workspace) = free.min_by_key(rank) else {
             return;
         };
         let mut arriving = Vec::new();
@@ -616,7 +640,61 @@ impl Shell {
             self.workspaces[index].screen = screen;
             self.take_over_floating(index, from);
         }
+        self.sort_workspaces();
         self.arrange();
+    }
+
+    /// The screen a workspace belongs to by the configuration, if it is there.
+    fn own_screen(&self, workspace: usize) -> Option<usize> {
+        let claims = |screen: &Screen| self.claims.get(&screen.name);
+        (self.screens.iter())
+            .position(|it| claims(it).is_some_and(|claims| claims.contains(&workspace)))
+    }
+
+    /// Whether no other screen has a claim to this workspace.
+    fn is_free_for(&self, workspace: usize, screen: usize) -> bool {
+        self.own_screen(workspace).is_none_or(|own| own == screen)
+    }
+
+    /// Takes workspaces to the screens they belong to.
+    fn sort_workspaces(&mut self) {
+        let active = self.active_screen;
+        for index in 0..WORKSPACES {
+            let screen = self.workspaces[index].screen;
+            let Some(own) = self.own_screen(index).filter(|own| *own != screen) else {
+                continue;
+            };
+            let was_shown = self.is_shown(index);
+            if was_shown {
+                let Some(next) = self.next_on(screen) else {
+                    continue;
+                };
+                self.active_screen = screen;
+                self.bring(next);
+            }
+            let from = self.area_around(index);
+            self.workspaces[index].screen = own;
+            self.workspaces[index].home = None;
+            self.take_over_floating(index, from);
+            // Whoever was looking at it finds it there.
+            if was_shown && self.workspace(self.screens[own].workspace).is_empty {
+                self.active_screen = own;
+                self.bring(index);
+            }
+        }
+        // One that shows nothing yet starts with one of its own.
+        for screen in 0..self.screens.len() {
+            let shown = self.screens[screen].workspace;
+            if self.own_screen(shown) == Some(screen) || !self.workspace(shown).is_empty {
+                continue;
+            }
+            let own = (0..WORKSPACES).find(|ws| self.own_screen(*ws) == Some(screen));
+            if let Some(own) = own.filter(|own| !self.is_shown(*own)) {
+                self.active_screen = screen;
+                self.bring(own);
+            }
+        }
+        self.active_screen = active;
     }
 
     pub fn screen_named(&self, name: &str) -> Option<usize> {
@@ -668,6 +746,8 @@ impl Shell {
                 workspace.screen -= 1;
             }
         }
+        // Another one may have a claim as well.
+        self.sort_workspaces();
         self.arrange();
     }
 
@@ -1384,8 +1464,9 @@ impl Shell {
         }
     }
 
-    /// Shows a workspace. One that is already on another screen is focused
-    /// there rather than pulled over. Says whether the user is on another screen now.
+    /// Shows a workspace. One that is already on another screen is focused there rather than
+    /// pulled over, and one that belongs to a screen is shown on that. Says whether the user
+    /// is on another screen now.
     pub fn switch_to(&mut self, index: usize) -> bool {
         self.go_to(index, self.active_screen)
     }
@@ -1416,6 +1497,7 @@ impl Shell {
 
     fn go_to(&mut self, index: usize, screen: usize) -> bool {
         let last = self.active_workspace();
+        let screen = self.own_screen(index).unwrap_or(screen);
         let before = std::mem::replace(&mut self.active_screen, screen);
         match self.screens.iter().position(|s| s.workspace == index) {
             Some(screen) => self.active_screen = screen,
@@ -1484,7 +1566,9 @@ impl Shell {
         };
         let is_free = |index: &usize| {
             let workspace = self.workspace(*index);
-            !workspace.is_shown && (workspace.is_empty || workspace.screen == screen)
+            !workspace.is_shown
+                && (workspace.is_empty || workspace.screen == screen)
+                && self.is_free_for(*index, screen)
         };
         (0..WORKSPACES).filter(is_free).min_by_key(rank)
     }
@@ -1526,8 +1610,10 @@ impl Shell {
         (window.from_scratchpad, window.sticky) = (false, false);
         let to = self.workspace(index);
         if to.is_empty && !to.is_shown {
-            // As in Hyprland, where it only comes into being now. So it is on this screen.
-            self.workspaces[index].screen = self.active_screen;
+            // As in Hyprland, where it only comes into being now. So it is on this screen,
+            // unless it belongs to another one.
+            let own = self.own_screen(index);
+            self.workspaces[index].screen = own.unwrap_or(self.active_screen);
         }
         self.attach(id, self.view(index), None);
         self.arrange();

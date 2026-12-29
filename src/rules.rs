@@ -18,6 +18,8 @@ pub struct Rule {
     /// Counted from zero.
     #[serde(deserialize_with = "workspace")]
     pub workspace: Option<usize>,
+    /// The name of a screen, which counts while it is there. A workspace counts for more.
+    pub output: Option<String>,
     pub floating: Option<bool>,
     pub fullscreen: Option<bool>,
     /// Without the border, in px.
@@ -56,6 +58,7 @@ impl Rule {
             title: None,
             panel: None,
             workspace: other.workspace.or(self.workspace),
+            output: other.output.clone().or(self.output),
             floating: other.floating.or(self.floating),
             fullscreen: other.fullscreen.or(self.fullscreen),
             size: other.size.or(self.size),
@@ -116,9 +119,19 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Rul
 }
 
 fn workspace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
-    match usize::deserialize(deserializer)? {
-        number @ 1..=WORKSPACES => Ok(Some(number - 1)),
-        number => Err(de::Error::custom(format!(
+    from_one(usize::deserialize(deserializer)?).map(Some)
+}
+
+/// Workspaces as the user counts them.
+pub fn workspaces<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<usize>, D::Error> {
+    let numbers = Vec::<usize>::deserialize(deserializer)?;
+    numbers.into_iter().map(from_one).collect()
+}
+
+fn from_one<E: de::Error>(number: usize) -> Result<usize, E> {
+    match number {
+        1..=WORKSPACES => Ok(number - 1),
+        _ => Err(E::custom(format!(
             "there is no workspace {number}, only 1 to {WORKSPACES}"
         ))),
     }
@@ -242,6 +255,7 @@ mod tests {
             floating = true
             size = [480, 270]
             position = [1, 0.5]
+            output = "DP-1"
             [[rule]]
             title = "*private*"
             workspace = 9
@@ -260,5 +274,6 @@ mod tests {
         assert_eq!((small.workspace, small.floating), (Some(1), Some(true)));
         assert_eq!(small.size.unwrap().map(NonZeroU16::get), [480, 270]);
         assert_eq!(small.position, Some([1.0, 0.5]));
+        assert_eq!(small.output.as_deref(), Some("DP-1"));
     }
 }

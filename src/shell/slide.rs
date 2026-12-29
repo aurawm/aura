@@ -51,7 +51,7 @@ pub(super) struct Rise {
 impl Shell {
     /// The next workspace of this screen on a side that has a window. Behind the last one
     /// there is an empty one, to start something new.
-    fn neighbour(&self, back: bool) -> Option<usize> {
+    pub(super) fn neighbour(&self, back: bool) -> Option<usize> {
         let here = self.active_workspace();
         let is_used = |index: &usize| {
             let workspace = self.workspace(*index);
@@ -63,7 +63,8 @@ impl Shell {
         let mut after = here + 1..WORKSPACES;
         let is_free = |index: &usize| {
             let workspace = self.workspace(*index);
-            workspace.is_empty && !workspace.is_shown
+            let is_mine = self.is_free_for(*index, self.active_screen);
+            workspace.is_empty && !workspace.is_shown && is_mine
         };
         (after.clone().find(is_used)).or_else(|| {
             let is_worth_it = !self.workspace(here).is_empty;
