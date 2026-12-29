@@ -69,6 +69,14 @@ sudo install -Dm644 resources/aura.desktop /usr/share/wayland-sessions/aura.desk
 sudo install -Dm644 resources/aura-portals.conf /usr/share/xdg-desktop-portal/aura-portals.conf
 ```
 
+While a large program is being built or starts, more wants to run than the computer has
+processors, and windows move less smoothly. aura goes before other programs if you allow it
+to. Do that again whenever you have installed it:
+
+```sh
+sudo setcap cap_sys_nice+ep "$(command -v aura)"
+```
+
 ### Keys
 
 `mod` is super, or alt while aura runs in a window.

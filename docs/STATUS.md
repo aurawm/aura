@@ -1,6 +1,6 @@
 # Project Status
 
-Last reviewed: 2026-12-28
+Last reviewed: 2026-12-29
 
 ## Current State
 
@@ -300,6 +300,11 @@ than people, and there is no release.
 - **Programs that get all keys**, in a window, with a test program.
 - **Keyboard layouts** from the system's settings, the configuration and the
   environment, by the characters that arrive in a program.
+- **Busy processors**, in the virtual machine with the GPU of the computer. While a window was
+  carried, 8 programs calculated without a pause and 4 others started programs all the time,
+  on 4 processors. In 6 seconds, 410 of some 450 possible pictures were shown when aura was
+  allowed to go first, and 205 when it was not. As an ordinary user with the permission on
+  the file it went first as well, and what it started did not.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -350,6 +355,8 @@ than people, and there is no release.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Turned monitors on real hardware.
+- Whether windows move more smoothly on a busy computer outside of the virtual machine once
+  aura may go first.
 - Switching real monitors off and on, and swayidle itself.
 - Real remote desktops, games and virtual machines that ask for all keys.
 - Carrying and throwing with real fingers on a touchpad, touchpad and mouse

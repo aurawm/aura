@@ -298,11 +298,27 @@ const SYSTEM_KEYBOARD: &str = "/etc/vconsole.conf";
 impl Keyboard {
     /// Without a layout this is the one the system is set to.
     pub fn or_system(&self) -> Self {
-        // XKB looks at this by itself, and it is closer to the user.
-        if std::env::var_os("XKB_DEFAULT_LAYOUT").is_some() {
-            return self.clone();
+        let own = self.or_environment(|name| std::env::var(name).ok());
+        own.or(&std::fs::read_to_string(SYSTEM_KEYBOARD).unwrap_or_default())
+    }
+
+    /// XKB would look at these by itself, but not in a program that may do more than others,
+    /// as aura may if it goes before them.
+    fn or_environment(&self, get: impl Fn(&str) -> Option<String>) -> Self {
+        let mut keyboard = self.clone();
+        let or = |setting: &mut String, name| {
+            if setting.is_empty() {
+                *setting = get(name).unwrap_or_default();
+            }
+        };
+        or(&mut keyboard.layout, "XKB_DEFAULT_LAYOUT");
+        // It only makes sense with its layout.
+        if self.layout.is_empty() && !keyboard.layout.is_empty() {
+            or(&mut keyboard.variant, "XKB_DEFAULT_VARIANT");
         }
-        self.or(&std::fs::read_to_string(SYSTEM_KEYBOARD).unwrap_or_default())
+        or(&mut keyboard.model, "XKB_DEFAULT_MODEL");
+        or(&mut keyboard.options, "XKB_DEFAULT_OPTIONS");
+        keyboard
     }
 
     fn or(&self, system: &str) -> Self {
@@ -1236,6 +1252,25 @@ mod tests {
             action(Keysym::Return, &logo_shift),
             Some(&Action::Spawn("kitty --title 'a b'".into()))
         );
+    }
+
+    #[test]
+    fn the_environment_says_what_the_configuration_leaves_open() {
+        let get = |name: &str| match name {
+            "XKB_DEFAULT_LAYOUT" => Some("de".into()),
+            "XKB_DEFAULT_VARIANT" => Some("neo".into()),
+            "XKB_DEFAULT_OPTIONS" => Some("ctrl:nocaps".into()),
+            _ => None,
+        };
+        let says = |keyboard: Keyboard| [keyboard.layout, keyboard.variant, keyboard.options];
+        let keyboard = Keyboard::default().or_environment(get);
+        assert_eq!(says(keyboard), ["de", "neo", "ctrl:nocaps"]);
+        let keyboard = Keyboard {
+            layout: "jp".into(),
+            ..Keyboard::default()
+        };
+        let keyboard = keyboard.or_environment(get);
+        assert_eq!(says(keyboard), ["jp", "", "ctrl:nocaps"]);
     }
 
     #[test]

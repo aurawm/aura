@@ -53,6 +53,7 @@ simulation animates anything.
 | `sleep` | What logind says, that it knows whether the screen is locked, and that the computer does not fall asleep before that ([ADR-0010](adr/0010-the-computer-sleeps-behind-the-lock.md)) |
 | `remote` | What scripts ask for on the command line, and the socket they do it through ([ADR-0009](adr/0009-aura-listens-to-its-own-command.md)) |
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
+| `priority` | That aura does not have to queue for a processor, if the system allows that |
 | `files` | How many files aura may have open, and that programs it starts have the usual limit |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window or a panel into one texture and keeps the last one while the two cross over, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, `backdrop` is the picture behind everything, and `notice` is a message in front of it |

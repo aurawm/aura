@@ -45,6 +45,7 @@ mod notices;
 mod panels;
 mod physics;
 mod power;
+mod priority;
 mod remote;
 mod render;
 mod rules;
@@ -151,6 +152,7 @@ fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<(
         state
     } else {
         let (tty, events) = Tty::new()?;
+        priority::go_first();
         let backend = Backend::Tty(tty);
         let mut state = Aura::new(&mut event_loop, config, config_path, backend)?;
         Tty::start(&mut state, events)?;

@@ -226,3 +226,6 @@ headings that have no entries for a release.
   picture and sound together.
 - Games can lock the cursor and go by how the mouse moves, and other programs can keep it
   inside their window. Any key that leads to another window frees it.
+- aura goes before other programs when the processors are busy, if it is allowed to, so that
+  windows move smoothly while something large is being built. `sudo setcap cap_sys_nice+ep` on
+  the program allows it. The README says more.
