@@ -252,6 +252,9 @@ impl Aura {
             InputEvent::PointerButton { event } => self.on_button::<B>(&event),
             InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
             InputEvent::GestureSwipeBegin { event } => self.on_swipe_begin::<B>(&event),
+            InputEvent::GestureSwipeUpdate { event } if self.sign.is_some() => {
+                self.swipe(event.delta().into());
+            }
             InputEvent::GestureSwipeUpdate { event } if self.carried_by_fingers.is_some() => {
                 self.carried_by_fingers = Some(self.time_of(event.time_msec()));
                 let to = self.pointer.current_location() + event.delta();
@@ -268,6 +271,11 @@ impl Aura {
             InputEvent::GestureSwipeEnd { event } => {
                 self.on_swipe_end(event.time_msec(), event.cancelled());
             }
+            InputEvent::GesturePinchBegin { event } if self.begin_pinch(event.fingers()) => {}
+            InputEvent::GesturePinchUpdate { event } if self.sign.is_some() => {
+                self.pinch(event.scale());
+            }
+            InputEvent::GesturePinchEnd { .. } if self.sign.take().is_some() => {}
             InputEvent::GesturePinchBegin { event } => {
                 let event = GesturePinchBeginEvent {
                     serial: SERIAL_COUNTER.next_serial(),
@@ -1039,6 +1047,11 @@ impl Aura {
             return None;
         }
         let action = self.action_of_hand(Trigger::button(button))?;
+        self.focus_under_cursor();
+        Some(action)
+    }
+
+    pub fn focus_under_cursor(&mut self) {
         let under = self.under(self.pointer.current_location());
         if under.layer.is_none()
             && !self.shell.is_overview()
@@ -1047,12 +1060,11 @@ impl Aura {
             self.focused_layer = None;
             self.shell.focus(id);
         }
-        Some(action)
     }
 
     /// The same for anything else than a key. The keys of the keyboard that a program has
     /// asked for include these.
-    fn action_of_hand(&self, trigger: Trigger) -> Option<Action> {
+    pub fn action_of_hand(&self, trigger: Trigger) -> Option<Action> {
         let modifiers = self.keyboard.modifier_state();
         let action = (self.config.binds).bound_to(trigger, &modifiers, self.modifier())?;
         let is_ours = !self.gives_all_keys() || *action == Action::TakeKeys;
@@ -1250,6 +1262,9 @@ impl Aura {
     fn on_swipe_begin<B: InputBackend>(&mut self, event: &B::GestureSwipeBeginEvent) {
         let pointer = self.pointer.clone();
         let fingers = event.fingers();
+        if self.begin_swipe(fingers) {
+            return;
+        }
         let touchpad = &self.config.input.touchpad;
         let carries = fingers == touchpad.carry_fingers;
         let browses = fingers == touchpad.workspace_fingers;
@@ -1284,6 +1299,9 @@ impl Aura {
     }
 
     fn on_swipe_end(&mut self, time: u32, cancelled: bool) {
+        if self.sign.take().is_some() {
+            return;
+        }
         if std::mem::take(&mut self.passes_swipe) {
             let serial = SERIAL_COUNTER.next_serial();
             let event = GestureSwipeEndEvent {

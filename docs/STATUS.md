@@ -309,6 +309,9 @@ than people, and there is no release.
   a mouse on USB: scrolling at another speed, at the edge and with a button, tapping, clicking
   by areas and by fingers, switching the touchpad off with its key and by plugging in a
   mouse, and the cursor that hides after a while.
+- **Actions for gestures**, in the virtual machine with the copy of a touchpad: swipes and
+  pinches with and without a modifier, too short ones, and ones that nothing is bound to,
+  which programs still heard of.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -330,8 +333,7 @@ than people, and there is no release.
 - A program that is ended by force gives its screens back as they are, so if aura is, the
   colours of the night stay until somebody changes them.
 - In a window of another desktop games cannot lock the cursor.
-- Gestures on a touchpad carry windows, change the workspace and open the overview, and
-  cannot be bound to anything else. Touchscreens and drawing tablets do nothing.
+- Touchscreens and drawing tablets do nothing.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved
@@ -359,6 +361,7 @@ than people, and there is no release.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Turned monitors on real hardware.
+- Gestures with an action done by real fingers.
 - Whether windows move more smoothly on a busy computer outside of the virtual machine once
   aura may go first.
 - Switching real monitors off and on, and swayidle itself.

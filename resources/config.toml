@@ -349,6 +349,11 @@ bounce = 0.0
 # under the cursor. The left and the right button and the wheel need mod, super, ctrl or alt
 # with them, because programs need them as well. With mod they replace what is above.
 #
+# On a touchpad there are swipe-3-left, swipe-4-up and so on, for three or four fingers that
+# go to one side, and pinch-3-in and pinch-3-out, for two to four that come together or go
+# apart. Two need a key as well. Fingers that something is bound to do nothing else, so with
+# "swipe-3-up" three fingers carry no windows any more.
+#
 # The page that "show-keys" shows can call a key what you want:
 #
 #   "mod+n" = { action = "spawn kitty nvim ~/notes.md", about = "write a note" }

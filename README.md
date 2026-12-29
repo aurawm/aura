@@ -152,6 +152,8 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - Carrying windows with a touchpad works when aura has the screen to itself, not
   in a window, and so does changing the workspace. `carry-fingers` and
   `workspace-fingers` in the configuration change the number of fingers.
+- Other gestures can do everything that a key can do: `"swipe-3-up" = "scratchpad"` or
+  `"mod+pinch-2-in" = "close"` under `[binds]`.
 - Impacts can be heard if PipeWire (with `pipewire-pulse`) or PulseAudio is running.
   `[sound]` in the configuration makes them louder, softer or deeper, and
   `volume = 0` turns them off.

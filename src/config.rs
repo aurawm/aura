@@ -823,6 +823,16 @@ pub enum Trigger {
     Button(u32),
     /// Turning the wheel by a notch.
     Wheel(Side),
+    /// Moving so many fingers on a touchpad together.
+    Swipe(u32, Side),
+    /// Moving them towards each other, or apart.
+    Pinch(u32, Pinch),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pinch {
+    In,
+    Out,
 }
 
 /// Mice call the two at the side one or the other.
@@ -841,7 +851,29 @@ const WHEEL: [(&str, Side); 4] = [
     ("wheel-right", Side::Right),
 ];
 
+const SIDES: [(&str, Side); 4] = [
+    ("up", Side::Top),
+    ("down", Side::Bottom),
+    ("left", Side::Left),
+    ("right", Side::Right),
+];
+const PINCHES: [(&str, Pinch); 2] = [("in", Pinch::In), ("out", Pinch::Out)];
+
 impl Trigger {
+    /// What fingers on a touchpad do, such as "swipe-3-left".
+    fn from_fingers(name: &str) -> Option<Self> {
+        fn find<T: Copy>(names: &[(&str, T)], name: &str) -> Option<T> {
+            names.iter().find(|(it, _)| *it == name).map(|(_, it)| *it)
+        }
+        let (kind, rest) = name.split_once('-')?;
+        let (fingers, way) = rest.split_once('-')?;
+        match (kind, fingers.parse().ok()?) {
+            ("swipe", fingers @ 3..=4) => Some(Self::Swipe(fingers, find(&SIDES, way)?)),
+            ("pinch", fingers @ 2..=4) => Some(Self::Pinch(fingers, find(&PINCHES, way)?)),
+            _ => None,
+        }
+    }
+
     pub fn button(code: u32) -> Self {
         let other = OTHER_BUTTONS.iter().find(|(other, _)| *other == code);
         Self::Button(other.map_or(code, |(_, code)| *code))
@@ -856,12 +888,17 @@ impl Trigger {
             Self::Key(key) => xkb::keysym_get_name(key.into()).to_lowercase(),
             Self::Button(code) => find(&BUTTONS, code),
             Self::Wheel(side) => find(&WHEEL, side),
+            Self::Swipe(fingers, side) => format!("swipe-{fingers}-{}", find(&SIDES, side)),
+            Self::Pinch(fingers, way) => format!("pinch-{fingers}-{}", find(&PINCHES, way)),
         }
     }
 
     /// Whether programs cannot do without it.
     fn is_needed(self) -> bool {
-        matches!(self, Self::Button(0x110 | 0x111) | Self::Wheel(_))
+        matches!(
+            self,
+            Self::Button(0x110 | 0x111) | Self::Wheel(_) | Self::Pinch(2, _)
+        )
     }
 }
 
@@ -875,6 +912,14 @@ impl FromStr for Trigger {
         }
         if let Some((_, side)) = WHEEL.iter().find(|(other, _)| *other == name) {
             return Ok(Self::Wheel(*side));
+        }
+        if name.starts_with("swipe-") || name.starts_with("pinch-") {
+            return Self::from_fingers(&name).with_context(|| {
+                format!(
+                    "\"{s}\" is not like \"swipe-3-left\", with 3 or 4 fingers and left, right, \
+                     up or down, or like \"pinch-4-in\", with 2 to 4 fingers and in or out"
+                )
+            });
         }
         match xkb::keysym_from_name(s, xkb::KEYSYM_CASE_INSENSITIVE).raw() {
             keysyms::KEY_NoSymbol => bail!("\"{s}\" is not a key name"),
@@ -1309,6 +1354,36 @@ mod tests {
         assert_eq!(example("# [output.eDP-1]").output.len(), 1);
         // Whether windows are soft with this is up to the tests of the physics.
         assert_ne!(example("# [physics]").physics, physics::Params::default());
+    }
+
+    #[test]
+    fn fingers_can_be_bound_like_keys() {
+        let binds = |own: &str| Config::parse(&format!("[binds]\n{own}")).map(|it| it.binds);
+        let own = "\"swipe-3-up\" = \"overview\"\n\"mod+pinch-2-in\" = \"close\"";
+        let binds_of_both = binds(own).unwrap();
+        let action = |trigger, mods| binds_of_both.bound_to(trigger, mods, Modifier::Super);
+        let (none, logo) = (
+            ModifiersState::default(),
+            pressed(false, false, false, true),
+        );
+        let up = Trigger::Swipe(3, Side::Top);
+        assert_eq!(action(up, &none), Some(&Action::Overview));
+        assert_eq!(action(up, &logo), None);
+        assert_eq!(action(Trigger::Swipe(4, Side::Top), &none), None);
+        let pinch = Trigger::Pinch(2, Pinch::In);
+        assert_eq!(action(pinch, &logo), Some(&Action::Close));
+        for (own, expected) in [
+            ("swipe-2-up", "is not like"),
+            ("swipe-3-in", "is not like"),
+            ("swipe-3", "is not like"),
+            ("pinch-5-in", "is not like"),
+            // Browsers make a page larger with it.
+            ("pinch-2-out", "programs need"),
+        ] {
+            let mistake = binds(&format!("\"{own}\" = \"close\"")).unwrap_err();
+            let text = format!("{mistake:#}");
+            assert!(text.contains(expected), "{own}: {text}");
+        }
     }
 
     #[test]

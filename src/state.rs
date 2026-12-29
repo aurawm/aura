@@ -70,6 +70,7 @@ use crate::render::cursor::Cursor;
 use crate::render::{self, Mood, Picture, Stage};
 use crate::rules::Rule;
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
+use crate::signs::Sign;
 use crate::sleep::Sleep;
 use crate::sound::{Knock, Sound};
 use crate::switcher::Switcher;
@@ -215,6 +216,8 @@ pub struct Aura {
     pub summoned: Option<(String, f64)>,
     /// What fingers do that go through the workspaces.
     pub browses: Option<Browse>,
+    /// The same if something is bound to them.
+    pub sign: Option<Sign>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
     /// cursor to have rested long enough.
     pub moved: f64,
@@ -383,6 +386,7 @@ impl Aura {
             passes_swipe: false,
             summoned: None,
             browses: None,
+            sign: None,
             moved: 0.0,
             awaits_rest: false,
             scrolling: Scrolling::default(),

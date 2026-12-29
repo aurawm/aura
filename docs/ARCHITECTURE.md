@@ -43,6 +43,7 @@ simulation animates anything.
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
 | `browse` | What fingers on a touchpad mean that change the workspace or open the overview |
+| `signs` | When fingers on a touchpad have gone far enough for what is bound to them |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |

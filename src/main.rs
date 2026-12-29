@@ -51,6 +51,7 @@ mod render;
 mod rules;
 mod sandbox;
 mod shell;
+mod signs;
 mod sleep;
 mod sound;
 mod state;

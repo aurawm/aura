@@ -239,3 +239,5 @@ headings that have no entries for a release.
   seconds.
 - `middle-click-paste = false` under `[input]` keeps the middle button from pasting what is
   marked.
+- Swipes and pinches with fingers on a touchpad can do what keys can do, for example
+  `"swipe-3-up" = "scratchpad"` or `"mod+pinch-2-in" = "close"` under `[binds]`.

@@ -114,7 +114,7 @@ fn together(all: &[Combination]) -> String {
         let (long, short): (Vec<_>, Vec<_>) = alone.partition(|key| key.contains(' '));
         let mut names = vec![short.join(" ")];
         names.retain(|name| !name.is_empty());
-        names.extend(long.into_iter().map(String::from));
+        names.extend(long);
         names.extend(rows.iter().map(|(_, name)| (*name).to_owned()));
         format!("{held}{}", names.join(" or "))
     };
@@ -125,9 +125,22 @@ fn together(all: &[Combination]) -> String {
 const DIGITS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 const ARROWS: [&str; 4] = ["left", "down", "up", "right"];
 
-/// What is printed on a key, if XKB calls it something else.
-fn spoken(key: &str) -> &str {
-    match key {
+/// What is printed on a key, if XKB calls it something else, and what one does with a hand.
+fn spoken(key: &str) -> String {
+    let fingers = |rest: &str| {
+        let (fingers, way) = rest.split_once('-').unwrap_or((rest, ""));
+        (fingers.to_owned(), way.to_owned())
+    };
+    if let Some((fingers, way)) = key.strip_prefix("swipe-").map(fingers) {
+        return format!("{fingers} fingers {way}");
+    }
+    if let Some((fingers, way)) = key.strip_prefix("pinch-").map(fingers) {
+        return format!(
+            "{fingers} fingers {}",
+            if way == "in" { "together" } else { "apart" }
+        );
+    }
+    let name = match key {
         "prior" => "page up",
         "next" => "page down",
         "slash" => "/",
@@ -146,7 +159,8 @@ fn spoken(key: &str) -> &str {
         "wheel-left" => "scroll left",
         "wheel-right" => "scroll right",
         key => key,
-    }
+    };
+    name.into()
 }
 
 /// Nobody can read the commands that take pictures of the screen.
@@ -282,6 +296,18 @@ mod tests {
             Some("super+ctrl+arrows")
         );
         assert!(keys("resize a window").is_some());
+    }
+
+    #[test]
+    fn what_fingers_do_is_put_into_words() {
+        let page = page(
+            "[binds]\n\"swipe-3-up\" = \"overview\"\n\"mod+pinch-4-in\" = \"close\"",
+            Modifier::Super,
+        );
+        let overview = keys(&page, "see all nine screens of the workspace");
+        assert_eq!(overview, Some("3 fingers up, super+o"));
+        let close = keys(&page, "close the window");
+        assert_eq!(close, Some("super+q or 4 fingers together"));
     }
 
     /// In a window of another desktop alt is the modifier, and alt+tab chooses windows.
