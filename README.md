@@ -191,6 +191,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
 - A window in the scratchpad can have a key of its own, which starts its program if need
   be. This line under `[binds]` does that for a terminal:
   `"mod+t" = "scratchpad notes kitty --class notes"`.
+- `[mode.resize.binds]` in the configuration is for keys that only count from the action
+  `mode resize` until `escape`. And `"mod" = "launcher"` under `[binds]` does something when
+  the key is only tapped.
 - Pull a tab out of a browser such as Chromium, and it is a window in your hand that you can
   drop or throw. To put it into another window of that browser, hold it over the tabs there.
 - Hold something that you drag, such as a file, over a tab for a moment, and that tab comes to

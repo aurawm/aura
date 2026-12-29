@@ -10,6 +10,7 @@ use super::paper::{Design, Paper, cover};
 use super::strip::dip;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
+use crate::notices::Say;
 
 /// Space around the text, between the slip and the edge of the screen, and the width of
 /// the text at most, in px.
@@ -40,19 +41,23 @@ impl Slip {
     pub fn elements(
         &mut self,
         renderer: &mut GlesRenderer,
-        text: Option<&str>,
+        say: Option<Say<'_>>,
         usable: Rect,
         scale: f64,
         theme: &Theme,
     ) -> Option<SceneElement> {
-        if let Some(text) = text {
+        if let Some(Say { text, is_bad }) = say {
+            let border = match is_bad {
+                true => theme.alert,
+                false => theme.border_focused[0],
+            };
             let room = (usable.w - 2.0 * (MARGIN + PADDING)).clamp(1.0, MAX_WIDTH);
             self.write(Message {
                 text: text.to_owned(),
                 room: (room * scale) as i32,
                 scale,
                 radius: f64::from(theme.corner_radius).min(PADDING),
-                colors: [theme.background, theme.text, theme.alert],
+                colors: [theme.background, theme.text, border],
                 font: theme.font.clone(),
             });
         }

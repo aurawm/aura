@@ -29,7 +29,8 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use tracing::{info, warn};
 
 use crate::backend::tty;
-use crate::config::{Action, Modifier, Trigger};
+use crate::binds::{Held, is_of_device};
+use crate::config::{Action, Bound, Modifier, Trigger};
 use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
@@ -191,10 +192,8 @@ const LEVEL_KEYS: &[Keysym] = &[
     Keysym::XF86_KbdBrightnessDown,
 ];
 
-/// Whether something belongs to the computer and not to what is on the screen.
-fn is_of_device(action: &Action, symbol: Keysym) -> bool {
-    let is_device_key = DEVICE_KEYS.contains(&symbol) || LEVEL_KEYS.contains(&symbol);
-    matches!(action, Action::Spawn(_)) && is_device_key
+pub fn is_device_key(symbol: Keysym) -> bool {
+    DEVICE_KEYS.contains(&symbol) || LEVEL_KEYS.contains(&symbol)
 }
 
 /// Whether something comes from a mouse, a touchpad or a pen.
@@ -217,7 +216,7 @@ fn is_of_hand<B: InputBackend>(event: &InputEvent<B>) -> bool {
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     /// Together with the key, in case it repeats.
-    Action(Action, Keysym),
+    Bound(Bound, Keysym),
     /// In the list of windows.
     Turn(Turn),
     Nothing,
@@ -231,6 +230,15 @@ impl Aura {
         if is_of_hand(&event) {
             self.needs_redraw |= self.cursor.come_back();
             self.await_rest();
+        }
+        let is_quiet = matches!(
+            event,
+            InputEvent::Keyboard { .. }
+                | InputEvent::PointerMotion { .. }
+                | InputEvent::PointerMotionAbsolute { .. }
+        );
+        if !is_quiet {
+            self.bindings.is_no_tap();
         }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<B>(&event, was_dark),
@@ -394,6 +402,8 @@ impl Aura {
         {
             self.let_go_of_key();
         }
+        let modifiers = keyboard.modifier_state();
+        let mut is_modifier = false;
         if self.lock.is_some() {
             // An input method can grab it at any time and would get the password.
             keyboard.unset_grab(self);
@@ -408,32 +418,41 @@ impl Aura {
             event.state(),
             serial,
             event.time_msec(),
-            |state, modifiers, key| match event.state() {
-                KeyState::Pressed => {
-                    let is_modifier = key.modified_sym().is_modifier_key();
-                    let was_guide_open = !is_modifier && !is_lost && state.close_guide();
-                    let is_escape = key.modified_sym() == Keysym::Escape
-                        && !(modifiers.logo || modifiers.ctrl || modifiers.alt);
-                    let command = match state.command_for(modifiers, &key, gives_all_keys) {
-                        _ if is_lost && !is_modifier => None,
-                        // These have done what they are for by closing it.
-                        _ if was_guide_open && is_escape => None,
-                        Some(Intercepted::Action(Action::ShowKeys, _)) if was_guide_open => None,
-                        None => {
-                            is_typed = !is_modifier;
-                            return FilterResult::Forward;
-                        }
-                        command => command,
-                    };
-                    state.captured_keys.insert(key.raw_code());
-                    FilterResult::Intercept(command)
+            |state, modifiers, key| {
+                is_modifier = key.modified_sym().is_modifier_key();
+                match event.state() {
+                    KeyState::Pressed => {
+                        let was_guide_open = !is_modifier && !is_lost && state.close_guide();
+                        let is_escape = key.modified_sym() == Keysym::Escape
+                            && !(modifiers.logo || modifiers.ctrl || modifiers.alt);
+                        let command = match state.command_for(modifiers, &key, gives_all_keys) {
+                            _ if is_lost && !is_modifier => None,
+                            // These have done what they are for by closing it.
+                            _ if was_guide_open && is_escape => None,
+                            Some(Intercepted::Bound(bound, _))
+                                if was_guide_open && bound.action == Action::ShowKeys =>
+                            {
+                                None
+                            }
+                            None => {
+                                is_typed = !is_modifier;
+                                return FilterResult::Forward;
+                            }
+                            command => command,
+                        };
+                        state.captured_keys.insert(key.raw_code());
+                        FilterResult::Intercept(command)
+                    }
+                    KeyState::Released if state.captured_keys.remove(&key.raw_code()) => {
+                        FilterResult::Intercept(None)
+                    }
+                    KeyState::Released => FilterResult::Forward,
                 }
-                KeyState::Released if state.captured_keys.remove(&key.raw_code()) => {
-                    FilterResult::Intercept(None)
-                }
-                KeyState::Released => FilterResult::Forward,
             },
         );
+        if !is_pressed {
+            self.release(Held::Key(event.key_code()));
+        }
         // Whoever types looks at the text, and the cursor may be in front of it.
         if is_typed && let Some(id) = self.shell.focused() {
             self.used = Some((id, self.now()));
@@ -442,17 +461,24 @@ impl Aura {
             self.needs_redraw |= self.cursor.step_aside();
         }
         match command.flatten() {
-            Some(Intercepted::Action(action, symbol)) => {
-                if self.repeats(&action, symbol) {
-                    self.hold_key(event.key_code(), symbol, action.clone());
+            Some(Intercepted::Bound(bound, symbol)) => {
+                if !is_of_device(&bound, Trigger::Key(symbol.raw())) {
+                    self.use_up_mode();
+                }
+                self.await_release(Held::Key(event.key_code()), &bound);
+                let action = bound.action.clone();
+                if self.repeats(&bound, symbol) {
+                    self.hold_key(event.key_code(), symbol, bound);
                 }
                 self.perform(action);
             }
             Some(Intercepted::Turn(turn)) => self.turn(turn),
             Some(Intercepted::SwitchTerminal(number)) => self.backend.switch_terminal(number),
             Some(Intercepted::Quit) => self.stop.stop(),
-            Some(Intercepted::Nothing) | None => {}
+            Some(Intercepted::Nothing) => self.use_up_mode(),
+            None => {}
         }
+        self.watch_for_tap(is_modifier && !is_lost, is_pressed, &modifiers);
         self.check_choice();
     }
 
@@ -479,39 +505,32 @@ impl Aura {
         if self.switcher.is_open() {
             return self.command_in_switcher(modifiers, symbol);
         }
-        if (self.config.binds)
-            .action(symbol, modifiers, self.modifier())
-            .is_none()
-        {
-            return self.command_in_overview(modifiers, symbol);
+        let trigger = Trigger::Key(symbol.raw());
+        if self.bound_at_all(trigger, modifiers).is_none() {
+            return (self.command_in_overview(modifiers, symbol))
+                .or_else(|| self.command_in_mode(modifiers, symbol));
         }
-        let action = self.action_for(modifiers, symbol)?;
+        let bound = self.bound(trigger, modifiers)?;
         let is_ours =
-            !gives_all_keys || *action == Action::TakeKeys || is_of_device(action, symbol);
-        is_ours.then(|| Intercepted::Action(action.clone(), symbol))
+            !gives_all_keys || bound.action == Action::TakeKeys || is_of_device(bound, trigger);
+        is_ours.then(|| Intercepted::Bound(bound.clone(), symbol))
     }
 
-    /// What a key is bound to, if that may happen now.
-    fn action_for(&self, modifiers: &ModifiersState, symbol: Keysym) -> Option<&Action> {
-        let action = (self.config.binds).action(symbol, modifiers, self.modifier())?;
-        self.is_allowed(action, Some(symbol)).then_some(action)
-    }
-
-    /// Whether something may happen now. Behind the lock hardly anything does. There is no
-    /// `symbol` if it was not a key that has asked for it.
-    pub fn is_allowed(&self, action: &Action, symbol: Option<Keysym>) -> bool {
+    /// Whether something may happen now, whoever asks for it. Behind the lock hardly
+    /// anything does.
+    pub fn is_allowed(&self, action: &Action) -> bool {
         self.lock.as_ref().is_none_or(|lock| match action {
             // Somebody has to be in charge of the lock again.
             Action::Lock => lock.is_abandoned(),
             Action::ScreensOff => true,
-            _ => symbol.is_some_and(|symbol| is_of_device(action, symbol)),
+            _ => false,
         })
     }
 
     /// Whether something happens again and again while its key is held: what goes on in
     /// small steps does.
-    fn repeats(&self, action: &Action, symbol: Keysym) -> bool {
-        match action {
+    fn repeats(&self, bound: &Bound, symbol: Keysym) -> bool {
+        bound.repeat.unwrap_or(match bound.action {
             Action::Resize(_) => true,
             // A tile goes past a whole window each time.
             Action::Move(_) => (self.shell.focused())
@@ -519,11 +538,11 @@ impl Aura {
                 .is_some_and(|window| window.is_floating()),
             Action::Spawn(_) => LEVEL_KEYS.contains(&symbol),
             _ => false,
-        }
+        })
     }
 
     /// Has the binding of a key repeat like the letters in a program do.
-    fn hold_key(&mut self, code: Keycode, symbol: Keysym, action: Action) {
+    fn hold_key(&mut self, code: Keycode, symbol: Keysym, bound: Bound) {
         let (rate, delay) = {
             let keyboard = &self.config.input.keyboard;
             (keyboard.repeat_rate, keyboard.repeat_delay)
@@ -535,15 +554,16 @@ impl Aura {
         let delay = Timer::from_duration(Duration::from_millis(delay.into()));
         let timer = self.event_loop.insert_source(delay, move |_, _, state| {
             // Other keys, the lock or a new configuration may have changed what it does.
+            let modifiers = state.keyboard.modifier_state();
             let goes_on = state.keyboard.pressed_keys().contains(&code)
-                && state.action_for(&state.keyboard.modifier_state(), symbol) == Some(&action)
-                && state.repeats(&action, symbol);
+                && state.bound(Trigger::Key(symbol.raw()), &modifiers) == Some(&bound)
+                && state.repeats(&bound, symbol);
             if !goes_on {
                 state.held_key = None;
                 state.needs_redraw = true;
                 return TimeoutAction::Drop;
             }
-            state.act(action.clone(), HELD_STEP);
+            state.act(bound.action.clone(), HELD_STEP);
             TimeoutAction::ToDuration(interval)
         });
         match timer {
@@ -584,7 +604,21 @@ impl Aura {
             Keysym::Return | Keysym::KP_Enter | Keysym::Escape => Action::Overview,
             _ => return Some(Intercepted::Nothing),
         };
-        Some(Intercepted::Action(action, symbol))
+        Some(Intercepted::Bound(Bound::to(action), symbol))
+    }
+
+    /// The keys that a mode has nothing for reach no program either, or somebody would type
+    /// by mistake.
+    fn command_in_mode(&self, modifiers: &ModifiersState, symbol: Keysym) -> Option<Intercepted> {
+        let (_, mode) = self.mode()?;
+        if mode.pass_keys || symbol.is_modifier_key() {
+            return None;
+        }
+        let is_free = !(modifiers.ctrl || modifiers.alt || modifiers.logo);
+        Some(match symbol {
+            Keysym::Escape if is_free => Intercepted::Bound(Bound::to(Action::Mode(None)), symbol),
+            _ => Intercepted::Nothing,
+        })
     }
 
     /// What the keys do while there is a list of windows to choose from.
@@ -599,7 +633,7 @@ impl Aura {
         let action = (self.config.binds).action(symbol, modifiers, self.modifier());
         Some(match (action, Turn::from_key(symbol)) {
             (Some(action @ Action::SwitchWindow { .. }), _) => {
-                Intercepted::Action(action.clone(), symbol)
+                Intercepted::Bound(Bound::to(action.clone()), symbol)
             }
             (_, Some(turn)) => Intercepted::Turn(turn),
             _ => Intercepted::Nothing,
@@ -702,6 +736,7 @@ impl Aura {
             Action::ShowKeys => self.guide.toggle(),
             Action::TakeKeys => self.take_keys(),
             Action::ToggleTouchpad => self.toggle_touchpad(),
+            Action::Mode(name) => self.change_mode(name),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),
@@ -1035,7 +1070,7 @@ impl Aura {
         self.needs_redraw = true;
 
         if state == ButtonState::Released && self.captured_buttons.remove(&button) {
-            return;
+            return self.release(Held::Button(button));
         }
         if state == ButtonState::Pressed && self.is_list_shown() && !pointer.is_grabbed() {
             self.captured_buttons.insert(button);
@@ -1045,9 +1080,11 @@ impl Aura {
         if state == ButtonState::Pressed {
             self.close_menu_elsewhere(pointer.current_location());
             self.close_guide();
-            if let Some(action) = self.action_of_button(button) {
+            if let Some(bound) = self.bound_to_button(button) {
                 self.captured_buttons.insert(button);
-                return self.perform(action);
+                self.use_up_mode();
+                self.await_release(Held::Button(button), &bound);
+                return self.perform(bound.action);
             }
         }
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
@@ -1106,13 +1143,13 @@ impl Aura {
 
     /// What a button is bound to, if that may happen now. It is about the window under the
     /// cursor, which has the focus from now on.
-    fn action_of_button(&mut self, button: u32) -> Option<Action> {
+    fn bound_to_button(&mut self, button: u32) -> Option<Bound> {
         if self.pointer.is_grabbed() {
             return None;
         }
-        let action = self.action_of_hand(Trigger::button(button))?;
+        let bound = self.bound_to_hand(Trigger::button(button))?.clone();
         self.focus_under_cursor();
-        Some(action)
+        Some(bound)
     }
 
     pub fn focus_under_cursor(&mut self) {
@@ -1128,11 +1165,14 @@ impl Aura {
 
     /// The same for anything else than a key. The keys of the keyboard that a program has
     /// asked for include these.
+    fn bound_to_hand(&self, trigger: Trigger) -> Option<&Bound> {
+        let bound = self.bound(trigger, &self.keyboard.modifier_state())?;
+        (!self.gives_all_keys() || bound.action == Action::TakeKeys).then_some(bound)
+    }
+
     pub fn action_of_hand(&self, trigger: Trigger) -> Option<Action> {
-        let modifiers = self.keyboard.modifier_state();
-        let action = (self.config.binds).bound_to(trigger, &modifiers, self.modifier())?;
-        let is_ours = !self.gives_all_keys() || *action == Action::TakeKeys;
-        (is_ours && self.is_allowed(action, None)).then(|| action.clone())
+        let bound = self.bound_to_hand(trigger)?;
+        Some(bound.action.clone())
     }
 
     /// A client keeps the pointer for as long as a button is held, wherever the cursor

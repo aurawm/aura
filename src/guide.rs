@@ -1,7 +1,7 @@
 //! What all the keys do, on one page. It is made from the configuration, so it is right
 //! whatever somebody has changed there.
 
-use crate::config::{Action, Binds, Bound, Combination, Config, FullscreenKind, Modifier, Trigger};
+use crate::config::{Action, Binds, Combination, Config, FullscreenKind, Modifier, Trigger};
 use crate::input::{BUTTON_LEFT, BUTTON_RIGHT};
 use crate::layout::Side;
 use crate::render::{Entry, Page};
@@ -65,7 +65,7 @@ fn entries(config: &Config, modifier: Modifier) -> Vec<Entry> {
     let binds = &config.binds;
     let is_free = |(.., trigger): &(_, _, Trigger)| !binds.is_taken(*trigger, modifier);
     let mouse = MOUSE.into_iter().filter(is_free);
-    let mut entries = from_keys(binds, config.layout.fullscreen, modifier);
+    let mut entries = entries_of(binds, config, modifier);
     entries.extend(mouse.map(|(hand, purpose, _)| Entry {
         keys: format!("{modifier}+{hand}"),
         purpose: purpose.into(),
@@ -75,10 +75,11 @@ fn entries(config: &Config, modifier: Modifier) -> Vec<Entry> {
 
 /// Keys that do the same share a line, and so do those that only differ in the direction or
 /// the number.
-fn from_keys(binds: &Binds, fullscreen: FullscreenKind, modifier: Modifier) -> Vec<Entry> {
+pub fn entries_of(binds: &Binds, config: &Config, modifier: Modifier) -> Vec<Entry> {
     let mut lines: Vec<(u32, String, Vec<Combination>)> = Vec::new();
-    for (keys, Bound { action, about }) in binds.all(modifier) {
-        let Some((place, purpose)) = purpose(action, fullscreen) else {
+    for (keys, bound) in binds.all(modifier) {
+        let (action, about) = (bound.purpose(), &bound.about);
+        let Some((place, purpose)) = purpose(action, config.layout.fullscreen) else {
             continue;
         };
         // The keys of the keyboard that have pictures on them explain themselves.
@@ -120,7 +121,11 @@ fn together(all: &[Combination]) -> String {
         names.retain(|name| !name.is_empty());
         names.extend(long);
         names.extend(rows.iter().map(|(_, name)| (*name).to_owned()));
-        format!("{held}{}", names.join(" or "))
+        // Modifiers can do something by themselves.
+        match names[..] {
+            [] => format!("{} alone", held.trim_end_matches('+')),
+            _ => format!("{held}{}", names.join(" or ")),
+        }
     };
     let groups: Vec<_> = groups.into_iter().map(group).collect();
     groups.join(", ")
@@ -224,6 +229,8 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::ScreensOff => (29, "switch the screens off"),
         Action::TakeKeys => (30, "take the keys back from a program"),
         Action::ToggleTouchpad => (31, "switch the touchpad off or on"),
+        Action::Mode(Some(name)) => return Some((32, format!("use the keys of \"{name}\""))),
+        Action::Mode(None) => (32, "go back to the usual keys"),
         Action::Reload => (32, "read the configuration again"),
         Action::Quit => (33, "end aura"),
         Action::None => return None,
@@ -244,6 +251,19 @@ mod tests {
     fn keys<'a>(page: &'a [(String, String)], purpose: &str) -> Option<&'a str> {
         let entry = page.iter().find(|(other, _)| other == purpose)?;
         Some(&entry.1)
+    }
+
+    #[test]
+    fn a_mode_and_a_modifier_alone_are_on_the_page() {
+        let own = "[binds]\n\"mod\" = \"launcher\"\n\"mod+d\" = \"none\"\n\
+                   \"mod+x\" = \"mode size\"\n[mode.size.binds]\nh = \"resize left\"";
+        let config: Config = toml::from_str(own).unwrap();
+        let page = page(own, Modifier::Super);
+        assert_eq!(keys(&page, "open a launcher"), Some("super alone"));
+        assert_eq!(keys(&page, "use the keys of \"size\""), Some("super+x"));
+        let own = entries_of(&config.mode["size"].binds, &config, Modifier::Super);
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].keys, "h");
     }
 
     #[test]

@@ -892,6 +892,7 @@ fn place(state: &mut Aura) {
 /// Somebody switched to another terminal.
 fn pause(state: &mut Aura) {
     state.let_go_of_key();
+    state.release_all();
     // Nobody will say when the modifiers come up.
     state.turn(Turn::Leave);
     if let Some(tty) = state.backend.tty() {

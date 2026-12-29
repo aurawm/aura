@@ -242,7 +242,7 @@ impl Aura {
 
     /// Has the screen locked unless it is, and says whether it is or may soon be.
     fn lock_up(&mut self) -> bool {
-        !self.is_allowed(&Action::Lock, None) || self.start_locker()
+        !self.is_allowed(&Action::Lock) || self.start_locker()
     }
 
     /// Whether the screen is locked, and every monitor has gone along with it.

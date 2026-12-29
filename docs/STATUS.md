@@ -342,6 +342,10 @@ than people, and there is no release.
   switched off, kept in proportion, and used for a turned screen.
 - **Changes in the overview**, in the virtual machine: a program that changed a corner of its
   window without anything else moving. Before, it could not be seen.
+- **Modes and the options of bindings**, in a window: what counts in a mode and what does not,
+  leaving it in every way, keys and buttons that wait until they come up, that repeat or do
+  not, and that work behind the lock. A modifier did something when it was tapped, and nothing
+  when it was held for a key, a click or a second.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

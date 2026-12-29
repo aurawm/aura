@@ -49,6 +49,30 @@ pub struct Config {
     pub rule: Vec<Rule>,
     pub physics: physics::Params,
     pub binds: Binds,
+    /// Other keys for a while, by name.
+    pub mode: BTreeMap<String, KeyMode>,
+}
+
+/// Keys that count instead of the usual ones for as long as it is on.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct KeyMode {
+    /// Whether it ends with the first key.
+    pub once: bool,
+    /// Whether programs get the keys that nothing is bound to in it.
+    pub pass_keys: bool,
+    #[serde(deserialize_with = "Binds::alone")]
+    pub binds: Binds,
+}
+
+impl Default for KeyMode {
+    fn default() -> Self {
+        Self {
+            once: false,
+            pass_keys: false,
+            binds: Binds(BTreeMap::new()),
+        }
+    }
 }
 
 impl Default for Config {
@@ -72,6 +96,7 @@ impl Default for Config {
             rule: Vec::new(),
             physics: physics::Params::default(),
             binds: Binds::default(),
+            mode: BTreeMap::new(),
         }
     }
 }
@@ -779,6 +804,8 @@ pub enum Action {
     TakeKeys,
     ToggleTouchpad,
     ScreensOff,
+    /// Uses the keys of the mode that has this name, or the usual ones again.
+    Mode(Option<String>),
     Reload,
     Quit,
     None,
@@ -823,6 +850,13 @@ impl FromStr for Action {
             "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
             "look" => return Ok(Self::Look(side()?)),
+            "mode" => {
+                return Ok(Self::Mode(match argument {
+                    Some("off") => None,
+                    Some(name) => Some(name.to_owned()),
+                    None => bail!("\"mode\" needs the name of one, or off"),
+                }));
+            }
             "move-workspace" => return Ok(Self::MoveWorkspace(side()?)),
             "workspace" => {
                 return Ok(match argument {
@@ -896,6 +930,8 @@ pub enum Trigger {
     Swipe(u32, Side),
     /// Moving them towards each other, or apart.
     Pinch(u32, Pinch),
+    /// Pressing the modifiers and letting them go, and nothing else meanwhile.
+    Tap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -959,6 +995,7 @@ impl Trigger {
             Self::Wheel(side) => find(&WHEEL, side),
             Self::Swipe(fingers, side) => format!("swipe-{fingers}-{}", find(&SIDES, side)),
             Self::Pinch(fingers, way) => format!("pinch-{fingers}-{}", find(&PINCHES, way)),
+            Self::Tap => String::new(),
         }
     }
 
@@ -968,6 +1005,11 @@ impl Trigger {
             self,
             Self::Button(0x110 | 0x111) | Self::Wheel(_) | Self::Pinch(2, _)
         )
+    }
+
+    /// Whether it lasts until somebody lets go.
+    fn can_be_held(self) -> bool {
+        matches!(self, Self::Key(_) | Self::Button(_))
     }
 }
 
@@ -1020,19 +1062,28 @@ impl FromStr for Keys {
             shift: false,
             trigger: Trigger::Key(keysyms::KEY_NoSymbol),
         };
+        let mut hold = |modifier: &str| {
+            let place = match modifier.trim().to_ascii_lowercase().as_str() {
+                "mod" => &mut keys.main,
+                "super" => &mut keys.logo,
+                "ctrl" => &mut keys.ctrl,
+                "alt" => &mut keys.alt,
+                "shift" => &mut keys.shift,
+                other => bail!("\"{other}\" is not one of mod, super, ctrl, alt, shift"),
+            };
+            *place = true;
+            Ok(())
+        };
         let (modifiers, key) = match s.rsplit_once('+') {
             Some((modifiers, key)) => (modifiers.split('+').collect(), key),
             None => (Vec::new(), s),
         };
         for modifier in modifiers {
-            match modifier.trim().to_ascii_lowercase().as_str() {
-                "mod" => keys.main = true,
-                "super" => keys.logo = true,
-                "ctrl" => keys.ctrl = true,
-                "alt" => keys.alt = true,
-                "shift" => keys.shift = true,
-                other => bail!("\"{other}\" is not one of mod, super, ctrl, alt, shift"),
-            }
+            hold(modifier)?;
+        }
+        if hold(key).is_ok() {
+            keys.trigger = Trigger::Tap;
+            return Ok(keys);
         }
         let key = key.trim();
         keys.trigger = key.parse()?;
@@ -1068,18 +1119,18 @@ pub struct Combination {
 /// How the configuration would write it.
 impl fmt::Display for Keys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (is_held, name) in [
+        let held = [
             (self.main, "mod"),
             (self.logo, "super"),
             (self.ctrl, "ctrl"),
             (self.alt, "alt"),
             (self.shift, "shift"),
-        ] {
-            if is_held {
-                write!(f, "{name}+")?;
-            }
-        }
-        f.write_str(&self.trigger.name())
+        ];
+        let held = held.into_iter().filter(|(is_held, _)| *is_held);
+        let mut names: Vec<_> = held.map(|(_, name)| name.to_owned()).collect();
+        names.push(self.trigger.name());
+        names.retain(|name| !name.is_empty());
+        f.write_str(&names.join("+"))
     }
 }
 
@@ -1087,43 +1138,102 @@ impl fmt::Display for Keys {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bound {
     pub action: Action,
+    /// What happens when the key comes up again.
+    pub release: Action,
+    /// Whether it happens again and again while the key is held, if that has been said.
+    pub repeat: Option<bool>,
+    /// Whether it happens while the screen is locked as well.
+    pub while_locked: bool,
     pub about: Option<String>,
 }
 
+impl Bound {
+    pub fn to(action: Action) -> Self {
+        Self {
+            action,
+            release: Action::None,
+            repeat: None,
+            while_locked: false,
+            about: None,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.action == Action::None && self.release == Action::None
+    }
+
+    /// The one that says what it is there for.
+    pub fn purpose(&self) -> &Action {
+        match self.action {
+            Action::None => &self.release,
+            _ => &self.action,
+        }
+    }
+
+    fn check(&self, trigger: Trigger) -> Result<()> {
+        let is_command = |action: &Action| matches!(action, Action::Spawn(_) | Action::None);
+        if self.while_locked && !(is_command(&self.action) && is_command(&self.release)) {
+            bail!("nothing but \"spawn\" can happen while the screen is locked");
+        }
+        if !trigger.can_be_held() && (self.release != Action::None || self.repeat.is_some()) {
+            bail!("only a key or a button can be held, so there is no \"release\" or \"repeat\"");
+        }
+        Ok(())
+    }
+}
+
 /// The same as somebody writes it: an action, or a table if there is more to say.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct Written {
-    action: String,
+    action: Option<String>,
+    release: Option<String>,
+    repeat: Option<bool>,
+    while_locked: bool,
     about: Option<String>,
 }
 
-impl<'de> Deserialize<'de> for Written {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Table {
-            action: String,
-            about: Option<String>,
+impl Written {
+    fn read(self, trigger: Trigger) -> Result<Bound> {
+        if self.action.is_none() && self.release.is_none() {
+            bail!("there is neither an \"action\" nor a \"release\"");
         }
+        let read = |action: Option<String>| action.map_or(Ok(Action::None), |it| it.parse());
+        let bound = Bound {
+            action: read(self.action)?,
+            release: read(self.release)?,
+            repeat: self.repeat,
+            while_locked: self.while_locked,
+            about: self.about,
+        };
+        bound.check(trigger)?;
+        Ok(bound)
+    }
+}
+
+/// A binding in the configuration.
+struct Binding(Written);
+
+impl<'de> Deserialize<'de> for Binding {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Either;
         impl<'de> de::Visitor<'de> for Either {
-            type Value = Written;
+            type Value = Binding;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("an action, or { action = \"...\", about = \"...\" }")
             }
 
-            fn visit_str<E: de::Error>(self, action: &str) -> Result<Written, E> {
-                let action = action.to_owned();
-                Ok(Written {
-                    action,
-                    about: None,
-                })
+            fn visit_str<E: de::Error>(self, action: &str) -> Result<Binding, E> {
+                Ok(Binding(Written {
+                    action: Some(action.to_owned()),
+                    ..Written::default()
+                }))
             }
 
-            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Written, A::Error> {
+            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Binding, A::Error> {
                 let table = de::value::MapAccessDeserializer::new(map);
-                let Table { action, about } = Table::deserialize(table)?;
-                Ok(Written { action, about })
+                Written::deserialize(table).map(Binding)
             }
         }
         deserializer.deserialize_any(Either)
@@ -1141,7 +1251,8 @@ impl Binds {
         pressed: &ModifiersState,
         modifier: Modifier,
     ) -> Option<&Action> {
-        self.bound_to(Trigger::Key(key.raw()), pressed, modifier)
+        let bound = self.bound_to(Trigger::Key(key.raw()), pressed, modifier);
+        bound.map(|bound| &bound.action)
     }
 
     /// The same for anything that a hand can do.
@@ -1150,15 +1261,15 @@ impl Binds {
         trigger: Trigger,
         pressed: &ModifiersState,
         modifier: Modifier,
-    ) -> Option<&Action> {
+    ) -> Option<&Bound> {
         self.0
             .iter()
             .find(|(keys, _)| {
                 let is_right = |(m, wanted): (Modifier, bool)| wanted == m.is_pressed(pressed);
                 keys.trigger == trigger && keys.held(modifier).into_iter().all(is_right)
             })
-            .map(|(_, bound)| &bound.action)
-            .filter(|action| **action != Action::None)
+            .map(|(_, bound)| bound)
+            .filter(|bound| !bound.is_empty())
     }
 
     /// Everything that a key does. If two of them are the same key after all, only the first
@@ -1176,7 +1287,7 @@ impl Binds {
                 all.push((combination, bound));
             }
         }
-        all.retain(|(_, bound)| bound.action != Action::None);
+        all.retain(|(_, bound)| !bound.is_empty());
         all
     }
 
@@ -1186,7 +1297,7 @@ impl Binds {
         let mut own = self.0.iter().filter(|(keys, _)| keys.trigger == trigger);
         own.any(|(keys, bound)| {
             let is_right = |(held, wanted): (Modifier, bool)| wanted == (held == modifier);
-            bound.action != Action::None && keys.held(modifier).into_iter().all(is_right)
+            !bound.is_empty() && keys.held(modifier).into_iter().all(is_right)
         })
     }
 
@@ -1196,16 +1307,32 @@ impl Binds {
         keys.next().map(|(keys, _)| keys.to_string())
     }
 
-    fn parse(table: BTreeMap<String, Written>) -> Result<BTreeMap<Keys, Bound>> {
+    /// Every mode that something in here changes to.
+    fn modes(&self) -> impl Iterator<Item = &str> {
+        let actions = (self.0.values()).flat_map(|bound| [&bound.action, &bound.release]);
+        actions.filter_map(|action| match action {
+            Action::Mode(name) => name.as_deref(),
+            _ => None,
+        })
+    }
+
+    fn parse(table: BTreeMap<String, Binding>) -> Result<BTreeMap<Keys, Bound>> {
         table
             .into_iter()
-            .map(|(keys, Written { action, about })| {
-                let context = || format!("in the binding \"{keys}\"");
-                let action = action.parse().with_context(context)?;
-                let bound = Bound { action, about };
-                Ok((keys.parse().with_context(context)?, bound))
+            .map(|(name, Binding(written))| {
+                let context = || format!("in the binding \"{name}\"");
+                let keys: Keys = name.parse().with_context(context)?;
+                let bound = written.read(keys.trigger).with_context(context)?;
+                Ok((keys, bound))
             })
             .collect()
+    }
+
+    /// Reads them without the defaults.
+    fn alone<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let own = Self::parse(BTreeMap::deserialize(deserializer)?);
+        own.map(Self)
+            .map_err(|err| de::Error::custom(format!("{err:#}")))
     }
 }
 
@@ -1213,7 +1340,7 @@ impl Default for Binds {
     fn default() -> Self {
         #[derive(Deserialize)]
         struct OnlyBinds {
-            binds: BTreeMap<String, Written>,
+            binds: BTreeMap<String, Binding>,
         }
         let file: OnlyBinds = toml::from_str(DEFAULT_CONFIG).expect("built-in config is valid");
         Self(Self::parse(file.binds).expect("built-in bindings are valid"))
@@ -1222,10 +1349,9 @@ impl Default for Binds {
 
 impl<'de> Deserialize<'de> for Binds {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let table = BTreeMap::deserialize(deserializer)?;
+        let own = Self::alone(deserializer)?;
         let mut binds = Self::default();
-        let own = Self::parse(table).map_err(|err| de::Error::custom(format!("{err:#}")))?;
-        binds.0.extend(own);
+        binds.0.extend(own.0);
         Ok(binds)
     }
 }
@@ -1269,6 +1395,13 @@ impl Config {
             input,
             ..
         } = self;
+        let all = std::iter::once(&self.binds).chain(self.mode.values().map(|mode| &mode.binds));
+        if let Some(name) = (all.flat_map(Binds::modes)).find(|it| !self.mode.contains_key(*it)) {
+            bail!("something is bound to \"mode {name}\", but there is no [mode.{name}]");
+        }
+        if self.mode.contains_key("off") {
+            bail!("a mode cannot have the name \"off\", which is what ends the others");
+        }
         let mut limits: Vec<_> = [
             ("theme.blur", theme.blur.into(), 0.0, 100.0),
             ("theme.focused-opacity", theme.focused_opacity, 0.0, 1.0),
@@ -1396,7 +1529,10 @@ mod tests {
             ModifiersState::default(),
             pressed(false, false, false, true),
         );
-        let action = |code: u32, mods| binds.bound_to(Trigger::button(code), mods, Modifier::Super);
+        let action = |code: u32, mods| {
+            let bound = binds.bound_to(Trigger::button(code), mods, Modifier::Super);
+            bound.map(|bound| &bound.action)
+        };
         // The one at the side has two names.
         for code in [0x113, 0x116] {
             let back = Action::WorkspaceBeside { back: true };
@@ -1419,11 +1555,94 @@ mod tests {
         for (own, expected) in [
             ("{ action = \"explode\" }", "explode"),
             ("{ action = \"close\", abuot = \"it\" }", "abuot"),
-            ("{ about = \"nothing\" }", "action"),
+            ("{ about = \"nothing\" }", "neither an \"action\""),
+            (
+                "{ action = \"close\", while-locked = true }",
+                "but \"spawn\"",
+            ),
             ("3", "an action, or { action"),
         ] {
             let text = explain(&format!("[binds]\n\"mod+x\" = {own}"));
             assert!(text.contains(expected), "{own}: {text}");
+        }
+    }
+
+    #[test]
+    fn keys_can_do_something_when_they_come_up() {
+        let own = r#"
+            [binds]
+            "mod+v" = { action = "spawn on", release = "spawn off", while-locked = true }
+            "mouse-back" = { release = "close" }
+            "mod+x" = { action = "focus left", repeat = true }
+            "mod" = "overview"
+            "alt+shift" = "close"
+        "#;
+        let binds = Config::parse(own).unwrap().binds;
+        let find = |trigger, mods| binds.bound_to(trigger, mods, Modifier::Super);
+        let (none, logo) = (
+            ModifiersState::default(),
+            pressed(false, false, false, true),
+        );
+        let bound = find(Trigger::Key(keysyms::KEY_v), &logo).unwrap();
+        assert_eq!(bound.release, Action::Spawn("off".into()));
+        assert!(bound.while_locked);
+        let bound = find(Trigger::Button(0x113), &none).unwrap();
+        assert_eq!(bound.purpose(), &Action::Close);
+        let bound = find(Trigger::Key(keysyms::KEY_x), &logo).unwrap();
+        assert_eq!(bound.repeat, Some(true));
+
+        let bound = find(Trigger::Tap, &logo).unwrap();
+        assert_eq!(bound.action, Action::Overview);
+        let both = pressed(false, true, true, false);
+        let bound = find(Trigger::Tap, &both).unwrap();
+        assert_eq!(bound.action, Action::Close);
+        for name in ["mod", "alt+shift", "mod+ctrl+x"] {
+            assert_eq!(name.parse::<Keys>().unwrap().to_string(), name);
+        }
+
+        for (own, expected) in [
+            (
+                "\"mod+swipe-3-up\" = { release = \"close\" }",
+                "can be held",
+            ),
+            (
+                "\"mod\" = { action = \"close\", repeat = true }",
+                "can be held",
+            ),
+        ] {
+            let err = Config::parse(&format!("[binds]\n{own}")).unwrap_err();
+            assert!(format!("{err:#}").contains(expected), "{own}: {err:#}");
+        }
+    }
+
+    #[test]
+    fn a_mode_has_keys_of_its_own() {
+        let mode = &example("# [mode.resize]").mode["resize"];
+        assert!(!mode.once && !mode.pass_keys);
+        let none = ModifiersState::default();
+        let action = |key| mode.binds.action(key, &none, Modifier::Super);
+        assert_eq!(action(Keysym::h), Some(&Action::Resize(Side::Left)));
+        assert_eq!(action(Keysym::x), None);
+        // None of the usual ones is in there.
+        assert_eq!(
+            mode.binds.action(
+                Keysym::q,
+                &pressed(false, false, false, true),
+                Modifier::Super
+            ),
+            None
+        );
+
+        for (own, expected) in [
+            (
+                "[binds]\n\"mod+r\" = \"mode resize\"",
+                "there is no [mode.resize]",
+            ),
+            ("[mode.off]\nonce = true", "the name \"off\""),
+            ("[mode.x.binds]\ny = \"mode z\"", "there is no [mode.z]"),
+        ] {
+            let err = Config::parse(own).unwrap_err();
+            assert!(format!("{err:#}").contains(expected), "{own}: {err:#}");
         }
     }
 
@@ -1440,7 +1659,10 @@ mod tests {
         let binds = |own: &str| Config::parse(&format!("[binds]\n{own}")).map(|it| it.binds);
         let own = "\"swipe-3-up\" = \"overview\"\n\"mod+pinch-2-in\" = \"close\"";
         let binds_of_both = binds(own).unwrap();
-        let action = |trigger, mods| binds_of_both.bound_to(trigger, mods, Modifier::Super);
+        let action = |trigger, mods| {
+            let bound = binds_of_both.bound_to(trigger, mods, Modifier::Super);
+            bound.map(|bound| &bound.action)
+        };
         let (none, logo) = (
             ModifiersState::default(),
             pressed(false, false, false, true),

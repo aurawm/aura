@@ -170,6 +170,7 @@ impl SessionLockHandler for Aura {
         }
         self.last_locked = Some(self.now());
         self.close_guide();
+        self.change_mode(None);
         self.lock = Some(Lock {
             owner: confirmation.ext_session_lock().clone(),
             confirmation: Some(confirmation),

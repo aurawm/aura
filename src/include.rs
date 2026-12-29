@@ -207,7 +207,8 @@ mod tests {
         };
         let action = |key: char| {
             let key = Trigger::Key(u32::from(key));
-            config.binds.bound_to(key, &logo, Modifier::Super)
+            let bound = config.binds.bound_to(key, &logo, Modifier::Super);
+            bound.map(|bound| &bound.action)
         };
         assert_eq!(action('x'), Some(&"close".parse().unwrap()));
         assert_eq!(action('y'), Some(&"overview".parse().unwrap()));

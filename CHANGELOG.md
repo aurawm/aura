@@ -266,3 +266,11 @@ headings that have no entries for a release.
   into them, and programs hear at once that there is a new picture.
 - What changes in the windows can be seen in the overview while it happens. Before, a video
   there stood still until something moved.
+- Keys can have modes: what is in `[mode.resize.binds]` counts from `mode resize` until
+  `escape` or `mode off`. The screen shows the mode, and `aura state` says it. With
+  `once = true` a mode ends after one key.
+- A modifier on its own can do something when it is tapped: `"mod" = "launcher"` under
+  `[binds]`. Nothing happens if it was held for another key, a click or the wheel.
+- Actions can have more to them: `release` does something when the key comes up, `repeat`
+  says whether it goes on while the key is held, and `while-locked` lets it happen while the
+  screen is locked.

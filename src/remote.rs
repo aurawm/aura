@@ -95,6 +95,7 @@ struct Report {
     workspaces: Vec<WorkspaceReport>,
     windows: Vec<WindowReport>,
     panels: Vec<PanelReport>,
+    keyboard: KeyboardReport,
     is_locked: bool,
     is_overview: bool,
 }
@@ -149,6 +150,12 @@ struct WindowReport {
     /// Whether a program keeps taking pictures of it alone.
     is_shared: bool,
     fullscreen: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct KeyboardReport {
+    /// The name of the one that is on.
+    mode: Option<String>,
 }
 
 /// A bar, a notification or something like that.
@@ -262,7 +269,7 @@ impl Aura {
             bail!("\"{request}\" is neither \"do\" with an action, nor \"state\" or \"watch\"");
         };
         let action: Action = action.parse()?;
-        ensure!(self.is_allowed(&action, None), "the screen is locked");
+        ensure!(self.is_allowed(&action), "the screen is locked");
         if let Action::ShowWindow(number) = action {
             let is_there = self.apps.keys().any(|id| id.number() == number);
             ensure!(is_there, "there is no window {number}");
@@ -370,6 +377,9 @@ impl Aura {
             workspaces: workspaces.collect(),
             windows: windows.collect(),
             panels: panels.collect(),
+            keyboard: KeyboardReport {
+                mode: self.mode().map(|(name, _)| name.to_owned()),
+            },
             is_locked: self.lock.is_some(),
             is_overview: shell.is_overview(),
         })?)

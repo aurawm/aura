@@ -36,9 +36,11 @@ impl Aura {
         (self.keys.wishes.iter()).find(|wish| is_free && *wish.wl_surface() == focus)
     }
 
-    /// Whether the program that is typed into gets the keys that something is bound to.
+    /// Whether the program that is typed into gets the keys that something is bound to. If
+    /// a mode is on, somebody wants that right now.
     pub fn gives_all_keys(&self) -> bool {
-        (self.wish()).is_some_and(KeyboardShortcutsInhibitor::is_active)
+        let is_active = (self.wish()).is_some_and(KeyboardShortcutsInhibitor::is_active);
+        is_active && self.mode().is_none()
     }
 
     /// Takes the keys from the program that is typed into, or gives them back.

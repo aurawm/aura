@@ -46,6 +46,7 @@ use tracing::{debug, info, warn};
 
 use crate::backend::{self, Backend};
 use crate::bars::Bar;
+use crate::binds::Bindings;
 use crate::browse::Browse;
 use crate::capture::Captures;
 use crate::config::{self, Config, FullscreenKind};
@@ -223,6 +224,7 @@ pub struct Aura {
     /// Those on a touchscreen.
     pub fingers: Fingers,
     pub pen: Pen,
+    pub bindings: Bindings,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
@@ -396,6 +398,7 @@ impl Aura {
             sign: None,
             fingers: Fingers::default(),
             pen: Pen::default(),
+            bindings: Bindings::default(),
             used: None,
             moved: 0.0,
             awaits_rest: false,
@@ -1148,6 +1151,7 @@ impl Aura {
         self.panels.reconfigure(config.physics.clone());
         let outputs_changed = config.output != self.config.output;
         self.config = config;
+        self.show_mode();
         for app in self.apps.values_mut() {
             let rule = app.toplevel().map(|it| self.config.rule_for(it));
             app.opacity = rule.and_then(|rule| rule.opacity);

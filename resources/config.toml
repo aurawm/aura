@@ -404,17 +404,30 @@ bounce = 0.0
 # apart. Two need a key as well. Fingers that something is bound to do nothing else, so with
 # "swipe-3-up" three fingers carry no windows any more.
 #
-# The page that "show-keys" shows can call a key what you want:
+# The name of a modifier alone is for pressing it and letting it go, with nothing else in
+# between: "mod" = "launcher", or "alt+shift" = "overview".
+#
+# There can be more to say about a key than its action:
 #
 #   "mod+n" = { action = "spawn kitty nvim ~/notes.md", about = "write a note" }
+#   "mouse-forward" = { action = "spawn microphone on", release = "spawn microphone off" }
+#   "mod+period" = { action = "workspace next", repeat = true }
+#   "mod+m" = { action = "spawn playerctl play-pause", while-locked = true }
+#
+# "about" is what the page that "show-keys" shows calls it. "release" happens when the key
+# or the button comes up again. "repeat" says whether the action happens again and again
+# while it is held; without it, only what goes on in small steps does. "while-locked" lets
+# a "spawn" work while the screen is locked, as those of the keys for volume, brightness and
+# music do anyway.
 #
 # Actions: terminal, launcher, lock, spawn <command>, close, toggle-floating,
-# toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>,
-# resize <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>,
-# look <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
+# toggle-sticky, toggle-split, toggle-fullscreen, focus <side>, move <side>, resize
+# <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look
+# <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
 # scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
 # switch-window, switch-window back, show-urgent, show-keys, take-keys, toggle-touchpad,
-# screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
+# mode <name>, mode off, screens-off, show-window <number>, reload, quit, none. A side is
+# left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -487,6 +500,23 @@ bounce = 0.0
 # volume, the brightness and players, whose names begin with XF86Audio, XF86MonBrightness
 # and XF86Kbd, still "spawn" what they are bound to. Those that make something more or less
 # repeat while they are held.
+# In a mode other keys count for a while. Its name and what its keys do are on the screen
+# meanwhile, and escape ends it, or the same key that began it, here for example
+# "mod+r" = "mode resize" in [binds]:
+#
+# [mode.resize]
+# # Whether the first key ends it, so that it is there for one thing at a time.
+# once = false
+# # Whether programs get the keys that nothing is bound to in it, escape as well. A mode
+# # with this and without any keys gives all of them to a game or a virtual machine.
+# pass-keys = false
+# [mode.resize.binds]
+# "h" = "resize left"
+# "j" = "resize down"
+# "k" = "resize up"
+# "l" = "resize right"
+# "f" = "toggle-floating"
+
 [binds]
 "mod+return" = "terminal"
 "mod+d" = "launcher"

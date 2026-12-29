@@ -92,7 +92,10 @@ impl Winit {
                     WinitEvent::Redraw => draw(state),
                     WinitEvent::CloseRequested => state.stop.stop(),
                     // Keys come up elsewhere then.
-                    WinitEvent::Focus(_) => state.let_go_of_key(),
+                    WinitEvent::Focus(_) => {
+                        state.let_go_of_key();
+                        state.release_all();
+                    }
                 }
             })
             .map_err(|err| err.error)?;

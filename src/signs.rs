@@ -96,6 +96,7 @@ impl Aura {
         }
         if let Some(action) = trigger.and_then(|trigger| self.action_of_hand(trigger)) {
             self.focus_under_cursor();
+            self.use_up_mode();
             self.perform(action);
         }
     }
