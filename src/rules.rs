@@ -31,10 +31,21 @@ pub struct Rule {
     pub opacity: Option<f64>,
     /// Whether it stays in view, whatever its screen shows.
     pub sticky: Option<bool>,
+    /// When the computer neither locks the screen nor makes it dark because of it.
+    pub stay_awake: Option<StayAwake>,
     /// Whether pictures of the screen leave out what is in it.
     pub private: Option<bool>,
     /// Whether a panel is frosted glass where one can see through it.
     pub frosted: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StayAwake {
+    /// While somebody can see it.
+    InView,
+    /// While it also has the whole screen.
+    Fullscreen,
 }
 
 impl Rule {
@@ -65,6 +76,7 @@ impl Rule {
             position: other.position.or(self.position),
             opacity: other.opacity.or(self.opacity),
             sticky: other.sticky.or(self.sticky),
+            stay_awake: other.stay_awake.or(self.stay_awake),
             private: other.private.or(self.private),
             frosted: other.frosted.or(self.frosted),
         }
@@ -240,6 +252,18 @@ mod tests {
             let mistake = mistake.err().expect("it is a mistake").to_string();
             assert!(mistake.contains(expected), "{mistake}");
         }
+    }
+
+    fn read(rule: &str) -> Result<Rule, toml::de::Error> {
+        let file: Result<File, _> = toml::from_str(&format!("[[rule]]\napp-id = \"a\"\n{rule}"));
+        file.map(|file| Rule::combined(&file.rule, "a", ""))
+    }
+
+    #[test]
+    fn a_rule_says_when_to_stay_awake() {
+        let rule = read("stay-awake = \"fullscreen\"").unwrap();
+        assert_eq!(rule.stay_awake, Some(StayAwake::Fullscreen));
+        assert!(read("stay-awake = true").is_err());
     }
 
     #[test]

@@ -275,6 +275,13 @@ workspace-fingers = 4
 # private = true
 # frosted = false          # instead of what "frosted-panels" says
 #
+# While you play with a gamepad nothing seems to happen, and the screen would be locked. This
+# prevents it while a window has the whole screen, and "in-view" while one is to be seen:
+#
+# [[rule]]
+# app-id = "*"
+# stay-awake = "fullscreen"
+#
 # A rule for a window does not take you to another workspace. A program that you have started
 # with a key or a launcher does, if it opens there within ten seconds and is not
 # an X11 program.

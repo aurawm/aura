@@ -20,6 +20,7 @@ use tracing::{info, warn};
 
 use crate::config::{self, Action};
 use crate::handlers::{is_mapped, root_of};
+use crate::rules::StayAwake;
 use crate::state::Aura;
 
 pub struct Idle {
@@ -125,7 +126,14 @@ impl Aura {
     /// Runs after every batch of events.
     pub fn check_idle(&mut self) {
         self.idle.inhibitors.retain(Resource::is_alive);
-        let is_inhibited = (self.idle.inhibitors.iter()).any(|surface| self.is_shown(surface));
+        let is_inhibited = (self.idle.inhibitors.iter()).any(|surface| self.is_shown(surface))
+            || (self.apps.iter()).any(|(id, app)| match app.stay_awake {
+                Some(StayAwake::InView) => self.is_in_sight(*id),
+                Some(StayAwake::Fullscreen) => {
+                    self.shell.covers_screen(*id) && self.is_in_sight(*id)
+                }
+                None => false,
+            });
         if is_inhibited != self.idle.is_inhibited {
             self.idle.is_inhibited = is_inhibited;
             self.idle.since = self.now();

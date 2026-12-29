@@ -286,3 +286,6 @@ headings that have no entries for a release.
   `[sound]` leaves the knock out.
 - A window whose dialog has to be answered first hands the focus on to that dialog, and
   gets it back afterwards.
+- `stay-awake` in a rule keeps the screens on and unlocked as long as a certain window can be
+  seen, or only while it is fullscreen. That is for programs that do not ask for it
+  themselves.

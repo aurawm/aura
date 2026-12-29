@@ -71,7 +71,7 @@ use crate::power::Switch;
 use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
 use crate::render::{self, Mood, Picture, Stage};
-use crate::rules::Rule;
+use crate::rules::{Rule, StayAwake};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::signs::Sign;
 use crate::sleep::Sleep;
@@ -104,6 +104,8 @@ pub struct App {
     is_behind: bool,
     /// The keyboard layout that was used in it last.
     pub layout: u32,
+    /// When the computer has to stay awake because of it.
+    pub stay_awake: Option<StayAwake>,
 }
 
 /// A program that is on its way because somebody has pressed its key.
@@ -612,9 +614,10 @@ impl Aura {
                 is_private: false,
                 is_behind: false,
                 layout: 0,
+                stay_awake: None,
             },
         );
-        self.check_privacy();
+        self.check_rules();
         self.check_dialogs();
         if self.shell.focused() == Some(id) {
             self.focused_layer = None;
@@ -622,13 +625,14 @@ impl Aura {
         self.needs_redraw = true;
     }
 
-    /// Finds out which windows programs get no pictures of. Has to be called when a window is
-    /// called something else, because a browser calls it after the page.
-    pub fn check_privacy(&mut self) {
-        let is_private = |toplevel: &ToplevelSurface| {
+    /// Applies the rules that do not only count when a window opens. Has to be called when
+    /// one is called something else, because a browser calls it after the page.
+    pub fn check_rules(&mut self) {
+        let rule = |toplevel: &ToplevelSurface| {
             let [app_id, title] = names(toplevel);
-            Rule::combined(&self.config.rule, &app_id, &title).private == Some(true)
+            Rule::combined(&self.config.rule, &app_id, &title)
         };
+        let is_private = |toplevel: &ToplevelSurface| rule(toplevel).private == Some(true);
         // A dialog belongs to its window in this as well.
         let family = |app: &App| {
             let parent = |it: &ToplevelSurface| {
@@ -640,12 +644,19 @@ impl Aura {
         let found: Vec<_> = (self.apps.iter())
             // The picture of one that is gone stays what it was.
             .filter(|(_, app)| app.window.is_some())
-            .map(|(id, app)| (*id, family(app).any(|toplevel| is_private(&toplevel))))
+            .map(|(id, app)| {
+                let is_private = family(app).any(|toplevel| is_private(&toplevel));
+                let stay_awake = app
+                    .toplevel()
+                    .and_then(|toplevel| rule(toplevel).stay_awake);
+                (*id, is_private, stay_awake)
+            })
             .collect();
-        for (id, is_private) in found {
+        for (id, is_private, stay_awake) in found {
             if let Some(app) = self.apps.get_mut(&id) {
                 self.needs_redraw |= app.is_private != is_private;
                 app.is_private = is_private;
+                app.stay_awake = stay_awake;
             }
         }
     }
@@ -1176,7 +1187,7 @@ impl Aura {
             let rule = app.toplevel().map(|it| self.config.rule_for(it));
             app.opacity = rule.and_then(|rule| rule.opacity);
         }
-        self.check_privacy();
+        self.check_rules();
         if outputs_changed {
             self.arrangement.clear();
             backend::tty::connect(self);
