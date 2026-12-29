@@ -219,7 +219,15 @@ workspace-fingers = 4
 # private = true           # black in all pictures of the screen, also in a video call. This
 #                          # one goes by the title it has now, and holds for its dialogs too
 #
-# A rule does not take you to another workspace. A program that you have started
+# Bars, launchers and notifications have rules as well, by what they call themselves. The
+# log and "aura state" say what that is. Private ones are not there at all in pictures.
+#
+# [[rule]]
+# panel = "notifications"
+# private = true
+# frosted = false          # instead of what "frosted-panels" says
+#
+# A rule for a window does not take you to another workspace. A program that you have started
 # with a key or a launcher does, if it opens there within ten seconds and is not
 # an X11 program.
 

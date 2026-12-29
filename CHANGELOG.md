@@ -243,3 +243,6 @@ headings that have no entries for a release.
   `"swipe-3-up" = "scratchpad"` or `"mod+pinch-2-in" = "close"` under `[binds]`.
 - The buttons of programs that maximize their window work. They do what `mod+f` does. When a
   program asks for that by itself, because it was large the last time, nothing happens.
+- Rules can be for bars, launchers and notifications, with `panel` in place of `app-id`.
+  `private = true` leaves them out of pictures without a trace, and `frosted` says whether they
+  are frosted glass. `aura state` lists what is there under `panels`.

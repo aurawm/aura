@@ -885,10 +885,12 @@ impl Director<'_> {
             return;
         };
         let nodes = nodes.map(|node| self.place(node));
-        let has_glass = self.theme.blur > 0 && self.theme.frosted_panels;
         let Some(panel) = self.panels.get_mut(id) else {
             return;
         };
+        let has_glass = self.theme.blur > 0 && panel.is_frosted(self.theme.frosted_panels);
+        let is_left_out = panel.is_private();
+        let start = self.scene.len();
         let (bounds, alpha) = (panel.bounds(), solid(panel.opacity()));
         let surface = panel.surface().cloned();
         if panel.is_plain() {
@@ -896,6 +898,9 @@ impl Director<'_> {
             if let Some(surface) = surface {
                 let corner = nodes[0] / self.scale + self.screen.area.min();
                 self.surface(&surface, corner - bounds.loc.into());
+            }
+            if is_left_out {
+                self.hide(start..self.scene.len(), None);
             }
             return;
         }
@@ -958,10 +963,10 @@ impl Director<'_> {
         if behind == Behind::Clear {
             panel.picture.pane = Pane::default();
         }
-        let at = self.scene.len();
         self.glass(Owner::Panel(id), sheet, behind, false);
-        if veil.is_some() {
-            self.hide(at..at + 1, veil);
+        // Something black in place of a notification would tell that there is one.
+        if is_left_out || veil.is_some() {
+            self.hide(start..start + 1, veil);
         }
     }
 

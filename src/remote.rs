@@ -15,12 +15,15 @@ use std::rc::Rc;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+use smithay::desktop::layer_map_for_output;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, Mode, PostAction};
+use smithay::wayland::shell::wlr_layer::Layer;
 use tracing::warn;
 
 use crate::config::{Action, FullscreenKind, WORKSPACES};
 use crate::geom::Rect;
+use crate::handlers::is_mapped;
 use crate::shell::CellId;
 use crate::state::{Aura, names};
 
@@ -91,6 +94,7 @@ struct Report {
     screens: Vec<ScreenReport>,
     workspaces: Vec<WorkspaceReport>,
     windows: Vec<WindowReport>,
+    panels: Vec<PanelReport>,
     is_locked: bool,
     is_overview: bool,
 }
@@ -141,6 +145,18 @@ struct WindowReport {
     is_sticky: bool,
     is_urgent: bool,
     fullscreen: Option<&'static str>,
+}
+
+/// A bar, a notification or something like that.
+#[derive(Serialize)]
+struct PanelReport {
+    /// What it calls itself, which rules go by.
+    name: String,
+    screen: String,
+    layer: &'static str,
+    /// On its screen.
+    #[serde(flatten)]
+    place: Place,
 }
 
 impl From<Rect> for Place {
@@ -321,10 +337,29 @@ impl Aura {
                 }),
             })
         });
+        let panels = self.outputs.iter().flat_map(|output| {
+            let panels = layer_map_for_output(output);
+            let shown = (panels.layers()).filter(|panel| is_mapped(panel.wl_surface()));
+            let reports = shown.filter_map(|panel| {
+                Some(PanelReport {
+                    name: panel.namespace().into(),
+                    screen: output.name(),
+                    layer: match panel.layer() {
+                        Layer::Background => "background",
+                        Layer::Bottom => "bottom",
+                        Layer::Top => "top",
+                        Layer::Overlay => "overlay",
+                    },
+                    place: Rect::from(panels.layer_geometry(panel)?).into(),
+                })
+            });
+            reports.collect::<Vec<_>>()
+        });
         Ok(serde_json::to_string(&Report {
             screens: screens.collect(),
             workspaces: workspaces.collect(),
             windows: windows.collect(),
+            panels: panels.collect(),
             is_locked: self.lock.is_some(),
             is_overview: shell.is_overview(),
         })?)

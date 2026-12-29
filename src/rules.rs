@@ -12,6 +12,9 @@ use crate::config::WORKSPACES;
 pub struct Rule {
     app_id: Option<Pattern>,
     title: Option<Pattern>,
+    /// What bars, launchers and notifications call themselves. Then it is for those, and not
+    /// for windows.
+    panel: Option<Pattern>,
     /// Counted from zero.
     #[serde(deserialize_with = "workspace")]
     pub workspace: Option<usize>,
@@ -28,6 +31,8 @@ pub struct Rule {
     pub sticky: Option<bool>,
     /// Whether pictures of the screen leave out what is in it.
     pub private: Option<bool>,
+    /// Whether a panel is frosted glass where one can see through it.
+    pub frosted: Option<bool>,
 }
 
 impl Rule {
@@ -35,31 +40,56 @@ impl Rule {
         let fits = |pattern: &Option<Pattern>, text| {
             (pattern.as_ref()).is_none_or(|pattern| pattern.matches(text))
         };
-        fits(&self.app_id, app_id) && fits(&self.title, title)
+        self.panel.is_none() && fits(&self.app_id, app_id) && fits(&self.title, title)
+    }
+
+    /// The same for a panel.
+    pub fn for_panel(rules: &[Self], name: &str) -> Self {
+        let is_for = |rule: &&Self| (rule.panel.as_ref()).is_some_and(|it| it.matches(name));
+        rules.iter().filter(is_for).fold(Self::default(), Self::and)
+    }
+
+    /// `other` is right about what both of them mention.
+    fn and(self, other: &Self) -> Self {
+        Self {
+            app_id: None,
+            title: None,
+            panel: None,
+            workspace: other.workspace.or(self.workspace),
+            floating: other.floating.or(self.floating),
+            fullscreen: other.fullscreen.or(self.fullscreen),
+            size: other.size.or(self.size),
+            position: other.position.or(self.position),
+            opacity: other.opacity.or(self.opacity),
+            sticky: other.sticky.or(self.sticky),
+            private: other.private.or(self.private),
+            frosted: other.frosted.or(self.frosted),
+        }
     }
 
     /// What all rules together say about a window. If they disagree the last one
     /// is right.
     pub fn combined(rules: &[Self], app_id: &str, title: &str) -> Self {
         let rules = rules.iter().filter(|rule| rule.is_for(app_id, title));
-        rules.fold(Self::default(), |all, rule| Self {
-            app_id: None,
-            title: None,
-            workspace: rule.workspace.or(all.workspace),
-            floating: rule.floating.or(all.floating),
-            fullscreen: rule.fullscreen.or(all.fullscreen),
-            size: rule.size.or(all.size),
-            position: rule.position.or(all.position),
-            opacity: rule.opacity.or(all.opacity),
-            sticky: rule.sticky.or(all.sticky),
-            private: rule.private.or(all.private),
-        })
+        rules.fold(Self::default(), Self::and)
     }
 
     fn mistake(&self) -> Option<&'static str> {
         let is_share = |share: &f64| (0.0..=1.0).contains(share);
-        if self.app_id.is_none() && self.title.is_none() {
-            Some("needs an app-id or a title to say which windows it is for")
+        let is_of_panels = Self {
+            panel: self.panel.clone(),
+            private: self.private,
+            frosted: self.frosted,
+            ..Self::default()
+        };
+        if self.panel.is_some() && *self != is_of_panels {
+            Some("is for a panel, and only private and frosted make a difference there")
+        } else if self.panel.is_some() {
+            None
+        } else if self.frosted.is_some() {
+            Some("needs a panel, because frosted is not for windows")
+        } else if self.app_id.is_none() && self.title.is_none() {
+            Some("needs an app-id or a title to say which windows it is for, or a panel")
         } else if self.floating != Some(true) && (self.size.is_some() || self.position.is_some()) {
             Some("needs floating = true, because tiles have no size or position of their own")
         } else if self.floating != Some(true) && self.sticky == Some(true) {
@@ -157,13 +187,50 @@ mod tests {
         }
     }
 
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(deserialize_with = "deserialize")]
+        rule: Vec<Rule>,
+    }
+
+    #[test]
+    fn panels_have_rules_of_their_own() {
+        let file: File = toml::from_str(
+            r#"
+            [[rule]]
+            panel = "notif*"
+            private = true
+            [[rule]]
+            app-id = "*"
+            private = false
+            [[rule]]
+            panel = "notifications"
+            frosted = false
+            "#,
+        )
+        .unwrap();
+        let rule = Rule::for_panel(&file.rule, "notifications");
+        assert_eq!((rule.private, rule.frosted), (Some(true), Some(false)));
+        assert_eq!(Rule::for_panel(&file.rule, "waybar"), Rule::default());
+        let of_window = Rule::combined(&file.rule, "notifications", "");
+        assert_eq!((of_window.private, of_window.frosted), (Some(false), None));
+
+        for (own, expected) in [
+            ("panel = \"bar\"\nsticky = true", "only private and frosted"),
+            (
+                "panel = \"bar\"\napp-id = \"bar\"",
+                "only private and frosted",
+            ),
+            ("app-id = \"bar\"\nfrosted = true", "needs a panel"),
+        ] {
+            let mistake = toml::from_str::<File>(&format!("[[rule]]\n{own}"));
+            let mistake = mistake.err().expect("it is a mistake").to_string();
+            assert!(mistake.contains(expected), "{mistake}");
+        }
+    }
+
     #[test]
     fn rules_add_up_and_the_last_one_wins() {
-        #[derive(Deserialize)]
-        struct File {
-            #[serde(deserialize_with = "deserialize")]
-            rule: Vec<Rule>,
-        }
         let file: File = toml::from_str(
             r##"
             [[rule]]

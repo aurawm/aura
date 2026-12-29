@@ -19,6 +19,7 @@ use crate::handlers::is_mapped;
 use crate::physics::surface::Nodes;
 use crate::physics::{Body, Params, World};
 use crate::render::PanelPicture;
+use crate::rules::Rule;
 use crate::shell::{WindowId, grow_older, presence};
 use crate::state::Aura;
 
@@ -61,6 +62,14 @@ struct Guest {
     entrance: Entrance,
     /// Whether it is to be left alone: neither moved nor made of glass.
     is_plain: bool,
+    wishes: Wishes,
+}
+
+/// What the configuration says about a panel and its menus.
+#[derive(Debug, Clone, Copy, Default)]
+struct Wishes {
+    is_private: bool,
+    is_frosted: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -84,6 +93,16 @@ impl Panel {
 
     pub fn is_plain(&self) -> bool {
         self.guest.is_plain
+    }
+
+    /// Whether programs that take pictures of the screen should not see it.
+    pub fn is_private(&self) -> bool {
+        self.guest.wishes.is_private
+    }
+
+    /// `usually` is what counts for all the others.
+    pub fn is_frosted(&self, usually: bool) -> bool {
+        self.guest.wishes.is_frosted.unwrap_or(usually)
     }
 
     pub fn opacity(&self) -> f64 {
@@ -308,7 +327,8 @@ impl Aura {
             if let Some(root) = app.surface().filter(|_| is_shown)
                 && let Some(origin) = self.shell.contents_now(*id)
             {
-                menus(&root, &Host::Window(*id), origin, &mut guests);
+                let host = Host::Window(*id);
+                menus(&root, &host, origin, Wishes::default(), &mut guests);
             }
         }
         guests
@@ -328,7 +348,12 @@ impl Aura {
                 continue;
             };
             let place = Rect::from(geometry);
-            menus(surface, &host, area.min() + place.min(), guests);
+            let rule = Rule::for_panel(&self.config.rule, panel.namespace());
+            let wishes = Wishes {
+                is_private: rule.private == Some(true),
+                is_frosted: rule.frosted,
+            };
+            menus(surface, &host, area.min() + place.min(), wishes, guests);
             // Whoever covers the whole screen has plans of their own for it, such as
             // selecting a part of it for a picture.
             let covers = place.w >= area.w && place.h >= area.h;
@@ -344,13 +369,14 @@ impl Aura {
                     false => entrance(panel.cached_state().anchor, place.size()),
                 },
                 is_plain,
+                wishes,
             });
         }
     }
 }
 
 /// Everything that hangs from a surface whose geometry starts at `origin`.
-fn menus(root: &WlSurface, host: &Host, origin: Vec2, guests: &mut Vec<Guest>) {
+fn menus(root: &WlSurface, host: &Host, origin: Vec2, wishes: Wishes, guests: &mut Vec<Guest>) {
     for (popup, offset) in PopupManager::popups_for_surface(root) {
         let surface = popup.wl_surface();
         if !is_mapped(surface) {
@@ -370,6 +396,7 @@ fn menus(root: &WlSurface, host: &Host, origin: Vec2, guests: &mut Vec<Guest>) {
                 PopupKind::InputMethod(_) => Entrance::None,
             },
             is_plain: false,
+            wishes,
         });
     }
 }

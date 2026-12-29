@@ -83,7 +83,7 @@ use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::wayland::xdg_foreign::{XdgForeignHandler, XdgForeignState};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::backend::Backend;
 use crate::bars;
@@ -986,6 +986,7 @@ impl WlrLayerShellHandler for Aura {
         let Some(output) = output else {
             return surface.send_close();
         };
+        info!("opening a panel called {namespace:?}");
         let panel = LayerSurface::new(surface, namespace);
         if let Err(err) = layer_map_for_output(&output).map_layer(&panel) {
             warn!("cannot show a panel: {err}");

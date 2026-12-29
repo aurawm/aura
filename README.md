@@ -216,7 +216,9 @@ aura watch | jq --unbuffered -r '.windows[] | select(.is_focused).title'
   private = true
   ```
 
-  Its title can still be read in tabs, in lists and in bars.
+  Its title can still be read in tabs, in lists and in bars. With
+  `panel = "notifications"` in place of `app-id` the same goes for notifications, and there
+  is no trace of those in the pictures.
 - Everything that a key can do, the other buttons of a mouse and its wheel can do as well:
   `"mouse-back" = "workspace last"` or `"mod+wheel-up" = "workspace next"` under `[binds]`.
 - waybar shows the workspaces and switches between them with the module

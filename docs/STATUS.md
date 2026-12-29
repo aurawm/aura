@@ -314,6 +314,9 @@ than people, and there is no release.
   which programs still heard of.
 - **Buttons that maximize a window**, in a window, with a test program. It was only maximized
   after it had been clicked or typed in, and not when it asked by itself.
+- **Private notifications**, in a window, with dunst 1.13.2: some 480 pictures for programs
+  while notifications came, grew and went, over tiles, a fullscreen window and the overview.
+  One could not tell from any of them that there was a notification.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -328,8 +331,7 @@ than people, and there is no release.
 - Nothing on the screen says that it, or a window, is being shared.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
-- The titles of private windows can still be read in tabs, lists and bars, and panels and
-  notifications cannot be private.
+- The titles of private windows can still be read in tabs, lists and bars.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - When nobody is there all screens go dark together.
 - A program that is ended by force gives its screens back as they are, so if aura is, the

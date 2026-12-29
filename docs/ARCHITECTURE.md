@@ -25,7 +25,7 @@ simulation animates anything.
 | `shell` | Which windows exist, in which cell of which workspace and on which screen, what of a workspace can be seen (`view`, [ADR-0008](adr/0008-a-workspace-is-seen-through-a-camera.md)) and how it follows fingers to the next one (`slide`), which windows stay in view wherever it goes (`sticky`), their slots, how much of those the border and tabs leave for the contents, focus and stacking order, and what a drag or resize does to them |
 | `geom` | Vectors and rectangles |
 | `config` | The configuration file. `resources/config.toml` documents it, and a test keeps the two in agreement |
-| `rules` | What the configuration says about the windows of certain programs, and which windows that means |
+| `rules` | What the configuration says about the windows and panels of certain programs, and which ones that means |
 | `state` | `Aura`, which ties everything together, and when things happen |
 | `handlers` | What clients ask for, protocol by protocol |
 | `input`, `grabs` | From an input device to a client, a key binding or a drag |
