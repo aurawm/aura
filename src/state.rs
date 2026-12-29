@@ -184,6 +184,8 @@ pub struct Aura {
     pub shell: Shell,
     pub apps: BTreeMap<WindowId, App>,
     pub unmapped: Vec<Newcomer>,
+    /// Panels that show nothing at the moment, and where they were.
+    pub hidden_panels: Vec<(Output, LayerSurface)>,
     pub panels: Panels,
     pub popups: PopupManager,
     pub outputs: Vec<Output>,
@@ -383,6 +385,7 @@ impl Aura {
             notices: Notices::default(),
             apps: BTreeMap::new(),
             unmapped: Vec::new(),
+            hidden_panels: Vec::new(),
             panels,
             popups: PopupManager::default(),
             outputs: Vec::new(),
@@ -472,7 +475,9 @@ impl Aura {
         info!("output {} is gone", output.name());
         self.shell.remove_screen(&output.name());
         self.outputs.retain(|other| other != output);
-        for panel in layer_map_for_output(output).layers() {
+        let hidden = self.hidden_panels.extract_if(.., |(on, _)| on == output);
+        let hidden: Vec<_> = hidden.map(|(_, panel)| panel).collect();
+        for panel in layer_map_for_output(output).layers().chain(&hidden) {
             // Or a launcher would wait forever for keys that go elsewhere.
             panel.layer_surface().send_close();
         }

@@ -295,6 +295,7 @@ impl CompositorHandler for Aura {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        let was_mapped = is_mapped(surface);
         on_commit_buffer_handler::<Self>(surface);
         if is_sync_subsurface(surface) {
             return;
@@ -308,6 +309,15 @@ impl CompositorHandler for Aura {
         } else if let Some(id) = self.window_of(&root) {
             self.commit_window(id, &root);
         } else if let Some((output, panel)) = self.panel_of(&root) {
+            if *surface == root && was_mapped && !is_mapped(surface) {
+                self.hide_panel(output, panel);
+            } else {
+                self.commit_panel(&output, &panel);
+            }
+        } else if let Some((output, panel)) = self.take_hidden_panel(surface) {
+            if let Err(err) = layer_map_for_output(&output).map_layer(&panel) {
+                warn!("cannot show a panel again: {err}");
+            }
             self.commit_panel(&output, &panel);
         } else if let Some(popup) = self.popups.find_popup(&root) {
             self.commit_popup(&popup);
@@ -519,6 +529,26 @@ impl Aura {
         if !configured {
             panel.layer_surface().send_configure();
         }
+    }
+
+    /// Taking away the buffer hides a panel, as it does a window. It takes no room any more,
+    /// and may come back later, starting from the beginning.
+    fn hide_panel(&mut self, output: Output, panel: LayerSurface) {
+        layer_map_for_output(&output).unmap_layer(&panel);
+        // Smithay does not notice, and the program would wait forever to hear its size.
+        with_states(panel.wl_surface(), |states| {
+            if let Some(data) = states.data_map.get::<LayerSurfaceData>() {
+                data.lock().unwrap().initial_configure_sent = false;
+            }
+        });
+        self.arrange_panels(&output);
+        self.hidden_panels.push((output, panel));
+    }
+
+    fn take_hidden_panel(&mut self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
+        let is_it = |(_, panel): &(Output, LayerSurface)| panel.wl_surface() == surface;
+        let index = self.hidden_panels.iter().position(is_it)?;
+        Some(self.hidden_panels.swap_remove(index))
     }
 
     /// Surfaces that hang from the pointer.
@@ -1059,6 +1089,7 @@ impl WlrLayerShellHandler for Aura {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        (self.hidden_panels).retain(|(_, panel)| *panel.layer_surface() != surface);
         for output in self.outputs.clone() {
             let mut panels = layer_map_for_output(&output);
             let panel = panels

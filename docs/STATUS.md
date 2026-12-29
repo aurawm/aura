@@ -365,6 +365,9 @@ than people, and there is no release.
 - **The magnifier**, in a window and on a turned screen in the virtual machine: what is under
   the cursor stays there and can be clicked, everything is as before afterwards, and grim does
   not show it.
+- **Panels that hide and come back**, in a window, with a test program: the windows get the
+  room meanwhile, and the panel hears its size again. It kept the keyboard while keys started
+  programs and changed the layout, and lost it to a key for another window.
 - **A layout for every window**, in a window, by keys that go from one to the other.
 - **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
   before afterwards.

@@ -121,7 +121,8 @@ some clients only say who they are in between. The window opens as the focused o
 of its workspace, but the user stays where they are. Only a token brings them there.
 aura gives one to every command that a key starts, and the program hands it back. A
 program that nobody has used just now gets a token as well, but that only marks a window
-as one that wants attention.
+as one that wants attention. A window or a panel whose program takes the picture away is
+hidden and takes no room, and starts from the beginning when it comes back.
 
 **A drag.** `grabs` passes cursor positions to `shell::drag`. At first the body
 is held by the cursor and by its slot. Past the tear distance the slot lets go,
