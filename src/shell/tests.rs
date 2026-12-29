@@ -1912,7 +1912,9 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (5, _) => {
                 desk.shell.switch_to(random(4));
             }
-            (6, Some(id)) if random(2) == 0 => desk.shell.send(id, random(4)),
+            (6, Some(id)) if random(2) == 0 => {
+                desk.shell.move_to_screen(id, random(3));
+            }
             (6, _) => desk.shell.send_to(random(4)),
             (7, _) => {
                 desk.shell.move_side(sides[random(4)], KEY_STEP);
@@ -2238,19 +2240,65 @@ fn a_tile_that_opens_at_a_cursor_in_the_middle_comes_second() {
     assert!(third.y > desk.slot(1).center().y);
 }
 
+/// Two windows on the first of two monitors, and one on the second, which is in use.
+fn busy_on_the_second() -> (Desk, WindowId) {
+    let mut desk = Desk::new(2);
+    (desk.shell).add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
+    desk.shell.switch_to(desk.shell.screens()[1].workspace);
+    let used = desk.open(None);
+    desk.wait(1.0);
+    assert_eq!(desk.shell.focused(), Some(used));
+    (desk, used)
+}
+
 #[test]
 fn a_program_that_sends_its_window_away_takes_the_focus_from_nobody() {
     let mut desk = Desk::new(3);
+    (desk.shell).add_screen("B".into(), Rect::new(1600.0, 0.0, 1280.0, 1024.0));
     desk.shell.focus(WindowId(2));
-    desk.shell.send(WindowId(3), 4);
+    assert!(!desk.shell.move_to_screen(WindowId(3), 1));
     assert_eq!(desk.shell.focused(), Some(WindowId(2)));
-    assert_eq!(desk.shell.window(WindowId(3)).unwrap().cell().workspace, 4);
+    assert_eq!(desk.shell.screen_of(WindowId(3)), Some(1));
     assert_eq!(desk.slots()[1], RIGHT);
     // One in front of others does not pass it on to those either.
     let floating = desk.open(Some(vec2(300.0, 200.0)));
     desk.shell.focus(WindowId(1));
-    desk.shell.send(floating, 4);
+    assert!(!desk.shell.move_to_screen(floating, 1));
     assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+}
+
+#[test]
+fn a_window_stays_what_it_is_when_its_program_goes_to_another_screen() {
+    let visit = |desk: &mut Desk, id| {
+        desk.shell.move_to_screen(id, 1);
+        (desk.shell).request_fullscreen(id, Some(FullscreenKind::Pseudo));
+        desk.wait(1.0);
+        desk.shell.request_fullscreen(id, None);
+        desk.wait(1.0);
+        assert_eq!(desk.shell.screen_of(id), Some(1));
+    };
+    let mut desk = busy_on_the_second().0;
+    desk.shell.focus(WindowId(2));
+    let small = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.toggle_sticky(small);
+    visit(&mut desk, small);
+    assert!(desk.shell.is_sticky(small));
+    desk.shell.switch_to(6);
+    desk.wait(1.0);
+    assert!(desk.shell.is_around(small));
+
+    let mut desk = busy_on_the_second().0;
+    desk.shell.focus(WindowId(1));
+    desk.shell.stow(WindowId(1));
+    // It does not come out of there by itself.
+    assert!(!desk.shell.move_to_screen(WindowId(1), 1));
+    assert!(desk.shell.is_stowed(WindowId(1)));
+    desk.shell.focus(WindowId(2));
+    desk.shell.toggle_scratchpad();
+    visit(&mut desk, WindowId(1));
+    desk.shell.focus(WindowId(1));
+    desk.shell.toggle_scratchpad();
+    assert!(desk.shell.is_stowed(WindowId(1)));
 }
 
 #[test]

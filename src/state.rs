@@ -577,22 +577,6 @@ impl Aura {
 
     // --- windows -----------------------------------------------------------
 
-    /// Takes a window to an output because its program wants it there, and whoever uses it
-    /// along with it.
-    pub fn move_to(&mut self, id: WindowId, output: &Output) {
-        let Some(screen) = self.screen_on(output) else {
-            return;
-        };
-        if self.shell.screen_of(id) == Some(screen) || self.shell.is_stowed(id) {
-            return;
-        }
-        let was_focused = self.shell.focused() == Some(id);
-        self.shell.send(id, self.shell.screens()[screen].workspace);
-        if was_focused {
-            self.shell.show(id);
-        }
-    }
-
     /// Has to be called when somebody lets go of what they have pressed in a window.
     pub fn is_still_used(&mut self) {
         self.used = self.used.map(|(id, _)| (id, self.now()));

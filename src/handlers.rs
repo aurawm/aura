@@ -892,8 +892,10 @@ impl XdgShellHandler for Aura {
         let output = output.as_ref().and_then(Output::from_resource);
         if let Some(index) = self.unmapped_index(surface.wl_surface()) {
             self.unmapped[index].wanted_on = output;
-        } else if let Some((id, output)) = self.window_of(surface.wl_surface()).zip(output) {
-            self.move_to(id, &output);
+        } else if let Some(id) = self.window_of(surface.wl_surface())
+            && let Some(screen) = output.and_then(|output| self.screen_on(&output))
+        {
+            self.shell.move_to_screen(id, screen);
         }
         self.request_fullscreen(&surface, true);
     }

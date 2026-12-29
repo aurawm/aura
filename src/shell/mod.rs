@@ -1696,25 +1696,39 @@ impl Shell {
     /// Sends the focused window to another workspace, to the cell that one shows, without
     /// following it.
     pub fn send_to(&mut self, index: usize) {
-        if let Some(id) = self.focused() {
-            self.send(id, index);
-        }
-    }
-
-    /// The same for any window.
-    pub fn send(&mut self, id: WindowId, index: usize) {
-        let was_focused = self.focused() == Some(id);
-        let Some(window) = self.windows.get(&id).filter(|_| !self.is_dragging(id)) else {
+        let Some(id) = self.focused().filter(|id| self.can_go(*id, index)) else {
             return;
         };
-        // While every screen is off there is no place for it.
-        if window.cell.workspace == index || self.screens.is_empty() {
-            return;
-        }
-        let floating = window.floating.filter(|_| was_focused);
-        self.leave(id);
+        // From now on it belongs there, and neither stays in view nor comes when it is called.
         let window = self.known(id);
         (window.from_scratchpad, window.sticky) = (false, false);
+        self.send(id, index);
+    }
+
+    /// Takes a window to what another screen shows, because its program wants it there. It is
+    /// still as sticky as before. Whoever uses it comes along. Says whether the user is on
+    /// another screen now.
+    pub fn move_to_screen(&mut self, id: WindowId, screen: usize) -> bool {
+        let is_there = self.screen_of(id) == Some(screen) || self.is_stowed(id);
+        let to = self.screens.get(screen).map(|screen| screen.workspace);
+        let Some(to) = to.filter(|to| !is_there && self.can_go(id, *to)) else {
+            return false;
+        };
+        let was_focused = self.focused() == Some(id);
+        self.send(id, to);
+        was_focused && self.show(id)
+    }
+
+    /// While every screen is off there is no other place for a window.
+    fn can_go(&self, id: WindowId, index: usize) -> bool {
+        let is_elsewhere = (self.windows.get(&id)).is_some_and(|w| w.cell.workspace != index);
+        is_elsewhere && !self.is_dragging(id) && !self.screens.is_empty()
+    }
+
+    fn send(&mut self, id: WindowId, index: usize) {
+        let was_focused = self.focused() == Some(id);
+        let floating = self.windows[&id].floating.filter(|_| was_focused);
+        self.leave(id);
         let to = self.workspace(index);
         if to.is_empty && !to.is_shown {
             // As in Hyprland, where it only comes into being now. So it is on this screen,
