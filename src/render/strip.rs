@@ -12,6 +12,7 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::utils::{Physical, Size};
 use tracing::warn;
 
+use super::paper::{layout_for, writable};
 use crate::config::{Color, Theme};
 
 /// Space around the marked tab and beside the titles, in px.
@@ -118,14 +119,12 @@ impl Design {
         dip(&cr, background, 1.0);
         cr.paint()?;
 
-        let layout = pangocairo::functions::create_layout(&cr);
+        let layout = layout_for(&cr, &self.font, self.scale);
         let context = layout.context();
-        pangocairo::functions::context_set_resolution(&context, 96.0 * self.scale);
         // Coloured fringes would show as soon as the window tilts.
         let mut options = cairo::FontOptions::new()?;
         options.set_antialias(cairo::Antialias::Gray);
         pangocairo::functions::context_set_font_options(&context, Some(&options));
-        layout.set_font_description(Some(&pango::FontDescription::from_string(&self.font)));
         layout.set_single_paragraph_mode(true);
         layout.set_ellipsize(pango::EllipsizeMode::End);
         layout.set_alignment(pango::Alignment::Center);
@@ -151,10 +150,7 @@ impl Design {
             if room < 1.0 {
                 continue;
             }
-            // Pango panics at a NUL.
-            let title = tab.title.chars().filter(|c| *c != '\0');
-            let title: String = title.take(MAX_TITLE).collect();
-            layout.set_text(&title);
+            layout.set_text(&writable(&tab.title, MAX_TITLE));
             layout.set_width((room * f64::from(pango::SCALE)) as i32);
             let (_, line) = layout.pixel_size();
             let (color, opacity) = match tab.look {

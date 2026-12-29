@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use anyhow::Result;
 use smithay::reexports::calloop::generic::Generic;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken};
 use smithay::reexports::rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use smithay::reexports::rustix::io::{Errno, read};
@@ -71,8 +70,7 @@ impl Aura {
         if self.watch.is_settling {
             return;
         }
-        let timer = Timer::from_duration(SETTLING_TIME);
-        let timer = self.event_loop.insert_source(timer, |_, _, state| {
+        let timer = self.after(SETTLING_TIME, |state| {
             state.watch.is_settling = false;
             // Without a file nothing happens, because there will soon be another one.
             let files = sources(state.config_path());
@@ -80,9 +78,8 @@ impl Aura {
             if is_there && files != state.watch.seen {
                 state.reload_config();
             }
-            TimeoutAction::Drop
         });
-        self.watch.is_settling = timer.is_ok();
+        self.watch.is_settling = timer.is_some();
     }
 }
 

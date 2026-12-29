@@ -18,12 +18,12 @@ use smithay::reexports::wayland_protocols_wlr::virtual_pointer::v1::server::{
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_pointer;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
 };
 use smithay::utils::{Logical, Point};
 
 use crate::geom::{Rect, vec2};
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// How far one step of a wheel goes, as programs count it.
@@ -205,22 +205,7 @@ fn direction(axis: WEnum<wl_pointer::Axis>) -> Option<usize> {
     }
 }
 
-impl GlobalDispatch<ZwlrVirtualPointerManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrVirtualPointerManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrVirtualPointerManagerV1);
 
 impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Aura {
     fn request(

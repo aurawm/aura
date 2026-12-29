@@ -52,13 +52,12 @@ impl Aura {
     /// The screen that somebody touches.
     fn touched_output(&self) -> Option<&Output> {
         let wanted = &self.config.input.touchscreen.output;
-        let mut outputs = self.outputs.iter();
         if !wanted.is_empty() {
-            return outputs.find(|output| output.name() == *wanted);
+            return self.output_named(wanted);
         }
         let is_built_in =
             |output: &&Output| BUILT_IN.iter().any(|kind| output.name().starts_with(kind));
-        outputs.find(is_built_in).or(self.outputs.first())
+        (self.outputs.iter().find(is_built_in)).or(self.outputs.first())
     }
 
     /// Where a finger is. It feels the screen as it was built, however that is turned.
@@ -155,7 +154,7 @@ impl Aura {
             return;
         };
         self.fingers.theirs.retain(|(other, _)| *other != slot);
-        self.used = self.used.map(|(id, _)| (id, self.now()));
+        self.is_still_used();
         let serial = SERIAL_COUNTER.next_serial();
         touch.up(self, &UpEvent { slot, serial, time });
     }
@@ -222,10 +221,7 @@ impl Aura {
         let Some(start) = touch.grab_start_data() else {
             return;
         };
-        let owner = self.apps.get(&id).and_then(|app| app.surface());
-        let is_own = |(surface, _): &(WlSurface, _)| {
-            (owner.as_ref()).is_some_and(|owner| surface.id().same_client_as(&owner.id()))
-        };
+        let is_own = |(surface, _): &(WlSurface, _)| self.is_of_program(surface, id);
         if !start.focus.as_ref().is_some_and(is_own) || self.pointer.is_grabbed() {
             return;
         }

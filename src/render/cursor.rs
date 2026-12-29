@@ -4,21 +4,17 @@ use std::collections::HashMap;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::element::memory::{
-    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
-};
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::backend::renderer::element::surface::render_elements_from_surface_tree;
-use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{IsAlive, Physical, Point, Transform};
 use smithay::wayland::compositor::with_states;
-use tracing::warn;
 use xcursor::CursorTheme;
 use xcursor::parser::parse_xcursor;
 
-use super::SceneElement;
+use super::{SceneElement, as_painted};
 use crate::config;
 
 const DEFAULT_SIZE: u32 = 24;
@@ -143,25 +139,10 @@ impl Cursor {
                     .entry((icon, size))
                     .or_insert_with(|| Sprite::load(theme, icon, size));
                 let position: Point<i32, Physical> = (position - sprite.hotspot).to_i32_round();
-                let element = MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    position.to_f64(),
-                    &sprite.buffer,
-                    None,
-                    None,
-                    None,
-                    Kind::Cursor,
-                );
-                // The sprite has the right size already, and would get larger again.
-                let undo =
-                    |element| RescaleRenderElement::from_element(element, position, 1.0 / scale);
-                match element.map(undo) {
-                    Ok(element) => vec![element.into()],
-                    Err(err) => {
-                        warn!("cannot draw the cursor: {err}");
-                        Vec::new()
-                    }
-                }
+                let kind = Kind::Cursor;
+                as_painted(renderer, &sprite.buffer, position, None, scale, kind)
+                    .into_iter()
+                    .collect()
             }
             CursorImageStatus::Hidden => Vec::new(),
         }

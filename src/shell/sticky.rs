@@ -17,7 +17,7 @@ impl Shell {
 
     /// Has a window stay in view, or not any more. A tile floats from then on.
     pub fn toggle_sticky(&mut self, id: WindowId) {
-        let Some(window) = self.windows.get(&id).filter(|w| w.closing.is_none()) else {
+        let Some(window) = self.present(id) else {
             return;
         };
         if window.sticky {

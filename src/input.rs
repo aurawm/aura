@@ -1171,7 +1171,7 @@ impl Aura {
         if state == ButtonState::Released {
             self.announce_drop(button);
             // Buttons in programs do what they do when they are let go.
-            self.used = self.used.map(|(id, _)| (id, self.now()));
+            self.is_still_used();
         }
         let held = self.held_by_client();
         // If the pointer was just grabbed no client gets to see this.

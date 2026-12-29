@@ -13,12 +13,10 @@ use smithay::reexports::wayland_protocols_wlr::gamma_control::v1::server::{
     zwlr_gamma_control_v1::{self, Error, ZwlrGammaControlV1},
 };
 use smithay::reexports::wayland_server::backend::ClientId;
-use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
-};
+use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 use tracing::warn;
 
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// Who decides about the colours of an output.
@@ -79,22 +77,7 @@ impl Aura {
     }
 }
 
-impl GlobalDispatch<ZwlrGammaControlManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrGammaControlManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrGammaControlManagerV1);
 
 impl Dispatch<ZwlrGammaControlManagerV1, ()> for Aura {
     fn request(

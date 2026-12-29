@@ -452,7 +452,12 @@ impl Shell {
     /// Whether a hand can take hold of a window. A program that asks for it may be late,
     /// and nobody would know what became of a window that has left the screen.
     fn is_at_hand(&self, id: WindowId) -> bool {
-        (self.windows.get(&id)).is_some_and(|w| w.closing.is_none() && self.is_in_reach(w.cell))
+        self.present(id).is_some_and(|w| self.is_in_reach(w.cell))
+    }
+
+    /// A window, unless there is only a picture of it left.
+    fn present(&self, id: WindowId) -> Option<&Window> {
+        self.windows.get(&id).filter(|w| w.closing.is_none())
     }
 
     /// Whether there is one window that moves, and only one.
@@ -1210,7 +1215,7 @@ impl Shell {
 
     /// If it is a tab behind another one, it is shown now.
     fn give_focus(&mut self, id: WindowId) {
-        let Some(window) = self.windows.get(&id).filter(|w| w.closing.is_none()) else {
+        let Some(window) = self.present(id) else {
             return;
         };
         let (index, covered) = (window.cell, window.covered);
@@ -1572,14 +1577,16 @@ impl Shell {
     /// last one comes the first.
     pub fn workspace_beside(&self, back: bool) -> Option<usize> {
         let here = self.active_workspace();
-        let is_next = |index: &usize| {
-            let workspace = self.workspace(*index);
-            workspace.screen == self.active_screen && !workspace.is_empty
-        };
         (1..WORKSPACES)
             .map(|steps| if back { WORKSPACES - steps } else { steps })
             .map(|steps| (here + steps) % WORKSPACES)
-            .find(is_next)
+            .find(|index| self.is_used_here(*index))
+    }
+
+    /// Whether a workspace of this screen has a window.
+    fn is_used_here(&self, index: usize) -> bool {
+        let workspace = self.workspace(index);
+        workspace.screen == self.active_screen && !workspace.is_empty
     }
 
     /// The workspace the user was on before this one.

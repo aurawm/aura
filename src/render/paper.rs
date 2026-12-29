@@ -5,18 +5,15 @@ use pangocairo::cairo;
 use pangocairo::pango;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::element::memory::{
-    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
-};
-use smithay::backend::renderer::element::utils::RescaleRenderElement;
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Physical, Point, Size, Transform};
 use tracing::warn;
 
 use super::strip::{dip, rounded};
-use super::{FOCUS_SPEED, SceneElement};
+use super::{FOCUS_SPEED, SceneElement, as_painted};
 use crate::config::Color;
-use crate::geom::Vec2;
+use crate::geom::{Vec2, ease};
 
 pub const OPACITY: f64 = 0.96;
 /// In px.
@@ -51,6 +48,19 @@ pub fn cover(
     Ok(())
 }
 
+/// Something to write text with, in a font of the configuration.
+pub fn layout_for(cr: &cairo::Context, font: &str, scale: f64) -> pango::Layout {
+    let layout = pangocairo::functions::create_layout(cr);
+    pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * scale);
+    layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
+    layout
+}
+
+/// What programs say, up to so many characters. Pango panics at a NUL.
+pub fn writable(text: &str, most: usize) -> String {
+    text.chars().filter(|c| *c != '\0').take(most).collect()
+}
+
 /// One line of text, with `dots` in it if there is no room for all of it.
 pub fn write_line(
     cr: &cairo::Context,
@@ -60,13 +70,9 @@ pub fn write_line(
     font: &str,
     scale: f64,
 ) -> pango::Layout {
-    let layout = pangocairo::functions::create_layout(cr);
-    pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * scale);
-    layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
+    let layout = layout_for(cr, font, scale);
     layout.set_single_paragraph_mode(true);
-    // Pango panics at a NUL.
-    let text = text.chars().filter(|c| *c != '\0');
-    layout.set_text(&text.take(MAX_LINE).collect::<String>());
+    layout.set_text(&writable(text, MAX_LINE));
     layout.set_ellipsize(dots);
     layout.set_width(room.max(1.0) as i32 * pango::SCALE);
     layout
@@ -93,12 +99,7 @@ impl<D> Default for Paper<D> {
 impl<D: Design> Paper<D> {
     /// Lets it come and go by `dt` seconds and returns whether it still does.
     pub fn animate(&mut self, is_wanted: bool, dt: f64) -> bool {
-        let target = f64::from(u8::from(is_wanted));
-        self.presence += (target - self.presence) * (1.0 - (-FOCUS_SPEED * dt).exp());
-        if (target - self.presence).abs() < 0.01 {
-            self.presence = target;
-        }
-        self.presence != target
+        ease(&mut self.presence, is_wanted, FOCUS_SPEED, dt)
     }
 
     /// How much of it is there, from 0 to 1.
@@ -136,24 +137,6 @@ impl<D: Design> Paper<D> {
         });
         let at: Point<i32, Physical> = (at.x.round() as i32, at.y.round() as i32).into();
         let alpha = Some((self.presence * OPACITY) as f32);
-        let element = MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            at.to_f64(),
-            picture,
-            alpha,
-            None,
-            None,
-            Kind::Unspecified,
-        );
-        match element {
-            // The picture has the right size already, and would get larger again.
-            Ok(element) => {
-                Some(RescaleRenderElement::from_element(element, at, 1.0 / scale).into())
-            }
-            Err(err) => {
-                warn!("cannot draw a message: {err}");
-                None
-            }
-        }
+        as_painted(renderer, picture, at, alpha, scale, Kind::Unspecified)
     }
 }

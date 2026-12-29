@@ -11,12 +11,12 @@ use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::utils::{Physical, Rectangle};
 
 use super::{Captures, Extent, Request, Subject};
 use crate::config::Color;
+use crate::geom::ease;
 use crate::shell::WindowId;
 use crate::state::Aura;
 
@@ -156,13 +156,9 @@ impl Audience {
         }
         let mut moves = false;
         self.marks.retain_mut(|mark| {
-            let target = f64::from(u8::from(self.seen.contains(&mark.seen)));
-            mark.presence += (target - mark.presence) * (1.0 - (-SPEED * dt).exp());
-            if (target - mark.presence).abs() < 0.01 {
-                mark.presence = target;
-            }
-            moves |= mark.presence != target;
-            mark.presence > 0.0 || target > 0.0
+            let is_seen = self.seen.contains(&mark.seen);
+            moves |= ease(&mut mark.presence, is_seen, SPEED, dt);
+            mark.presence > 0.0 || is_seen
         });
         moves
     }
@@ -256,12 +252,8 @@ impl Aura {
         if audience.is_checked || audience.viewers.iter().all(is_settled) {
             return;
         }
-        let timer = Timer::from_duration(LOOK);
-        let source = (self.event_loop).insert_source(timer, |_, _, state: &mut Aura| {
-            state.captures.audience.is_checked = false;
-            TimeoutAction::Drop
-        });
-        self.captures.audience.is_checked = source.is_ok();
+        let timer = self.after(LOOK, |state| state.captures.audience.is_checked = false);
+        self.captures.audience.is_checked = timer.is_some();
     }
 }
 

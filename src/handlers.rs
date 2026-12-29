@@ -711,11 +711,7 @@ impl ShmHandler for Aura {
 impl Aura {
     /// Like `recommend_buffers`, for a program that has just begun to ask.
     fn recommend_buffers_to(&mut self, surface: &WlSurface) {
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
-        if let Some(id) = self.window_of(&root)
+        if let Some(id) = self.window_of(&root_of(surface))
             && self.backend.feedback_for(id).is_some()
         {
             self.recommend_buffers(id);

@@ -31,13 +31,13 @@ use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
 };
 use smithay::utils::{Physical, Size};
 
 use super::{Captures, Frame, Request, Subject, View};
 use crate::listing::window_behind;
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// A program that watches a screen or a window.
@@ -140,22 +140,7 @@ impl Captures {
 
 // --- what to look at -------------------------------------------------------
 
-impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ExtOutputImageCaptureSourceManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ExtOutputImageCaptureSourceManagerV1);
 
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     fn request(
@@ -174,22 +159,7 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     }
 }
 
-impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ExtForeignToplevelImageCaptureSourceManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ExtForeignToplevelImageCaptureSourceManagerV1);
 
 impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Aura {
     fn request(
@@ -227,22 +197,7 @@ impl Dispatch<ExtImageCaptureSourceV1, Option<Subject>> for Aura {
 
 // --- sessions --------------------------------------------------------------
 
-impl GlobalDispatch<ExtImageCopyCaptureManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ExtImageCopyCaptureManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ExtImageCopyCaptureManagerV1);
 
 impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Aura {
     fn request(

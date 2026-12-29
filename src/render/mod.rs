@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+use smithay::backend::renderer::element::memory::{
+    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
+};
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
@@ -20,7 +22,7 @@ use smithay::wayland::shell::wlr_layer::Layer as WlrLayer;
 use tracing::warn;
 
 use crate::config::{Color, Theme};
-use crate::geom::{Rect, Vec2, vec2};
+use crate::geom::{Rect, Vec2, ease, vec2};
 use crate::lock::Lock;
 use crate::panels::{Host, Panels};
 use crate::physics::surface::{self, NODES, Nodes};
@@ -182,12 +184,7 @@ impl Picture {
             (&mut self.calling, mood.is_calling),
             (&mut self.seen, mood.is_seen),
         ] {
-            let target = f64::from(u8::from(is_on));
-            *value += (target - *value) * (1.0 - (-FOCUS_SPEED * dt).exp());
-            if (target - *value).abs() < 0.01 {
-                *value = target;
-            }
-            moves |= *value != target;
+            moves |= ease(value, is_on, FOCUS_SPEED, dt);
         }
         moves | self.canvas.fade(dt)
     }
@@ -413,6 +410,26 @@ impl Aura {
         }
         scene
     }
+}
+
+/// Shows a picture that was made in the pixels of the screen, and would get larger again if
+/// the scale counted.
+fn as_painted(
+    renderer: &mut GlesRenderer,
+    picture: &MemoryRenderBuffer,
+    at: Point<i32, Physical>,
+    alpha: Option<f32>,
+    scale: f64,
+    kind: Kind,
+) -> Option<SceneElement> {
+    let place = at.to_f64();
+    let element = MemoryRenderBufferRenderElement::from_buffer(
+        renderer, place, picture, alpha, None, None, kind,
+    );
+    let element = element
+        .inspect_err(|err| warn!("cannot draw a picture of ours: {err}"))
+        .ok()?;
+    Some(RescaleRenderElement::from_element(element, at, 1.0 / scale).into())
 }
 
 /// A surface and everything that belongs to it, as the client has drawn it.

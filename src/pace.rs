@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Monotonic, Time};
@@ -18,7 +17,6 @@ use smithay::wayland::commit_timing::{
 };
 use smithay::wayland::compositor::{CompositorHandler, with_states};
 use smithay::wayland::fifo::{FifoBarrierCachedState, FifoCachedState};
-use tracing::warn;
 
 use crate::state::Aura;
 
@@ -130,16 +128,11 @@ impl Aura {
         if let Some((_, timer)) = self.pace.timer.take() {
             self.event_loop.remove(timer);
         }
-        let timer = Timer::from_duration(time.saturating_sub(now));
-        let timer = self.event_loop.insert_source(timer, |_, _, state| {
+        let timer = self.after(time.saturating_sub(now), |state| {
             state.pace.timer = None;
             state.show_timed_pictures();
-            TimeoutAction::Drop
         });
-        match timer {
-            Ok(timer) => self.pace.timer = Some((time, timer)),
-            Err(err) => warn!("cannot wait for a picture: {err}"),
-        }
+        self.pace.timer = timer.map(|timer| (time, timer));
     }
 
     /// Lets go of every picture that is not seen too early if it is drawn now.

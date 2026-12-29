@@ -99,7 +99,8 @@ compositors of this kind, any client can use the protocols for reading the
 clipboard, typing, clicking, recording the screen, switching workspaces, listing and closing
 windows, arranging monitors, and placing itself above everything else. That trust ends when the session is locked,
 and those that come from a sandbox do not have it: they never hear of these protocols. Each
-new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`.
+new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`,
+and `sandbox::offer_to_trusted` does so for those that need no bookkeeping.
 
 ## Important Flows
 

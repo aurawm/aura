@@ -315,11 +315,8 @@ impl Aura {
             place: screen.area.into(),
             workspace: screen.workspace + 1,
             is_active: index == shell.active_screen(),
-            is_shared: (self
-                .outputs
-                .iter()
-                .find(|output| output.name() == screen.name))
-            .is_some_and(|output| self.captures.is_screen_seen(output)),
+            is_shared: (self.output_named(&screen.name))
+                .is_some_and(|output| self.captures.is_screen_seen(output)),
         });
         let count = |workspace| {
             let cells = self.apps.keys().filter_map(|id| shell.window(*id));

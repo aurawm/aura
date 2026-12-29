@@ -3,9 +3,6 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use tracing::warn;
-
 use crate::shell::WindowId;
 use crate::state::{Aura, Under};
 
@@ -35,17 +32,12 @@ impl Aura {
         let there = tab.map(|tab| (tab, self.now()));
         self.linger.tab = there;
         let Some((tab, _)) = there else { return };
-        let moment = Timer::from_duration(Duration::from_secs_f64(MOMENT));
-        let waits = self.event_loop.insert_source(moment, move |_, _, state| {
+        self.after(Duration::from_secs_f64(MOMENT), move |state| {
             if state.linger.tab == there {
                 state.linger.tab = None;
                 state.shell.focus(tab);
                 state.needs_redraw = true;
             }
-            TimeoutAction::Drop
         });
-        if let Err(err) = waits {
-            warn!("cannot wait for a moment: {err}");
-        }
     }
 }

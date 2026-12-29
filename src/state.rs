@@ -28,11 +28,11 @@ use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
+use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken};
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Display, DisplayHandle};
+use smithay::reexports::wayland_server::{Display, DisplayHandle, Resource};
 use smithay::utils::{
     Clock, IsAlive, Logical, Monotonic, Physical, Point, SERIAL_COUNTER, Serial, Size, Transform,
 };
@@ -40,7 +40,9 @@ use smithay::wayland::compositor::{SurfaceData, with_states};
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::Layer;
-use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
+use smithay::wayland::shell::xdg::{
+    ToplevelSurface, XdgToplevelSurfaceData, XdgToplevelSurfaceRoleAttributes,
+};
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{debug, info, warn};
 
@@ -141,11 +143,21 @@ impl App {
 
 /// What a client calls itself, and its window.
 pub fn names(toplevel: &ToplevelSurface) -> [String; 2] {
+    let names = with_role(toplevel, |role| {
+        [&role.app_id, &role.title].map(|name| name.clone().unwrap_or_default())
+    });
+    names.unwrap_or_default()
+}
+
+/// Looks at everything that Smithay knows about a window.
+pub fn with_role<T>(
+    toplevel: &ToplevelSurface,
+    look: impl FnOnce(&XdgToplevelSurfaceRoleAttributes) -> T,
+) -> Option<T> {
     with_states(toplevel.wl_surface(), |states| {
-        let data = states.data_map.get::<XdgToplevelSurfaceData>();
-        let data = data.and_then(|data| data.lock().ok());
-        data.map(|data| [&data.app_id, &data.title].map(|name| name.clone().unwrap_or_default()))
-            .unwrap_or_default()
+        let role = states.data_map.get::<XdgToplevelSurfaceData>();
+        role.and_then(|role| role.lock().ok())
+            .map(|role| look(&role))
     })
 }
 
@@ -447,6 +459,25 @@ impl Aura {
         Ok(state)
     }
 
+    /// Does something once, some time later. Without an answer it will never happen.
+    pub fn after(
+        &self,
+        delay: Duration,
+        act: impl FnOnce(&mut Self) + 'static,
+    ) -> Option<RegistrationToken> {
+        let mut act = Some(act);
+        let timer =
+            (self.event_loop).insert_source(Timer::from_duration(delay), move |_, _, state| {
+                if let Some(act) = act.take() {
+                    act(state);
+                }
+                TimeoutAction::Drop
+            });
+        timer
+            .inspect_err(|err| warn!("cannot do something later: {err}"))
+            .ok()
+    }
+
     /// Seconds on the clock that everything in the shell is measured by.
     pub fn now(&self) -> f64 {
         Duration::from(self.clock.now()).as_secs_f64()
@@ -521,8 +552,11 @@ impl Aura {
 
     /// The output that shows a screen of the shell.
     pub fn output_on(&self, screen: usize) -> Option<&Output> {
-        let screen = self.shell.screens().get(screen)?;
-        (self.outputs.iter()).find(|output| output.name() == screen.name)
+        self.output_named(&self.shell.screens().get(screen)?.name)
+    }
+
+    pub fn output_named(&self, name: &str) -> Option<&Output> {
+        self.outputs.iter().find(|output| output.name() == name)
     }
 
     /// The other way round.
@@ -557,6 +591,17 @@ impl Aura {
         if was_focused {
             self.shell.show(id);
         }
+    }
+
+    /// Has to be called when somebody lets go of what they have pressed in a window.
+    pub fn is_still_used(&mut self) {
+        self.used = self.used.map(|(id, _)| (id, self.now()));
+    }
+
+    /// Whether a surface is one of the program that a window belongs to.
+    pub fn is_of_program(&self, surface: &WlSurface, id: WindowId) -> bool {
+        let own = self.apps.get(&id).and_then(App::surface);
+        own.is_some_and(|own| surface.id().same_client_as(&own.id()))
     }
 
     pub fn window_of(&self, root: &WlSurface) -> Option<WindowId> {
@@ -1315,18 +1360,15 @@ impl Description {
 /// Whether there is only another size to tell a program, and it has not drawn the last one.
 fn is_busy(toplevel: &ToplevelSurface) -> bool {
     let drawn = toplevel.current_state().size;
-    with_states(toplevel.wl_surface(), |states| {
-        let role = states.data_map.get::<XdgToplevelSurfaceData>();
-        let Some(role) = role.and_then(|role| role.lock().ok()) else {
-            return false;
-        };
+    let is_busy = with_role(toplevel, |role| {
         let told = role.current_server_state();
         role.server_pending.as_ref().is_some_and(|next| {
             let mut same = told.clone();
             same.size = next.size;
             same == *next && told.size != drawn
         })
-    })
+    });
+    is_busy.unwrap_or_default()
 }
 
 /// How much may wait for a program that does not listen, in bytes. If it is more, the program

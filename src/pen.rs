@@ -11,7 +11,6 @@ use smithay::backend::input::{
 };
 use smithay::input::pointer::CursorImageStatus;
 use smithay::output::Output;
-use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Serial, Size};
 use smithay::wayland::tablet_manager::{TabletDescriptor, TabletSeatTrait, TabletToolHandle};
@@ -81,8 +80,7 @@ impl Aura {
     fn drawn_output(&self) -> Option<(&Output, bool)> {
         let wanted = &self.config.input.tablet.output;
         if !wanted.is_empty() {
-            let output = self.outputs.iter().find(|output| output.name() == *wanted);
-            return output.map(|output| (output, true));
+            return self.output_named(wanted).map(|output| (output, true));
         }
         let output = self.output_on(self.shell.active_screen())?;
         Some((output, false))
@@ -215,7 +213,7 @@ impl Aura {
             (TabletToolTipState::Up, Some(tool)) => {
                 tool.tip_up(time);
                 self.pen.down = None;
-                self.used = self.used.map(|(id, _)| (id, self.now()));
+                self.is_still_used();
                 // It may be somewhere else by now.
                 self.on_pen(event);
             }
@@ -271,9 +269,8 @@ impl Aura {
     /// A program wants its window to be carried or resized by the pen, whose tip came down
     /// just now. From here on it is the mouse until it is lifted.
     pub fn grab_for_pen(&mut self, id: WindowId, serial: Serial, purpose: Purpose) {
-        let owner = self.apps.get(&id).and_then(|app| app.surface());
-        let is_own = (self.pen.focus.as_ref()).zip(owner.as_ref());
-        let is_own = is_own.is_some_and(|((it, _), owner)| it.id().same_client_as(&owner.id()));
+        let focus = self.pen.focus.as_ref();
+        let is_own = focus.is_some_and(|(surface, _)| self.is_of_program(surface, id));
         let Some((_, start)) = self
             .pen
             .down

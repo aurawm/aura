@@ -6,7 +6,7 @@ use pangocairo::pango;
 use smithay::backend::renderer::gles::GlesRenderer;
 
 use super::SceneElement;
-use super::paper::{Design, Paper, cover};
+use super::paper::{Design, Paper, cover, layout_for, writable};
 use super::strip::dip;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
@@ -94,12 +94,8 @@ impl Message {
     /// Writes the text and returns how large it is.
     fn lay_out(&self, image: &cairo::ImageSurface) -> Result<(pango::Layout, (i32, i32))> {
         let cr = cairo::Context::new(image)?;
-        let layout = pangocairo::functions::create_layout(&cr);
-        pangocairo::functions::context_set_resolution(&layout.context(), 96.0 * self.scale);
-        layout.set_font_description(Some(&pango::FontDescription::from_string(&self.font)));
-        // Pango panics at a NUL.
-        let text = self.text.chars().filter(|c| *c != '\0');
-        let text: String = text.take(MAX_TEXT).collect();
+        let layout = layout_for(&cr, &self.font, self.scale);
+        let text = writable(&self.text, MAX_TEXT);
         let title = text.find('\n').unwrap_or(text.len());
         let mut bold = pango::AttrInt::new_weight(pango::Weight::Bold);
         bold.set_end_index(title as u32);

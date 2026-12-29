@@ -282,7 +282,7 @@ impl Aura {
             return Ok(output);
         };
         // What it does not mention stays as it is.
-        let output_on = self.outputs.iter().find(|output| output.name() == *name);
+        let output_on = self.output_named(name);
         let shown = output_on.and_then(Shown::of);
         output.off = false;
         if let Some((width, height, refresh)) = wish.mode.or(shown.map(|shown| shown.mode)) {
@@ -342,7 +342,7 @@ impl Aura {
             let Some(wanted) = self.arrangement.wanted.get(&monitor.name) else {
                 return true;
             };
-            let output = self.outputs.iter().find(|it| it.name() == monitor.name);
+            let output = self.output_named(&monitor.name);
             let shown = output.and_then(Output::current_mode);
             match (shown, wanted.mode) {
                 (Some(shown), Some(wanted)) => {

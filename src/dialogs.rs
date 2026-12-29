@@ -3,11 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::ToplevelSurface;
 use smithay::wayland::shell::xdg::dialog::XdgDialogHandler;
-use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 
-use crate::state::Aura;
+use crate::state::{Aura, with_role};
 
 impl Aura {
     /// Has to be called when there is another dialog, or the same one belongs to another
@@ -26,10 +25,7 @@ impl Aura {
 
 /// Whether the program waits for an answer.
 fn is_modal(toplevel: &ToplevelSurface) -> bool {
-    with_states(toplevel.wl_surface(), |states| {
-        let role = states.data_map.get::<XdgToplevelSurfaceData>();
-        role.is_some_and(|role| role.lock().unwrap().modal)
-    })
+    with_role(toplevel, |role| role.modal).unwrap_or_default()
 }
 
 impl XdgDialogHandler for Aura {

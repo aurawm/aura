@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use tracing::warn;
 
 use crate::render::Slip;
@@ -89,16 +88,13 @@ impl Aura {
         if let Some(expiry) = self.notices.expiry.take() {
             self.event_loop.remove(expiry);
         }
-        let timer = Timer::from_duration(time);
-        let expiry = self.event_loop.insert_source(timer, |_, _, state| {
+        self.notices.expiry = self.after(time, |state| {
             state.notices.remark = None;
             state.notices.expiry = None;
             state.needs_redraw = true;
-            TimeoutAction::Drop
         });
-        // It would never go away again.
-        if let Ok(expiry) = expiry {
-            self.notices.expiry = Some(expiry);
+        // Without that it would never go away again.
+        if self.notices.expiry.is_some() {
             self.notices.remark = Some((text, is_bad));
         }
         self.needs_redraw = true;

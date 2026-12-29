@@ -23,6 +23,32 @@ pub fn is_trusted(client: &Client) -> bool {
     state.is_some_and(|state| state.sandbox.is_none())
 }
 
+/// Has the programs that may do everything find a global that needs no bookkeeping. The
+/// others do not even hear of it.
+macro_rules! offer_to_trusted {
+    ($manager:ty) => {
+        impl ::smithay::reexports::wayland_server::GlobalDispatch<$manager, ()>
+            for $crate::state::Aura
+        {
+            fn bind(
+                _state: &mut Self,
+                _display: &::smithay::reexports::wayland_server::DisplayHandle,
+                _client: &::smithay::reexports::wayland_server::Client,
+                manager: ::smithay::reexports::wayland_server::New<$manager>,
+                _data: &(),
+                data_init: &mut ::smithay::reexports::wayland_server::DataInit<'_, Self>,
+            ) {
+                data_init.init(manager, ());
+            }
+
+            fn can_view(client: ::smithay::reexports::wayland_server::Client, _data: &()) -> bool {
+                $crate::sandbox::is_trusted(&client)
+            }
+        }
+    };
+}
+pub(crate) use offer_to_trusted;
+
 impl SecurityContextHandler for Aura {
     fn context_created(&mut self, door: SecurityContextListenerSource, context: SecurityContext) {
         debug!(

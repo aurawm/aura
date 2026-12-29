@@ -23,7 +23,7 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::geom::{Vec2, vec2};
 use crate::shell::WindowId;
-use crate::state::Aura;
+use crate::state::{App, Aura};
 
 #[derive(Debug, Default)]
 pub struct TearOffs {
@@ -105,13 +105,11 @@ impl Aura {
 
     /// Has to be called when a window has come into the hand like this.
     pub fn introduce_kin(&mut self, id: WindowId) {
-        let surface = |id: &WindowId| Some(self.apps.get(id)?.toplevel()?.wl_surface().id());
+        let surface = |id: &WindowId| self.apps.get(id).and_then(App::surface);
         let Some(own) = surface(&id).filter(|_| self.shell.is_dragging(id)) else {
             return;
         };
-        let is_kin = |other: &&WindowId| {
-            **other != id && surface(other).is_some_and(|other| other.same_client_as(&own))
-        };
+        let is_kin = |other: &&WindowId| **other != id && self.is_of_program(&own, **other);
         let kin = self.apps.keys().filter(is_kin).copied().collect();
         self.shell.set_kin(kin);
     }

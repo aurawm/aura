@@ -129,6 +129,17 @@ impl SubAssign for Vec2 {
     }
 }
 
+/// Lets a value go towards 1 if something is wanted, and towards 0 otherwise, for `dt`
+/// seconds. `speed` is in 1/s. Returns whether it is still on its way.
+pub fn ease(value: &mut f64, is_wanted: bool, speed: f64, dt: f64) -> bool {
+    let target = f64::from(u8::from(is_wanted));
+    *value += (target - *value) * (1.0 - (-speed * dt).exp());
+    if (target - *value).abs() < 0.01 {
+        *value = target;
+    }
+    *value != target
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
     pub x: f64,

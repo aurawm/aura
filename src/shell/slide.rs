@@ -53,10 +53,7 @@ impl Shell {
     /// there is an empty one, to start something new.
     pub(super) fn neighbour(&self, back: bool) -> Option<usize> {
         let here = self.active_workspace();
-        let is_used = |index: &usize| {
-            let workspace = self.workspace(*index);
-            workspace.screen == self.active_screen && !workspace.is_empty
-        };
+        let is_used = |index: &usize| self.is_used_here(*index);
         if back {
             return (0..here).rev().find(is_used);
         }

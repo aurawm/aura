@@ -64,8 +64,7 @@ impl Shell {
     /// Brings a window that has a key of its own, wherever it is, or puts it away if it is
     /// there already.
     pub fn toggle_own(&mut self, id: WindowId) {
-        let is_there = (self.windows.get(&id)).is_some_and(|window| window.closing.is_none());
-        if !is_there || self.is_dragging(id) || self.screens.is_empty() {
+        if self.present(id).is_none() || self.is_dragging(id) || self.screens.is_empty() {
             return;
         }
         let was_out = self.is_out(id);
@@ -101,8 +100,7 @@ impl Shell {
 
     /// Puts a window into the scratchpad. A tile floats from then on.
     pub fn stow(&mut self, id: WindowId) {
-        let is_there = (self.windows.get(&id)).is_some_and(|window| window.closing.is_none());
-        let is_free = is_there && !self.is_dragging(id) && !self.is_stowed(id);
+        let is_free = self.present(id).is_some() && !self.is_dragging(id) && !self.is_stowed(id);
         if !is_free || self.screens.is_empty() {
             return;
         }

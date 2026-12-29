@@ -9,11 +9,11 @@ use smithay::reexports::wayland_protocols_wlr::output_power_management::v1::serv
 };
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
 };
 use tracing::info;
 
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// A program that wants to know whether an output is on, and may change that.
@@ -42,30 +42,15 @@ impl Aura {
         }
         for switch in &mut self.switches {
             let is_on = self.backend.is_on(&switch.output);
-            if is_on != Some(switch.is_on) {
-                switch.is_on = !switch.is_on;
-                tell(&switch.object, switch.is_on);
+            if let Some(is_on) = is_on.filter(|is_on| *is_on != switch.is_on) {
+                switch.is_on = is_on;
+                tell(&switch.object, is_on);
             }
         }
     }
 }
 
-impl GlobalDispatch<ZwlrOutputPowerManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrOutputPowerManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrOutputPowerManagerV1);
 
 impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Aura {
     fn request(

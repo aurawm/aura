@@ -13,11 +13,11 @@ use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_scre
 };
 use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
 };
 
 use super::{Frame, Request, Subject, View};
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// What belongs to a frame a program has asked for.
@@ -31,22 +31,7 @@ pub fn announce(display: &DisplayHandle) {
     display.create_global::<Aura, ZwlrScreencopyManagerV1, _>(3, ());
 }
 
-impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Aura {
-    fn bind(
-        _state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrScreencopyManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        data_init.init(manager, ());
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrScreencopyManagerV1);
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Aura {
     fn request(

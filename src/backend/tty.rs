@@ -31,7 +31,6 @@ use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
 use smithay::desktop::utils::OutputPresentationFeedback;
 use smithay::input::keyboard::LedState;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::drm::control::{
     Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc, property,
@@ -1082,22 +1081,16 @@ fn refreshed(state: &mut Aura, crtc: crtc::Handle, metadata: Option<DrmEventMeta
 
 fn finish_after(state: &Aura, output: &Output, delay: Duration) {
     let output = output.clone();
-    let timer = state
-        .event_loop
-        .insert_source(Timer::from_duration(delay), move |_, _, state| {
-            let now = state.clock.now();
-            if let Some(monitor) = state.backend.tty().and_then(|tty| tty.monitor(&output)) {
-                if let Some(mut feedback) = monitor.feedback.take() {
-                    let refresh = Refresh::fixed(monitor.interval());
-                    feedback.presented(now, refresh, 0, Kind::empty());
-                }
-                monitor.finish();
+    state.after(delay, move |state| {
+        let now = state.clock.now();
+        if let Some(monitor) = state.backend.tty().and_then(|tty| tty.monitor(&output)) {
+            if let Some(mut feedback) = monitor.feedback.take() {
+                let refresh = Refresh::fixed(monitor.interval());
+                feedback.presented(now, refresh, 0, Kind::empty());
             }
-            TimeoutAction::Drop
-        });
-    if let Err(err) = timer {
-        warn!("cannot schedule the next frame: {err}");
-    }
+            monitor.finish();
+        }
+    });
 }
 
 #[cfg(test)]
