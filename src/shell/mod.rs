@@ -1689,14 +1689,22 @@ impl Shell {
     /// Sends the focused window to another workspace, to the cell that one shows, without
     /// following it.
     pub fn send_to(&mut self, index: usize) {
-        let Some(id) = self.focused().filter(|id| !self.is_dragging(*id)) else {
+        if let Some(id) = self.focused() {
+            self.send(id, index);
+        }
+    }
+
+    /// The same for any window.
+    pub fn send(&mut self, id: WindowId, index: usize) {
+        let was_focused = self.focused() == Some(id);
+        let Some(window) = self.windows.get(&id).filter(|_| !self.is_dragging(id)) else {
             return;
         };
         // While every screen is off there is no place for it.
-        if self.windows[&id].cell.workspace == index || self.screens.is_empty() {
+        if window.cell.workspace == index || self.screens.is_empty() {
             return;
         }
-        let floating = self.windows[&id].floating;
+        let floating = window.floating.filter(|_| was_focused);
         self.leave(id);
         let window = self.known(id);
         (window.from_scratchpad, window.sticky) = (false, false);

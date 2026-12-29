@@ -371,6 +371,8 @@ than people, and there is no release.
 - **A layout for every window**, in a window, by keys that go from one to the other.
 - **What hangs from the cursor**, in a window: a picture that is dragged is where its program
   wants it to be. Of two dialogs for one window the other one is asked when one hides.
+- **Fullscreen on a certain monitor**, in the virtual machine with two: a window that was open
+  already and a new one went to the one that their program had named.
 - **Programs that nobody can see**, in the virtual machine: with the screens dark, and with
   another console in front, a test program could draw once per second.
 - **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
@@ -432,6 +434,8 @@ than people, and there is no release.
 - The lid of a real laptop, wlsunset and gammastep, wlopm, Flatpak, and wayvnc.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
+- Real presentations and video players that choose their monitor, and real panels that hide
+  without closing.
 - Turned monitors on real hardware.
 - Real touchscreens, gestures with an action done by real fingers, and resizing with a finger
   by the edge of a program that draws its own.

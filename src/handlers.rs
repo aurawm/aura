@@ -370,7 +370,7 @@ impl Aura {
         (self.unmapped.iter()).position(|newcomer| is_root(&newcomer.window))
     }
 
-    fn plan_for(&self, toplevel: &ToplevelSurface) -> Plan {
+    fn plan_for(&self, toplevel: &ToplevelSurface, wanted_on: Option<&Output>) -> Plan {
         let rule = self.config.rule_for(toplevel);
         let parent = (toplevel.parent()).and_then(|parent| self.window_of(&parent));
         let is_summoned = (self.awaited.as_ref()).is_some_and(|awaited| {
@@ -383,18 +383,22 @@ impl Aura {
         let screen = (rule.output.as_ref()).and_then(|name| self.shell.screen_named(name));
         let shown = screen.map(|screen| self.shell.screens()[screen].workspace);
         let workspace = workspace.or(shown.filter(|_| !is_summoned));
-        let cell = (parent.or(over).and_then(|other| self.shell.window(other)))
-            .map(|parent| parent.cell())
-            .or(workspace.map(|workspace| self.shell.view(workspace)))
-            .unwrap_or_else(|| self.shell.active_cell());
         let asks_for_fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(State::Fullscreen));
+        let fullscreen = rule.fullscreen.unwrap_or(asks_for_fullscreen);
+        let wanted = wanted_on.filter(|_| fullscreen && workspace.is_none());
+        let wanted = wanted.and_then(|output| self.screen_on(output));
+        let cell = (wanted.map(|screen| self.shell.view(self.shell.screens()[screen].workspace)))
+            .or((parent.or(over).and_then(|other| self.shell.window(other)))
+                .map(|parent| parent.cell()))
+            .or(workspace.map(|workspace| self.shell.view(workspace)))
+            .unwrap_or_else(|| self.shell.active_cell());
         let room = self.shell.room_on(cell.workspace).map(|room| room.size());
         Plan {
             cell,
             over,
             floats: is_summoned || rule.floating.unwrap_or_else(|| wants_to_float(toplevel)),
-            fullscreen: rule.fullscreen.unwrap_or(asks_for_fullscreen),
+            fullscreen,
             asks_for_fullscreen,
             size: match rule.size {
                 Some(size) => {
@@ -422,10 +426,11 @@ impl Aura {
     /// A window that is not on screen yet asks how large it should be, and
     /// shows up once it has drawn that.
     fn commit_unmapped(&mut self, index: usize) {
-        let Some(toplevel) = self.unmapped[index].window.toplevel() else {
+        let newcomer = &self.unmapped[index];
+        let Some(toplevel) = newcomer.window.toplevel() else {
             return;
         };
-        let plan = self.plan_for(toplevel);
+        let plan = self.plan_for(toplevel, newcomer.wanted_on.as_ref());
         let floats = plan.floats;
         if !toplevel.is_initial_configure_sent() {
             let screen = self.shell.workspace(plan.cell.workspace).screen;
@@ -886,7 +891,14 @@ impl XdgShellHandler for Aura {
         self.grab_for_client(&surface, serial, Purpose::Resize(sides_of(edges)));
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        // It is how a presentation gets to the projector.
+        let output = output.as_ref().and_then(Output::from_resource);
+        if let Some(index) = self.unmapped_index(surface.wl_surface()) {
+            self.unmapped[index].wanted_on = output;
+        } else if let Some((id, output)) = self.window_of(surface.wl_surface()).zip(output) {
+            self.move_to(id, &output);
+        }
         self.request_fullscreen(&surface, true);
     }
 

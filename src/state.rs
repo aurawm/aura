@@ -156,6 +156,8 @@ pub struct Newcomer {
     /// Whether the user is waiting for it, so that it may take them along to
     /// wherever it opens.
     pub is_awaited: bool,
+    /// Where it wants to be fullscreen, if it has said so.
+    pub wanted_on: Option<Output>,
 }
 
 impl From<Window> for Newcomer {
@@ -163,6 +165,7 @@ impl From<Window> for Newcomer {
         Self {
             window,
             is_awaited: false,
+            wanted_on: None,
         }
     }
 }
@@ -540,6 +543,22 @@ impl Aura {
 
     // --- windows -----------------------------------------------------------
 
+    /// Takes a window to an output because its program wants it there, and whoever uses it
+    /// along with it.
+    pub fn move_to(&mut self, id: WindowId, output: &Output) {
+        let Some(screen) = self.screen_on(output) else {
+            return;
+        };
+        if self.shell.screen_of(id) == Some(screen) || self.shell.is_stowed(id) {
+            return;
+        }
+        let was_focused = self.shell.focused() == Some(id);
+        self.shell.send(id, self.shell.screens()[screen].workspace);
+        if was_focused {
+            self.shell.show(id);
+        }
+    }
+
     pub fn window_of(&self, root: &WlSurface) -> Option<WindowId> {
         let is_root = |app: &App| app.surface().is_some_and(|surface| *surface == *root);
         (self.apps.iter()).find_map(|(id, app)| is_root(app).then_some(*id))
@@ -562,7 +581,9 @@ impl Aura {
 
     /// Shows a window that has just drawn its first picture.
     pub fn open(&mut self, newcomer: Newcomer, plan: &Plan) {
-        let Newcomer { window, is_awaited } = newcomer;
+        let Newcomer {
+            window, is_awaited, ..
+        } = newcomer;
         let toplevel = window.toplevel();
         let [app_id, _] = toplevel.map(names).unwrap_or_default();
         info!("opening a window of {app_id:?}");

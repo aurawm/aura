@@ -1912,6 +1912,7 @@ fn use_with(mut seed: u64, preview: bool) -> usize {
             (5, _) => {
                 desk.shell.switch_to(random(4));
             }
+            (6, Some(id)) if random(2) == 0 => desk.shell.send(id, random(4)),
             (6, _) => desk.shell.send_to(random(4)),
             (7, _) => {
                 desk.shell.move_side(sides[random(4)], KEY_STEP);
@@ -2235,6 +2236,21 @@ fn a_tile_that_opens_at_a_cursor_in_the_middle_comes_second() {
     desk.shell.focus_side(Side::Left);
     let third = open(&mut desk);
     assert!(third.y > desk.slot(1).center().y);
+}
+
+#[test]
+fn a_program_that_sends_its_window_away_takes_the_focus_from_nobody() {
+    let mut desk = Desk::new(3);
+    desk.shell.focus(WindowId(2));
+    desk.shell.send(WindowId(3), 4);
+    assert_eq!(desk.shell.focused(), Some(WindowId(2)));
+    assert_eq!(desk.shell.window(WindowId(3)).unwrap().cell().workspace, 4);
+    assert_eq!(desk.slots()[1], RIGHT);
+    // One in front of others does not pass it on to those either.
+    let floating = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.focus(WindowId(1));
+    desk.shell.send(floating, 4);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
 }
 
 #[test]

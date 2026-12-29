@@ -276,7 +276,10 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, WindowId> for Aura {
             Asked::UnsetMinimized if state.shell.is_stowed(id) => state.pick(id),
             Asked::SetMaximized => (state.shell).set_fullscreen(id, Some(FullscreenKind::Pseudo)),
             Asked::UnsetMaximized if state.is_maximized(id) => state.shell.set_fullscreen(id, None),
-            Asked::SetFullscreen { .. } => {
+            Asked::SetFullscreen { output } => {
+                if let Some(output) = output.as_ref().and_then(Output::from_resource) {
+                    state.move_to(id, &output);
+                }
                 (state.shell).set_fullscreen(id, Some(FullscreenKind::Real));
             }
             Asked::UnsetFullscreen if is_real => state.shell.set_fullscreen(id, None),
