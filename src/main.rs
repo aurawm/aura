@@ -24,6 +24,7 @@ mod browse;
 mod capture;
 mod config;
 mod convert;
+mod dialogs;
 mod docks;
 mod ending;
 mod files;

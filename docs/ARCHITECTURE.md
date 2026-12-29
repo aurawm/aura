@@ -49,6 +49,7 @@ simulation animates anything.
 | `signs` | When fingers on a touchpad have gone far enough for what is bound to them |
 | `touch` | Which fingers on a touchscreen programs hear of, and which one is the mouse |
 | `pen` | The same for the pen of a drawing tablet, and which part of the screen that stands for |
+| `dialogs` | Which dialogs have to be answered before the window they belong to goes on |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |

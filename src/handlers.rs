@@ -80,6 +80,7 @@ use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatHandler};
 use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
+use smithay::wayland::shell::xdg::dialog::XdgDialogState;
 use smithay::wayland::xdg_system_bell::XdgSystemBellState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
@@ -145,6 +146,7 @@ impl Protocols {
         CursorShapeManagerState::new::<Aura>(display);
         TabletManagerState::new::<Aura>(display);
         PointerGesturesState::new::<Aura>(display);
+        XdgDialogState::new::<Aura>(display);
         XdgSystemBellState::new::<Aura>(display);
         PointerConstraintsState::new::<Aura>(display);
         RelativePointerManagerState::new::<Aura>(display);
@@ -825,6 +827,7 @@ impl XdgShellHandler for Aura {
 
     fn parent_changed(&mut self, _surface: ToplevelSurface) {
         self.check_privacy();
+        self.check_dialogs();
     }
 
     /// Makes the window as large as if it was the only tile, as the key for that does. Many

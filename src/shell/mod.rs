@@ -341,6 +341,8 @@ pub struct Shell {
     /// What the last screen covered, for as long as there is none.
     dark: Rect,
     world: World<WindowId>,
+    /// Dialogs that have to be answered first, by the windows that wait for them.
+    dialogs: BTreeMap<WindowId, WindowId>,
     drag: Option<Drag>,
     resize: Option<Resize>,
     scroll: Option<Scroll>,
@@ -382,6 +384,7 @@ impl Shell {
             pointer: None,
             dark: Rect::new(0.0, 0.0, 1280.0, 720.0),
             world: World::new(config.physics.clone()),
+            dialogs: BTreeMap::new(),
             drag: None,
             resize: None,
             scroll: None,
@@ -1097,6 +1100,13 @@ impl Shell {
 
     /// Focuses a window and brings it to the front, even if another one is fullscreen.
     pub fn focus(&mut self, id: WindowId) {
+        let first = self.in_charge(id);
+        if first != id {
+            // It is the one to go back to afterwards.
+            self.give_focus(id);
+            self.raise(id);
+        }
+        let id = first;
         self.give_focus(id);
         self.raise(id);
     }
@@ -1112,7 +1122,7 @@ impl Shell {
     /// is not meant if only an edge of it looks out from behind a fullscreen one.
     pub fn hover(&mut self, id: WindowId) {
         if self.windows.contains_key(&id) && !self.is_behind_fullscreen(id) {
-            self.give_focus(id);
+            self.give_focus(self.in_charge(id));
         }
     }
 
@@ -1121,6 +1131,32 @@ impl Shell {
         if let Some(body) = self.world.body_mut(id) {
             body.light_up();
         }
+    }
+
+    /// Which dialogs have to be answered before their windows go on, by those windows.
+    pub fn set_dialogs(&mut self, dialogs: BTreeMap<WindowId, WindowId>) {
+        self.dialogs = dialogs;
+        if let Some(id) = self.focused().filter(|id| self.in_charge(*id) != *id) {
+            self.focus(id);
+        }
+    }
+
+    /// The dialog that has to be answered first, or the window itself.
+    fn in_charge(&self, id: WindowId) -> WindowId {
+        let is_there = |id: &WindowId, dialog: &WindowId| {
+            let (Some(window), Some(dialog)) = (self.windows.get(id), self.windows.get(dialog))
+            else {
+                return false;
+            };
+            dialog.closing.is_none() && dialog.cell == window.cell
+        };
+        let next = |id: &WindowId| {
+            let dialog = self.dialogs.get(id).copied();
+            dialog.filter(|dialog| is_there(id, dialog))
+        };
+        // Whatever a program says, this comes to an end.
+        let chain = std::iter::successors(Some(id), next).take(self.dialogs.len() + 1);
+        chain.last().unwrap_or(id)
     }
 
     /// If it is a tab behind another one, it is shown now.

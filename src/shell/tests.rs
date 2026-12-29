@@ -3773,3 +3773,26 @@ fn workspaces_move_when_the_configuration_says_so() {
     desk.wait(2.0);
     desk.assert_at_rest();
 }
+
+#[test]
+fn a_dialog_that_waits_for_an_answer_has_the_focus() {
+    let mut desk = Desk::new(2);
+    let (window, other) = (WindowId(1), WindowId(2));
+    let dialog = desk.open(Some(vec2(300.0, 200.0)));
+    desk.shell.set_dialogs(BTreeMap::from([(window, dialog)]));
+    for _ in 0..2 {
+        desk.shell.focus(other);
+        assert_eq!(desk.shell.focused(), Some(other));
+        desk.shell.focus(window);
+        assert_eq!(desk.shell.focused(), Some(dialog));
+    }
+    desk.shell.focus(other);
+    desk.shell.focus(window);
+    desk.shell.close(dialog);
+    assert_eq!(desk.shell.focused(), Some(window));
+    // Two that wait for each other must not hold up aura.
+    desk.shell
+        .set_dialogs(BTreeMap::from([(window, other), (other, window)]));
+    desk.shell.focus(window);
+    assert!(desk.shell.focused().is_some());
+}

@@ -615,6 +615,7 @@ impl Aura {
             },
         );
         self.check_privacy();
+        self.check_dialogs();
         if self.shell.focused() == Some(id) {
             self.focused_layer = None;
         }

@@ -284,3 +284,5 @@ headings that have no entries for a release.
 - A program that rings the bell is marked like one that asks for attention, a border that has
   the focus already lights up, and a quiet knock can be heard. `bell = false` under
   `[sound]` leaves the knock out.
+- A window whose dialog has to be answered first hands the focus on to that dialog, and
+  gets it back afterwards.
