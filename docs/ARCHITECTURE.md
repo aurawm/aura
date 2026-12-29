@@ -115,6 +115,10 @@ window covers everything, `backend` tells its program which buffers suit the scr
 Smithay hands those to the screen as they are. Should the screen refuse one, the window is
 copied like any other for as long as it stays there.
 
+Programs draw again when a picture has been shown. What nobody can see is told so once per
+second instead, because some programs stop answering when they cannot draw. While a screen is
+dark or another session is in front, that is everything on it.
+
 **A new window.** When a client asks how large its window should be, `handlers`
 works out where it will go, and once it has drawn something, does so again, because
 some clients only say who they are in between. The window opens as the focused one

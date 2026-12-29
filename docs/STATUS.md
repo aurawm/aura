@@ -369,6 +369,8 @@ than people, and there is no release.
   room meanwhile, and the panel hears its size again. It kept the keyboard while keys started
   programs and changed the layout, and lost it to a key for another window.
 - **A layout for every window**, in a window, by keys that go from one to the other.
+- **Programs that nobody can see**, in the virtual machine: with the screens dark, and with
+  another console in front, a test program could draw once per second.
 - **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
   before afterwards.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.

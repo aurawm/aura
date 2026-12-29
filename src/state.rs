@@ -1097,25 +1097,37 @@ impl Aura {
 
     /// Tells everything visible on `output` that it is time to draw again.
     pub fn send_frames(&mut self, output: &Output) {
+        self.call_to_draw(output, |is_shown| is_shown);
+        self.show_next_pictures(output);
+    }
+
+    /// Tells the programs on `output` to draw again. `is_due` says whether that goes for
+    /// those that it shows, and for those that it does not.
+    fn call_to_draw(&self, output: &Output, is_due: impl Fn(bool) -> bool) {
         let time = self.clock.now();
+        let here = |_: &WlSurface, _: &SurfaceData| Some(output.clone());
         for (id, app) in &self.apps {
-            if let Some(window) = app.window.as_ref().filter(|_| self.is_watched(*id))
+            if let Some(window) = app.window.as_ref().filter(|_| is_due(self.is_watched(*id)))
                 && self.output_of(*id) == Some(output)
             {
-                window.send_frame(output, time, None, |_, _| Some(output.clone()));
+                window.send_frame(output, time, None, here);
             }
         }
-        if self.lock.is_none() {
+        if is_due(self.lock.is_none()) {
             for panel in layer_map_for_output(output).layers() {
-                panel.send_frame(output, time, None, |_, _| Some(output.clone()));
+                panel.send_frame(output, time, None, here);
             }
         }
-        let lock = self.lock.as_ref().and_then(|lock| lock.surface_on(output));
-        let cursor = self.cursor.surface();
-        for surface in lock.into_iter().chain(cursor).chain(&self.drag_icon) {
-            send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
+        if is_due(true) {
+            let lock = self.lock.as_ref().and_then(|lock| lock.surface_on(output));
+            for surface in lock
+                .into_iter()
+                .chain(self.cursor.surface())
+                .chain(&self.drag_icon)
+            {
+                send_frames_surface_tree(surface, output, time, None, here);
+            }
         }
-        self.show_next_pictures(output);
     }
 
     /// Whether what `output` shows includes a surface.
@@ -1162,15 +1174,12 @@ impl Aura {
     }
 
     /// Some clients stop responding altogether when they cannot draw. So let
-    /// the ones out of sight draw as well, just very slowly.
+    /// the ones out of sight draw as well, just very slowly. While a screen is dark, or
+    /// shows another session, that is everything on it.
     fn send_hidden_frames(&mut self) {
-        let time = self.clock.now();
-        for (id, app) in &self.apps {
-            if let Some(window) = app.window.as_ref().filter(|_| !self.is_watched(*id))
-                && let Some(output) = self.output_of(*id)
-            {
-                window.send_frame(output, time, None, |_, _| Some(output.clone()));
-            }
+        for output in &self.outputs {
+            let is_drawn = self.backend.draws_on(output);
+            self.call_to_draw(output, |is_shown| !(is_shown && is_drawn));
         }
         self.show_hidden_pictures();
     }

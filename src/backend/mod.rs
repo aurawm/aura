@@ -138,6 +138,14 @@ impl Backend {
         }
     }
 
+    /// Whether anything is drawn on an output at the moment.
+    pub fn draws_on(&self, output: &Output) -> bool {
+        match self {
+            Self::Winit(_) => true,
+            Self::Tty(tty) => tty.is_active() && tty.is_on(output) == Some(true),
+        }
+    }
+
     /// Switches a single output on or off.
     pub fn switch(&mut self, output: &Output, is_on: bool) {
         if let Some(tty) = self.tty() {
