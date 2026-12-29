@@ -2268,6 +2268,29 @@ fn a_program_that_sends_its_window_away_takes_the_focus_from_nobody() {
 }
 
 #[test]
+fn whoever_uses_a_window_goes_with_it_to_another_screen() {
+    let mut desk = busy_on_the_second().0;
+    desk.shell.focus(WindowId(1));
+    // The cursor has to come along then.
+    assert!(desk.shell.move_to_screen(WindowId(1), 1));
+    (desk.shell).request_fullscreen(WindowId(1), Some(FullscreenKind::Pseudo));
+    desk.wait(1.0);
+    assert_eq!(desk.shell.active_screen(), 1);
+    assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+    let middle = desk.shell.middle().unwrap();
+    assert!(desk.shell.screens()[1].area.contains(middle));
+    assert_eq!(desk.shell.window_at(middle), Some(WindowId(1)));
+    // Nothing happens if it is there already, or in the hand.
+    assert!(!desk.shell.move_to_screen(WindowId(1), 1));
+    desk.shell.request_fullscreen(WindowId(1), None);
+    desk.wait(1.0);
+    desk.grab(1, vec2(0.5, 0.5));
+    desk.move_to(desk.cursor + vec2(200.0, 100.0), 0.3);
+    assert!(!desk.shell.move_to_screen(WindowId(1), 0));
+    assert!(desk.shell.is_dragging(WindowId(1)));
+}
+
+#[test]
 fn a_window_stays_what_it_is_when_its_program_goes_to_another_screen() {
     let visit = |desk: &mut Desk, id| {
         desk.shell.move_to_screen(id, 1);

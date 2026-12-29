@@ -186,16 +186,22 @@ impl Aura {
         }
     }
 
-    /// Takes the user to a window that they have picked in a dock. The cursor stays there
-    /// if that is where they have clicked. A launcher goes away, and then it would be over
-    /// something else.
+    /// Takes the user to a window that they have picked in a dock.
     pub fn pick(&mut self, id: WindowId) {
         let before = self.shell.focused();
         self.shell.show(id);
         self.focused_layer = None;
+        if before != Some(id) {
+            self.bring_cursor_from_dock();
+        }
+    }
+
+    /// Takes the cursor to the focused window, but it stays in a dock if that is where
+    /// somebody has clicked. A launcher goes away, and then it would be over something else.
+    fn bring_cursor_from_dock(&mut self) {
         let under = self.under(self.pointer.current_location());
         let is_in_dock = under.layer.is_some() && self.demanding_panel().is_none();
-        if before != Some(id) && !is_in_dock {
+        if !is_in_dock {
             self.bring_cursor();
         }
     }
@@ -278,10 +284,12 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, WindowId> for Aura {
             Asked::UnsetMaximized if state.is_maximized(id) => state.shell.set_fullscreen(id, None),
             Asked::SetFullscreen { output } => {
                 let output = output.as_ref().and_then(Output::from_resource);
-                if let Some(screen) = output.and_then(|output| state.screen_on(&output)) {
-                    state.shell.move_to_screen(id, screen);
-                }
+                let screen = output.and_then(|output| state.screen_on(&output));
+                let is_elsewhere = screen.is_some_and(|to| state.shell.move_to_screen(id, to));
                 (state.shell).set_fullscreen(id, Some(FullscreenKind::Real));
+                if is_elsewhere {
+                    state.bring_cursor_from_dock();
+                }
             }
             Asked::UnsetFullscreen if is_real => state.shell.set_fullscreen(id, None),
             _ => return,

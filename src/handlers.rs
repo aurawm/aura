@@ -890,14 +890,18 @@ impl XdgShellHandler for Aura {
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         // It is how a presentation gets to the projector.
         let output = output.as_ref().and_then(Output::from_resource);
+        let mut is_elsewhere = false;
         if let Some(index) = self.unmapped_index(surface.wl_surface()) {
             self.unmapped[index].wanted_on = output;
         } else if let Some(id) = self.window_of(surface.wl_surface())
             && let Some(screen) = output.and_then(|output| self.screen_on(&output))
         {
-            self.shell.move_to_screen(id, screen);
+            is_elsewhere = self.shell.move_to_screen(id, screen);
         }
         self.request_fullscreen(&surface, true);
+        if is_elsewhere {
+            self.bring_cursor();
+        }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
