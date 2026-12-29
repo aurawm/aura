@@ -1,7 +1,7 @@
 //! What all the keys do, on one page. It is made from the configuration, so it is right
 //! whatever somebody has changed there.
 
-use crate::config::{Action, Binds, Combination, Config, FullscreenKind, Modifier, Trigger};
+use crate::config::{Action, Binds, Combination, Config, FullscreenKind, Modifier, Trigger, Zoom};
 use crate::input::{BUTTON_LEFT, BUTTON_RIGHT};
 use crate::layout::Side;
 use crate::layouts::LayoutChoice;
@@ -234,6 +234,9 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::ScreensOff => (29, "switch the screens off"),
         Action::TakeKeys => (30, "take the keys back from a program"),
         Action::ToggleTouchpad => (31, "switch the touchpad off or on"),
+        Action::Zoom(Zoom::In) => (22, "look closer"),
+        Action::Zoom(Zoom::Out) => (22, "look from further away"),
+        Action::Zoom(Zoom::Off) => (22, "see everything as large as usual"),
         Action::SwitchLayout(LayoutChoice::Next) => (31, "use the next keyboard layout"),
         Action::SwitchLayout(LayoutChoice::Previous) => (31, "use the previous keyboard layout"),
         Action::SwitchLayout(LayoutChoice::Number(number)) => {

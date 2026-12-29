@@ -360,6 +360,9 @@ than people, and there is no release.
   30 at once, and each could be seen for one refresh. Others were seen at the first refresh
   after the time they had asked for. Behind another window it went on once per second. vkcube
   ran on, and SDL 3.4.22 chose Wayland by itself, and X11 with aura from before.
+- **The magnifier**, in a window and on a turned screen in the virtual machine: what is under
+  the cursor stays there and can be clicked, everything is as before afterwards, and grim does
+  not show it.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -389,6 +392,8 @@ than people, and there is no release.
   that is dragged with a pen out of a program that knows about pens does not come along.
 - A window that opens in place cannot always tell where it was started from: X11 programs do
   not say, and if a terminal has several windows, it is the one that was used last.
+- The magnifier shows a smaller picture larger, so text does not get any sharper, and a finger
+  on a touchscreen hits what would be there without it.
 - Firefox does not attach a window to a tab that is pulled out of it, so that one only opens
   where it is dropped.
 - Only windows that were in the hand make a sound, because the others are moved

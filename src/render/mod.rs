@@ -32,6 +32,7 @@ mod canvas;
 pub mod cursor;
 mod frost;
 mod list;
+mod magnifier;
 mod notice;
 mod page;
 mod paper;
@@ -43,6 +44,7 @@ use canvas::{Canvas, Past};
 use frost::{Frost, Lens, Order, Pane};
 use list::{Card, fitted};
 pub use list::{List, Row};
+pub use magnifier::Magnifier;
 pub use notice::Slip;
 pub use page::{Entry, Page};
 use sheet::{Behind, Contents, Layer, Memory, Mesh, Painter, Sheet, Style};
@@ -283,6 +285,9 @@ pub struct Scene {
     elements: Vec<SceneElement>,
     /// How many of them, at the front, are the cursor.
     cursor: usize,
+    /// What the screen shows instead if somebody looks closely, with the same cursor. That
+    /// is not in pictures for programs.
+    enlarged: Option<Vec<SceneElement>>,
     /// The window that covers everything and that the hardware may show as it is.
     pub covering: Option<WindowId>,
     /// What programs get to see in place of some elements, by where these are. `None` is
@@ -292,7 +297,7 @@ pub struct Scene {
 
 impl Scene {
     pub fn elements(&self) -> &[SceneElement] {
-        &self.elements
+        self.enlarged.as_ref().unwrap_or(&self.elements)
     }
 
     /// Everything that may be in a picture for a program.
@@ -307,7 +312,7 @@ impl Scene {
     }
 
     pub fn without_cursor(&self) -> &[SceneElement] {
-        &self.elements[self.cursor..]
+        &self.elements()[self.cursor..]
     }
 }
 
@@ -384,12 +389,29 @@ impl Aura {
                 director.frost(ground);
             }
         }
-        Scene {
+        let size = director.pixels;
+        let mut scene = Scene {
             elements: director.scene,
             cursor,
+            enlarged: None,
             covering: director.covering,
             instead: director.instead,
+        };
+        if self.magnifier.is_on() && screen.area.contains(pointer) {
+            let at = (pointer - screen.area.min()) * scale;
+            let background = self.config.theme.background.0;
+            let renderer = self.backend.renderer();
+            let around = scene.without_cursor();
+            let part = (self.magnifier).enlarge(renderer, around, size, at, background);
+            if let Some(part) = part {
+                let mut all = (self.cursor).elements(renderer, (at.x, at.y).into(), scale);
+                scene.cursor = all.len();
+                all.push(part);
+                scene.enlarged = Some(all);
+                scene.covering = None;
+            }
         }
+        scene
     }
 }
 

@@ -73,7 +73,7 @@ use crate::physics::Impact;
 use crate::power::Switch;
 use crate::remote::Watcher;
 use crate::render::cursor::Cursor;
-use crate::render::{self, Mood, Picture, Stage};
+use crate::render::{self, Magnifier, Mood, Picture, Stage};
 use crate::rules::{Rule, StayAwake};
 use crate::shell::{self, Floating, Outcome, Shell, WindowId};
 use crate::signs::Sign;
@@ -245,6 +245,7 @@ pub struct Aura {
     pub layouts: Layouts,
     pub bindings: Bindings,
     pub pace: Pace,
+    pub magnifier: Magnifier,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
@@ -422,6 +423,7 @@ impl Aura {
             layouts: Layouts::default(),
             bindings: Bindings::default(),
             pace: Pace::default(),
+            magnifier: Magnifier::default(),
             used: None,
             moved: 0.0,
             awaits_rest: false,
@@ -982,6 +984,7 @@ impl Aura {
         moving |= self.notices.animate(step);
         moving |= self.switcher.animate(step, to.as_secs_f64());
         moving |= self.guide.animate(step);
+        moving |= self.magnifier.animate(step);
         moving |= self.captures.audience.animate(step);
         self.animated_until = moving.then_some(to);
         self.needs_redraw |= moving;

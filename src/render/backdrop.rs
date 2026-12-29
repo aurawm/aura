@@ -6,12 +6,15 @@ use smithay::backend::renderer::gles::{GlesError, GlesFrame, GlesRenderer, GlesT
 use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
 use smithay::utils::{Buffer, Physical, Rectangle, Scale, Size, Transform};
 
-/// It never changes. Another picture is another backdrop.
+/// A picture that covers all of a screen.
 #[derive(Debug, Clone)]
 pub struct Backdrop {
     id: Id,
     texture: GlesTexture,
     size: Size<i32, Physical>,
+    /// The part of the picture that is shown.
+    part: Rectangle<f64, Buffer>,
+    commit: CommitCounter,
 }
 
 impl Backdrop {
@@ -21,6 +24,16 @@ impl Backdrop {
             id: Id::new(),
             texture,
             size: (size.w, size.h).into(),
+            part: Rectangle::from_size(size.to_f64()),
+            commit: CommitCounter::default(),
+        }
+    }
+
+    /// Shows only some of it, and says if the picture is another one.
+    pub fn look_at(&mut self, part: Rectangle<f64, Buffer>, has_changed: bool) {
+        if has_changed || self.part != part {
+            self.part = part;
+            self.commit.increment();
         }
     }
 
@@ -39,11 +52,11 @@ impl Element for Backdrop {
     }
 
     fn current_commit(&self) -> CommitCounter {
-        CommitCounter::default()
+        self.commit
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        Rectangle::from_size(self.texture.size().to_f64())
+        self.part
     }
 
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {

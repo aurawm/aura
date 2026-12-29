@@ -294,3 +294,6 @@ headings that have no entries for a release.
 - Programs can hand over their pictures ahead of time and say when each is to be seen
   (`fifo-v1` and `commit-timing-v1`), so that games and videos run evenly. Programs that use
   SDL 3 run without the detour through X11 for that reason.
+- A magnifier: `mod+z`, or `mod+ctrl` and the mouse wheel, makes everything around the cursor
+  larger, also while the screen is locked. With `shift`, or the other way round, it gets
+  smaller again. Pictures of the screen and calls do not show it.

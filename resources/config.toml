@@ -445,10 +445,10 @@ bounce = 0.0
 # <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>, look
 # <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
 # scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview, go-to
-# <program> [<command>], switch-window, switch-window back, show-urgent, show-keys,
-# take-keys, toggle-touchpad, layout next, layout previous, layout <number>, mode <name>,
-# mode off, screens-off, show-window <number>, reload, quit, none. A side is left, right,
-# up or down.
+# <program> [<command>], zoom in, zoom out, zoom off, switch-window, switch-window back,
+# show-urgent, show-keys, take-keys, toggle-touchpad, layout next, layout previous, layout
+# <number>, mode <name>, mode off, screens-off, show-window <number>, reload, quit, none.
+# A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -501,6 +501,9 @@ bounce = 0.0
 #
 # "show-keys" shows a page with all of these keys, as they are configured here. Any key or
 # a click closes it.
+#
+# "zoom in" and "zoom out" magnify what is around the cursor, while the screen is locked as
+# well, and "zoom off" ends that. Pictures of the screen and calls do not show it.
 #
 # "take-keys" is for programs that ask for all keys, such as games and remote desktops.
 # They get them, and no binding works meanwhile except this one, which takes the keys away
@@ -591,6 +594,11 @@ bounce = 0.0
 "mod+ctrl+up" = "look up"
 "mod+ctrl+right" = "look right"
 "mod+o" = "overview"
+
+"mod+z" = "zoom in"
+"mod+shift+z" = "zoom out"
+"mod+ctrl+wheel-up" = "zoom in"
+"mod+ctrl+wheel-down" = "zoom out"
 
 "alt+tab" = "switch-window"
 "alt+shift+tab" = "switch-window back"

@@ -816,6 +816,8 @@ pub enum Action {
     /// Takes the keys from a program that has asked for all of them, or gives them back.
     TakeKeys,
     ToggleTouchpad,
+    /// Shows everything larger or smaller, or as usual.
+    Zoom(Zoom),
     /// Uses another one of the keyboard layouts.
     SwitchLayout(LayoutChoice),
     ScreensOff,
@@ -824,6 +826,13 @@ pub enum Action {
     Reload,
     Quit,
     None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zoom {
+    In,
+    Out,
+    Off,
 }
 
 impl FromStr for Action {
@@ -865,6 +874,14 @@ impl FromStr for Action {
             "join" => return Ok(Self::Join(side()?)),
             "resize" => return Ok(Self::Resize(side()?)),
             "look" => return Ok(Self::Look(side()?)),
+            "zoom" => {
+                return Ok(Self::Zoom(match argument {
+                    Some("in") => Zoom::In,
+                    Some("out") => Zoom::Out,
+                    Some("off") => Zoom::Off,
+                    _ => bail!("\"zoom\" is either in, out or off"),
+                }));
+            }
             "mode" => {
                 return Ok(Self::Mode(match argument {
                     Some("off") => None,

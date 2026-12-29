@@ -108,6 +108,7 @@ sudo setcap cap_sys_nice+ep "$(command -v aura)"
 | `mod+s` | bring what is in the scratchpad, or put it away; with `shift` put the window there |
 | `mod` + scroll, or `mod+ctrl` + arrows | go to another of the nine screens of the workspace |
 | `mod+o` | see all nine: click one to go there, drag a window to another |
+| `mod+z`, or `mod+ctrl` + mouse wheel | look closer at what is around the cursor, with `shift` or the other way round from further away |
 | `print` | copy a picture of the screen, with `shift` of a part, with `mod` of the window |
 | `mod+shift+escape`, `mod+shift+p` | lock the screen, switch the screens off until you touch something |
 | `mod+u` | go to the window that wants attention |

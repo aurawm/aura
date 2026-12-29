@@ -30,7 +30,7 @@ use tracing::{info, warn};
 
 use crate::backend::tty;
 use crate::binds::{Held, is_of_device};
-use crate::config::{Action, Bound, Modifier, Trigger};
+use crate::config::{Action, Bound, Modifier, Trigger, Zoom};
 use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::grabs::{FINGERS, Purpose};
@@ -523,8 +523,8 @@ impl Aura {
         self.lock.as_ref().is_none_or(|lock| match action {
             // Somebody has to be in charge of the lock again.
             Action::Lock => lock.is_abandoned(),
-            // A password may need another layout.
-            Action::ScreensOff | Action::SwitchLayout(_) => true,
+            // A password may need another layout, and somebody may have to look closely.
+            Action::ScreensOff | Action::SwitchLayout(_) | Action::Zoom(_) => true,
             _ => false,
         })
     }
@@ -533,7 +533,7 @@ impl Aura {
     /// small steps does.
     fn repeats(&self, bound: &Bound, symbol: Keysym) -> bool {
         bound.repeat.unwrap_or(match bound.action {
-            Action::Resize(_) => true,
+            Action::Resize(_) | Action::Zoom(Zoom::In | Zoom::Out) => true,
             // A tile goes past a whole window each time.
             Action::Move(_) => (self.shell.focused())
                 .and_then(|id| self.shell.window(id))
@@ -741,6 +741,10 @@ impl Aura {
             Action::TakeKeys => self.take_keys(),
             Action::ToggleTouchpad => self.toggle_touchpad(),
             Action::SwitchLayout(to) => self.switch_layout(to),
+            // A held key goes on in smaller steps.
+            Action::Zoom(Zoom::In) => self.magnifier.zoom(step / KEY_STEP),
+            Action::Zoom(Zoom::Out) => self.magnifier.zoom(-step / KEY_STEP),
+            Action::Zoom(Zoom::Off) => self.magnifier.stop(),
             Action::Mode(name) => self.change_mode(name),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
@@ -1013,8 +1017,10 @@ impl Aura {
         self.linger(&under);
         self.point_at(location, &under, time);
         self.carry_attached(under.surface, location, time);
-        self.needs_redraw |=
-            self.backend.draws_cursor() || self.drag_icon.is_some() || self.captures.are_wanted();
+        self.needs_redraw |= self.backend.draws_cursor()
+            || self.drag_icon.is_some()
+            || self.captures.are_wanted()
+            || self.magnifier.is_on();
     }
 
     /// Focuses the window under the cursor if that is wanted. In the overview, one can point
