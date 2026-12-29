@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -214,6 +215,10 @@ pub struct Aura {
     pub summoned: Option<(String, f64)>,
     /// What fingers do that go through the workspaces.
     pub browses: Option<Browse>,
+    /// When the mouse or the touchpad was used last, and whether something waits for the
+    /// cursor to have rested long enough.
+    pub moved: f64,
+    pub awaits_rest: bool,
     pub scrolling: Scrolling,
     /// The key that repeats because it is held.
     pub held_key: Option<HeldKey>,
@@ -317,6 +322,7 @@ impl Aura {
         set_num_lock(&keyboard, wanted.num_lock);
         let pointer = seat.add_pointer();
         let protocols = Protocols::new(&handle, &mut backend, seat_state);
+        (protocols.pastes_with_middle).store(config.input.middle_click_paste, Ordering::Relaxed);
         let clock = Clock::new();
         let now = Duration::from(clock.now()).as_secs_f64();
         let idle = Idle::new(&handle, events.clone(), now);
@@ -377,6 +383,8 @@ impl Aura {
             passes_swipe: false,
             summoned: None,
             browses: None,
+            moved: 0.0,
+            awaits_rest: false,
             scrolling: Scrolling::default(),
             held_key: None,
             captured_keys: HashSet::new(),
@@ -1118,6 +1126,8 @@ impl Aura {
         }
         self.cursor.reconfigure(&config.cursor);
         self.backend.configure_devices(&config.input);
+        (self.protocols.pastes_with_middle)
+            .store(config.input.middle_click_paste, Ordering::Relaxed);
         self.shell.reconfigure(&config);
         self.panels.reconfigure(config.physics.clone());
         let outputs_changed = config.output != self.config.output;

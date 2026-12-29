@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Context, Error, Result, bail, ensure};
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer, de};
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 use smithay::utils::Transform;
@@ -207,6 +208,8 @@ pub struct Cursor {
     pub theme: String,
     pub size: u8,
     pub hide_while_typing: bool,
+    /// Seconds. 0 for never.
+    pub hide_after: u32,
 }
 
 impl Default for Cursor {
@@ -215,6 +218,7 @@ impl Default for Cursor {
             theme: String::new(),
             size: 0,
             hide_while_typing: true,
+            hide_after: 0,
         }
     }
 }
@@ -249,6 +253,7 @@ impl Default for Sound {
 pub struct Input {
     pub focus_follows_mouse: bool,
     pub cursor_follows_focus: bool,
+    pub middle_click_paste: bool,
     pub keyboard: Keyboard,
     pub mouse: Mouse,
     pub touchpad: Touchpad,
@@ -259,6 +264,7 @@ impl Default for Input {
         Self {
             focus_follows_mouse: true,
             cursor_follows_focus: true,
+            middle_click_paste: true,
             keyboard: Keyboard::default(),
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),
@@ -349,6 +355,12 @@ pub struct Mouse {
     pub speed: f64,
     pub acceleration: bool,
     pub natural_scroll: bool,
+    pub scroll_speed: f64,
+    pub left_handed: bool,
+    pub middle_emulation: bool,
+    /// While it is held, moving the mouse scrolls.
+    #[serde(deserialize_with = "unless_empty")]
+    pub scroll_button: Option<MouseButton>,
 }
 
 impl Default for Mouse {
@@ -357,6 +369,10 @@ impl Default for Mouse {
             speed: 0.0,
             acceleration: true,
             natural_scroll: false,
+            scroll_speed: 1.0,
+            left_handed: false,
+            middle_emulation: false,
+            scroll_button: None,
         }
     }
 }
@@ -364,10 +380,24 @@ impl Default for Mouse {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Touchpad {
+    pub off: bool,
+    pub off_with_mouse: bool,
     pub speed: f64,
     pub acceleration: bool,
     pub natural_scroll: bool,
+    pub scroll_speed: f64,
+    /// Without one, it is up to the touchpad.
+    #[serde(deserialize_with = "unless_empty")]
+    pub scroll: Option<Scroll>,
     pub tap: bool,
+    pub tap_buttons: TapButtons,
+    pub tap_and_drag: bool,
+    pub drag_lock: bool,
+    /// Without one, it is up to the touchpad.
+    #[serde(deserialize_with = "unless_empty")]
+    pub click: Option<Click>,
+    pub left_handed: bool,
+    pub middle_emulation: bool,
     pub disable_while_typing: bool,
     /// How many fingers carry a window. 0 for never.
     #[serde(deserialize_with = "fingers")]
@@ -380,15 +410,81 @@ pub struct Touchpad {
 impl Default for Touchpad {
     fn default() -> Self {
         Self {
+            off: false,
+            off_with_mouse: false,
             speed: 0.0,
             acceleration: true,
             natural_scroll: true,
+            scroll_speed: 1.0,
+            scroll: None,
             tap: true,
+            tap_buttons: TapButtons::LeftRightMiddle,
+            tap_and_drag: true,
+            drag_lock: false,
+            click: None,
+            left_handed: false,
+            middle_emulation: false,
             disable_while_typing: true,
             carry_fingers: 3,
             workspace_fingers: 4,
         }
     }
+}
+
+/// How one scrolls on a touchpad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Scroll {
+    TwoFingers,
+    Edge,
+    None,
+}
+
+/// Which buttons tapping with one, two and three fingers is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TapButtons {
+    LeftRightMiddle,
+    LeftMiddleRight,
+}
+
+/// What decides which button it is if the whole touchpad is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Click {
+    /// The place where it is pressed.
+    Areas,
+    /// The number of fingers on it.
+    Fingers,
+}
+
+/// As the kernel counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseButton(pub u32);
+
+impl FromStr for MouseButton {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let button = BUTTONS.iter().find(|(name, _)| *name == s);
+        button.map(|(_, code)| Self(*code)).with_context(|| {
+            let names = BUTTONS.map(|(name, _)| name).join(", ");
+            format!("\"{s}\" is not one of {names}")
+        })
+    }
+}
+
+/// Text that says nothing leaves something open.
+fn unless_empty<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let text = String::deserialize(deserializer)?;
+    let has_said = !text.is_empty();
+    has_said
+        .then(|| T::deserialize(text.into_deserializer()))
+        .transpose()
 }
 
 /// Fewer than three move the cursor and scroll.
@@ -612,6 +708,7 @@ pub enum Action {
     ShowKeys,
     /// Takes the keys from a program that has asked for all of them, or gives them back.
     TakeKeys,
+    ToggleTouchpad,
     ScreensOff,
     Reload,
     Quit,
@@ -703,6 +800,7 @@ impl FromStr for Action {
             "show-urgent" => Self::ShowUrgent,
             "show-keys" => Self::ShowKeys,
             "take-keys" => Self::TakeKeys,
+            "toggle-touchpad" => Self::ToggleTouchpad,
             "screens-off" => Self::ScreensOff,
             "reload" => Self::Reload,
             "quit" => Self::Quit,
@@ -1027,7 +1125,7 @@ macro_rules! deserialize_from_str {
         }
     )*};
 }
-deserialize_from_str!(Color, Mode, Modifier, Turn);
+deserialize_from_str!(Color, Mode, Modifier, MouseButton, Turn);
 
 impl Config {
     /// Reads the file at `path`, or the defaults if there is none.
@@ -1070,6 +1168,18 @@ impl Config {
             ("sound.hardness", sound.hardness, 0.0, 1.0),
             ("input.mouse.speed", input.mouse.speed, -1.0, 1.0),
             ("input.touchpad.speed", input.touchpad.speed, -1.0, 1.0),
+            (
+                "input.mouse.scroll-speed",
+                input.mouse.scroll_speed,
+                0.1,
+                10.0,
+            ),
+            (
+                "input.touchpad.scroll-speed",
+                input.touchpad.scroll_speed,
+                0.1,
+                10.0,
+            ),
         ]
         .map(|(name, value, min, max)| (name.to_owned(), value, min, max))
         .into();

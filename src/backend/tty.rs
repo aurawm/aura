@@ -36,7 +36,7 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::drm::control::{
     Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc, property,
 };
-use smithay::reexports::input::{AccelProfile, Device, Led, Libinput};
+use smithay::reexports::input::{Device, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
@@ -47,6 +47,7 @@ use smithay::wayland::presentation::Refresh;
 use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, info, warn};
 
+use crate::backend::devices::{configure, is_touchpad, listen};
 use crate::backend::edid::Identity;
 use crate::config;
 use crate::gamma::Ramps;
@@ -88,6 +89,8 @@ pub struct Tty {
     plugged: Vec<Plugged>,
     renderer: GlesRenderer,
     devices: Vec<Device>,
+    /// Somebody has switched them off with a key.
+    are_touchpads_off: bool,
     libinput: Libinput,
     session: LibSeatSession,
 }
@@ -357,6 +360,7 @@ impl Tty {
             plugged: Vec::new(),
             renderer,
             devices: Vec::new(),
+            are_touchpads_off: false,
             libinput,
             session,
         };
@@ -379,12 +383,14 @@ impl Tty {
                     match &event {
                         InputEvent::DeviceAdded { device } => {
                             let mut device = device.clone();
-                            configure(&mut device, &state.config.input);
+                            configure(&mut device, &state.config.input, tty.are_touchpads_off);
                             device.led_update(Led::from(leds));
                             tty.devices.push(device);
+                            tty.on_other_devices(&state.config.input);
                         }
                         InputEvent::DeviceRemoved { device } => {
                             tty.devices.retain(|other| other != device);
+                            tty.on_other_devices(&state.config.input);
                         }
                         _ => {}
                     }
@@ -436,8 +442,24 @@ impl Tty {
 
     pub fn configure_devices(&mut self, config: &config::Input) {
         for device in &mut self.devices {
-            configure(device, config);
+            configure(device, config, self.are_touchpads_off);
         }
+    }
+
+    fn on_other_devices(&self, config: &config::Input) {
+        for touchpad in self.devices.iter().filter(|device| is_touchpad(device)) {
+            listen(touchpad, &config.touchpad, self.are_touchpads_off);
+        }
+    }
+
+    /// Says whether touchpads are on now, if there is one.
+    pub fn toggle_touchpads(&mut self, config: &config::Input) -> Option<bool> {
+        if !self.devices.iter().any(is_touchpad) {
+            return None;
+        }
+        self.are_touchpads_off = !self.are_touchpads_off;
+        self.configure_devices(config);
+        Some(!self.are_touchpads_off)
     }
 
     pub fn show_leds(&mut self, leds: LedState) {
@@ -577,35 +599,6 @@ fn gpu(seat: &str) -> Result<PathBuf> {
     let primary = primary_gpu(seat).context("cannot look for a GPU")?;
     let any = || all_gpus(seat).ok()?.into_iter().next();
     primary.or_else(any).context("there is no GPU")
-}
-
-fn configure(device: &mut Device, config: &config::Input) {
-    let touchpad = device.config_tap_finger_count() > 0;
-    let (speed, acceleration, natural) = match touchpad {
-        true => {
-            let config = &config.touchpad;
-            (config.speed, config.acceleration, config.natural_scroll)
-        }
-        false => {
-            let config = &config.mouse;
-            (config.speed, config.acceleration, config.natural_scroll)
-        }
-    };
-    // Every device supports only some of these, and says so with an error.
-    if device.config_accel_is_available() {
-        let _ = device.config_accel_set_speed(speed);
-        let _ = device.config_accel_set_profile(match acceleration {
-            true => AccelProfile::Adaptive,
-            false => AccelProfile::Flat,
-        });
-    }
-    if device.config_scroll_has_natural_scroll() {
-        let _ = device.config_scroll_set_natural_scroll_enabled(natural);
-    }
-    if touchpad {
-        let _ = device.config_tap_set_enabled(config.touchpad.tap);
-        let _ = device.config_dwt_set_enabled(config.touchpad.disable_while_typing);
-    }
 }
 
 // --- screens ---------------------------------------------------------------

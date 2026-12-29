@@ -205,8 +205,9 @@ fn purpose(action: &Action, fullscreen: FullscreenKind) -> Option<(u32, String)>
         Action::Lock => (28, "lock the screen"),
         Action::ScreensOff => (29, "switch the screens off"),
         Action::TakeKeys => (30, "take the keys back from a program"),
-        Action::Reload => (31, "read the configuration again"),
-        Action::Quit => (32, "end aura"),
+        Action::ToggleTouchpad => (31, "switch the touchpad off or on"),
+        Action::Reload => (32, "read the configuration again"),
+        Action::Quit => (33, "end aura"),
         Action::None => return None,
     };
     Some((place, purpose.into()))

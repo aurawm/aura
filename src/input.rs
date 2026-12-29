@@ -225,6 +225,7 @@ impl Aura {
         let was_dark = is_touch(&event) && self.on_touch();
         if is_of_hand(&event) {
             self.needs_redraw |= self.cursor.come_back();
+            self.await_rest();
         }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<B>(&event, was_dark),
@@ -638,6 +639,7 @@ impl Aura {
             Action::ShowUrgent => self.show_urgent(),
             Action::ShowKeys => self.guide.toggle(),
             Action::TakeKeys => self.take_keys(),
+            Action::ToggleTouchpad => self.toggle_touchpad(),
             Action::ScreensOff => self.darken(),
             Action::Reload => self.reload_config(),
             Action::Quit => self.stop.stop(),
@@ -935,6 +937,28 @@ impl Aura {
         }
     }
 
+    /// Hides the cursor once nobody has used the mouse for as long as configured.
+    fn await_rest(&mut self) {
+        self.moved = self.now();
+        if self.config.cursor.hide_after == 0 || self.awaits_rest {
+            return;
+        }
+        let rest = Timer::from_duration(Duration::from_secs(self.config.cursor.hide_after.into()));
+        let waits = self.event_loop.insert_source(rest, |_, _, state| {
+            let left = f64::from(state.config.cursor.hide_after) - (state.now() - state.moved);
+            if left > 0.0 {
+                return TimeoutAction::ToDuration(Duration::from_secs_f64(left));
+            }
+            state.awaits_rest = false;
+            // Whoever holds something wants to see where.
+            if state.config.cursor.hide_after > 0 && !state.pointer.is_grabbed() {
+                state.needs_redraw |= state.cursor.step_aside();
+            }
+            TimeoutAction::Drop
+        });
+        self.awaits_rest = waits.is_ok();
+    }
+
     fn on_button<B: InputBackend>(&mut self, event: &B::PointerButtonEvent) {
         let serial = SERIAL_COUNTER.next_serial();
         let button = event.button_code();
@@ -1059,11 +1083,11 @@ impl Aura {
             return;
         }
         let source = event.source();
+        let speed = self.scroll_speed(source);
         let mut frame = AxisFrame::new(event.time_msec()).source(source);
         for axis in [Axis::Horizontal, Axis::Vertical] {
-            let steps = event.amount_v120(axis);
-            let amount = event
-                .amount(axis)
+            let steps = event.amount_v120(axis).map(|steps| steps * speed);
+            let amount = (event.amount(axis).map(|amount| amount * speed))
                 .unwrap_or_else(|| steps.unwrap_or(0.0) * 15.0 / 120.0);
             if amount != 0.0 {
                 frame = frame
@@ -1080,6 +1104,17 @@ impl Aura {
         let pointer = self.pointer.clone();
         pointer.axis(self, frame);
         pointer.frame(self);
+    }
+
+    /// How much further than usual programs scroll. In a window that is up to the desktop
+    /// around it.
+    fn scroll_speed(&self, source: AxisSource) -> f64 {
+        let input = &self.config.input;
+        match source {
+            _ if self.backend.is_nested() => 1.0,
+            AxisSource::Finger => input.touchpad.scroll_speed,
+            _ => input.mouse.scroll_speed,
+        }
     }
 
     /// While there is a list of windows, the wheel goes through that. Says whether it does.
@@ -1195,6 +1230,19 @@ impl Aura {
     }
 
     // --- touchpad ----------------------------------------------------------
+
+    fn toggle_touchpad(&mut self) {
+        let config = &self.config.input;
+        let is_on = self
+            .backend
+            .tty()
+            .and_then(|tty| tty.toggle_touchpads(config));
+        match is_on {
+            Some(true) => self.mention("The touchpad is on".into()),
+            Some(false) => self.mention("The touchpad is off\nThe same key brings it back.".into()),
+            None => {}
+        }
+    }
 
     /// Fingers that swipe together take hold of the window under the cursor, which then
     /// follows them, or of the whole workspace. If either takes another number of them, the

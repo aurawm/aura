@@ -305,6 +305,10 @@ than people, and there is no release.
   on 4 processors. In 6 seconds, 410 of some 450 possible pictures were shown when aura was
   allowed to go first, and 205 when it was not. As an ordinary user with the permission on
   the file it went first as well, and what it started did not.
+- **Settings of touchpads and mice**, in the virtual machine with copies of a touchpad and of
+  a mouse on USB: scrolling at another speed, at the edge and with a button, tapping, clicking
+  by areas and by fingers, switching the touchpad off with its key and by plugging in a
+  mouse, and the cursor that hides after a while.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

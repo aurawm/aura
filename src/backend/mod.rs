@@ -17,6 +17,7 @@ use crate::gamma::Ramps;
 use crate::shell::WindowId;
 use crate::state::Aura;
 
+mod devices;
 pub mod edid;
 pub mod tty;
 pub mod winit;

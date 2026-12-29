@@ -101,6 +101,9 @@ theme = ""
 size = 0
 # It is out of the way while you type, until you use the mouse again.
 hide-while-typing = true
+# s. It also goes away once you have not used the mouse for this long, until you do again.
+# 0 is never.
+hide-after = 0
 
 # Windows can be heard when they land, and when they bounce off the edge of the
 # screen: the harder the louder, and the larger the deeper.
@@ -119,6 +122,9 @@ focus-follows-mouse = true
 # Whether the cursor goes to the middle of a window that you focus or move with a key,
 # and to the other screen with you. Not when aura runs in a window.
 cursor-follows-focus = true
+# Whether the middle button pastes what you have marked. Programs that are open already
+# find out about a change here when they start the next time.
+middle-click-paste = true
 
 [input.keyboard]
 # XKB names, for example layout = "us,jp" and options = "ctrl:nocaps". Without a
@@ -139,12 +145,40 @@ repeat-delay = 300
 speed = 0.0
 acceleration = true
 natural-scroll = false
+# How much further than usual the wheel takes you, from 0.1 to 10.
+scroll-speed = 1.0
+left-handed = false
+# Whether the left and the right button together are the middle one.
+middle-emulation = false
+# While you hold this button, moving the mouse scrolls: "mouse-middle", "mouse-back" or
+# another one that [binds] knows. Without one, only what has no wheel may do that.
+scroll-button = ""
 
 [input.touchpad]
+off = false
+# Whether it is off while a mouse is there.
+off-with-mouse = false
 speed = 0.0
 acceleration = true
 natural-scroll = true
+scroll-speed = 1.0
+# "two-fingers", "edge" for one finger along the right edge, or "none". "" is what suits
+# the touchpad.
+scroll = ""
 tap = true
+# What tapping with one, two and three fingers is. "left-middle-right" is the other way.
+tap-buttons = "left-right-middle"
+# Tap, and touch it again at once: that finger drags. With the lock you can lift it for a
+# moment and go on, and another tap lets go.
+tap-and-drag = true
+drag-lock = false
+# Which button it is when you press the touchpad down: "areas" goes by the place, "fingers"
+# by how many are on it, two for the right button and three for the middle one. "" is what
+# suits the touchpad.
+click = ""
+# What the right corner does is what the left one does, and the other way round.
+left-handed = false
+middle-emulation = false
 disable-while-typing = true
 # Moving this many fingers together carries the window under the cursor: 3, 4, or
 # 0 for never.
@@ -324,8 +358,8 @@ bounce = 0.0
 # resize <side>, join <side>, next-tab, previous-tab, workspace <1-10>, send-to <1-10>,
 # look <side>, workspace next, workspace previous, workspace last, move-workspace <side>,
 # scratchpad, send-to scratchpad, scratchpad <program> [<command>], overview,
-# switch-window, switch-window back, show-urgent, show-keys, take-keys, screens-off,
-# show-window <number>, reload, quit, none. A side is left, right, up or down.
+# switch-window, switch-window back, show-urgent, show-keys, take-keys, toggle-touchpad,
+# screens-off, show-window <number>, reload, quit, none. A side is left, right, up or down.
 #
 # Every workspace is three screens wide and three high. "look" shows the one of these
 # nine cells that is on that side. "focus" and "move" go on to the next cell as well,
@@ -379,6 +413,8 @@ bounce = 0.0
 # "take-keys" is for programs that ask for all keys, such as games and remote desktops.
 # They get them, and no binding works meanwhile except this one, which takes the keys away
 # from the program and gives them back.
+#
+# "toggle-touchpad" switches the touchpad off, and on again.
 #
 # "screens-off" makes the screens dark until you touch a key, the mouse or the touchpad.
 #
@@ -488,6 +524,7 @@ bounce = 0.0
 "mod+shift+escape" = "lock"
 "mod+shift+p" = "screens-off"
 "mod+escape" = "take-keys"
+"XF86TouchpadToggle" = "toggle-touchpad"
 "mod+shift+r" = "reload"
 "mod+shift+e" = "quit"
 

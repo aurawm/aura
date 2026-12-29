@@ -1,5 +1,8 @@
 //! What clients ask for, protocol by protocol.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
@@ -115,6 +118,8 @@ pub struct Protocols {
     seat: SeatState<Aura>,
     data_device: DataDeviceState,
     primary_selection: PrimarySelectionState,
+    /// Whether programs that start hear of it.
+    pub pastes_with_middle: Arc<AtomicBool>,
     wlr_data_control: wlr_data_control::DataControlState,
     ext_data_control: ext_data_control::DataControlState,
     activation: XdgActivationState,
@@ -154,7 +159,12 @@ impl Protocols {
 
         let mut dmabuf = DmabufState::new();
         let buffers = backend.announce_dmabuf(&mut dmabuf, display);
-        let primary_selection = PrimarySelectionState::new::<Aura>(display);
+        let pastes_with_middle = Arc::new(AtomicBool::new(true));
+        let pastes = pastes_with_middle.clone();
+        let primary_selection =
+            PrimarySelectionState::new_with_filter::<Aura, _>(display, move |_| {
+                pastes.load(Ordering::Relaxed)
+            });
         Self {
             compositor: CompositorState::new_v6::<Aura>(display),
             buffers,
@@ -178,6 +188,7 @@ impl Protocols {
                 is_trusted,
             ),
             primary_selection,
+            pastes_with_middle,
             activation: XdgActivationState::new::<Aura>(display),
             foreign: XdgForeignState::new::<Aura>(display),
             kde_decoration: KdeDecorationState::new::<Aura>(display, KdeMode::Server),

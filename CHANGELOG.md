@@ -229,3 +229,13 @@ headings that have no entries for a release.
 - aura goes before other programs when the processors are busy, if it is allowed to, so that
   windows move smoothly while something large is being built. `sudo setcap cap_sys_nice+ep` on
   the program allows it. The README says more.
+- Touchpads and mice can be set up like in other desktops. New under `[input.touchpad]`: `off`,
+  `off-with-mouse`, `scroll-speed`, `scroll`, `tap-buttons`, `tap-and-drag`, `drag-lock`,
+  `click`, `left-handed` and `middle-emulation`. Under `[input.mouse]`: `scroll-speed`,
+  `scroll-button`, `left-handed` and `middle-emulation`.
+- The key for the touchpad that many laptops have switches it off and on, as does
+  `toggle-touchpad`.
+- `hide-after` under `[cursor]` hides the cursor when the mouse has not been used for so many
+  seconds.
+- `middle-click-paste = false` under `[input]` keeps the middle button from pasting what is
+  marked.
