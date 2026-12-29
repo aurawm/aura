@@ -82,6 +82,8 @@ use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::wayland::shell::xdg::dialog::XdgDialogState;
 use smithay::wayland::xdg_system_bell::XdgSystemBellState;
+use smithay::wayland::fifo::FifoManagerState;
+use smithay::wayland::commit_timing::CommitTimingManagerState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
@@ -148,6 +150,8 @@ impl Protocols {
         PointerGesturesState::new::<Aura>(display);
         XdgDialogState::new::<Aura>(display);
         XdgSystemBellState::new::<Aura>(display);
+        FifoManagerState::new::<Aura>(display);
+        CommitTimingManagerState::new::<Aura>(display);
         PointerConstraintsState::new::<Aura>(display);
         RelativePointerManagerState::new::<Aura>(display);
         TextInputManagerState::new::<Aura>(display);
@@ -260,6 +264,7 @@ impl CompositorHandler for Aura {
         // Holding back the commit until it has is what keeps a slow client from
         // stalling everybody else's animation.
         add_pre_commit_hook::<Self, _>(surface, |state, _, surface| {
+            state.note_pace(surface);
             let dmabuf = with_states(surface, |states| {
                 let mut attributes = states.cached_state.get::<SurfaceAttributes>();
                 match &attributes.pending().buffer {

@@ -47,6 +47,7 @@ mod monitors;
 mod mouse;
 mod notices;
 mod origin;
+mod pace;
 mod panels;
 mod pen;
 mod physics;

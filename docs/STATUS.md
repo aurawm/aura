@@ -356,6 +356,10 @@ than people, and there is no release.
 - **Staying awake by rule**, in the virtual machine, by when its screen went off.
 - **Opening in place of the terminal**, in a window, with kitty: in the same slot, with the
   whole screen handed over and given back, and from a terminal on another workspace.
+- **Pictures ahead of time**, in a window and in the virtual machine. A test program handed in
+  30 at once, and each could be seen for one refresh. Others were seen at the first refresh
+  after the time they had asked for. Behind another window it went on once per second. vkcube
+  ran on, and SDL 3.4.22 chose Wayland by itself, and X11 with aura from before.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing
@@ -433,6 +437,7 @@ than people, and there is no release.
 - Sharing the screen with Chromium, and in a call over a network.
 - Real drawing tablets, and drawing programs other than GTK 4.
 - Whether the bell sounds pleasant. It was not listened to.
+- Real games that hand in their pictures ahead of time.
 - Long sessions. The longest so far took minutes.
 
 This file describes present reality, not planned work. Keep plans in

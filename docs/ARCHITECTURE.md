@@ -51,6 +51,7 @@ simulation animates anything.
 | `pen` | The same for the pen of a drawing tablet, and which part of the screen that stands for |
 | `dialogs` | Which dialogs have to be answered before the window they belong to goes on |
 | `origin` | From which window a program was started |
+| `pace` | Pictures that programs hand in ahead of time, and when each may be seen |
 | `panels` | Which bars, launchers, notifications and menus there are, and how they come and go |
 | `bars`, `docks` | What each bar has been told about the workspaces, or about the windows, and what it asks for |
 | `keys` | Which program gets all keys, even those that something is bound to |

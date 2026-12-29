@@ -1,6 +1,7 @@
 //! What aura runs on: a window of another desktop, or the hardware itself.
 
 use std::ffi::CStr;
+use std::time::Duration;
 
 use anyhow::Result;
 use smithay::backend::allocator::{Fourcc, Modifier};
@@ -66,6 +67,15 @@ impl Backend {
         match self {
             Self::Winit(_) => None,
             Self::Tty(tty) => Some(tty),
+        }
+    }
+
+    /// The first time after `now` at which a screen can show something new, and how far
+    /// apart these times are. The desktop around a window does not say.
+    pub fn refresh_after(&self, output: &Output, now: Duration) -> Option<(Duration, Duration)> {
+        match self {
+            Self::Winit(_) => None,
+            Self::Tty(tty) => tty.refresh_after(output, now),
         }
     }
 

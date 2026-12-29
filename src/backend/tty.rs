@@ -577,6 +577,18 @@ impl Tty {
         }
     }
 
+    /// When a screen can show something that is drawn from now on, and how far apart its
+    /// refreshes are.
+    pub fn refresh_after(&self, output: &Output, now: Duration) -> Option<(Duration, Duration)> {
+        let monitor = (self.monitors.iter()).find(|monitor| monitor.output == *output)?;
+        let (next, interval) = (monitor.next_refresh(now), monitor.interval());
+        Some(match monitor.frame {
+            // The next one is taken.
+            Frame::Shown { .. } => (next + interval, interval),
+            Frame::Idle | Frame::Due => (next, interval),
+        })
+    }
+
     fn monitor(&mut self, output: &Output) -> Option<&mut Monitor> {
         (self.monitors.iter_mut()).find(|monitor| monitor.output == *output)
     }

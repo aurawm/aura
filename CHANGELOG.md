@@ -291,3 +291,6 @@ headings that have no entries for a release.
   themselves.
 - `in-place = true` in a rule opens a window as a tab in front of the one that it was started
   from, such as a video player in front of its terminal, which is back when it closes.
+- Programs can hand over their pictures ahead of time and say when each is to be seen
+  (`fifo-v1` and `commit-timing-v1`), so that games and videos run evenly. Programs that use
+  SDL 3 run without the detour through X11 for that reason.

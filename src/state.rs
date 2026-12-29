@@ -19,7 +19,7 @@ use smithay::desktop::utils::{
 };
 use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Window, WindowSurfaceType,
-    layer_map_for_output,
+    find_popup_root_surface, layer_map_for_output,
 };
 use smithay::input::keyboard::{KeyboardHandle, Keycode, ModifiersState, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, MotionEvent, PointerHandle};
@@ -54,7 +54,9 @@ use crate::docks::Dock;
 use crate::gamma::Tint;
 use crate::geom::{Rect, Vec2, vec2};
 use crate::guide::Guide;
-use crate::handlers::{ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped};
+use crate::handlers::{
+    ClientState, Plan, Protocols, announce_output, announce_scale, is_mapped, root_of,
+};
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::keys::Keys;
@@ -64,6 +66,7 @@ use crate::listing::Listing;
 use crate::lock::Lock;
 use crate::monitors::Arrangement;
 use crate::notices::Notices;
+use crate::pace::Pace;
 use crate::panels::{Panels, is_demanding, shown_in};
 use crate::pen::Pen;
 use crate::physics::Impact;
@@ -241,6 +244,7 @@ pub struct Aura {
     pub pen: Pen,
     pub layouts: Layouts,
     pub bindings: Bindings,
+    pub pace: Pace,
     /// The window in which somebody has pressed a button or a key last, and when.
     pub used: Option<(WindowId, f64)>,
     /// When the mouse or the touchpad was used last, and whether something waits for the
@@ -417,6 +421,7 @@ impl Aura {
             pen: Pen::default(),
             layouts: Layouts::default(),
             bindings: Bindings::default(),
+            pace: Pace::default(),
             used: None,
             moved: 0.0,
             awaits_rest: false,
@@ -1081,7 +1086,7 @@ impl Aura {
     }
 
     /// Tells everything visible on `output` that it is time to draw again.
-    pub fn send_frames(&self, output: &Output) {
+    pub fn send_frames(&mut self, output: &Output) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
             if let Some(window) = app.window.as_ref().filter(|_| self.is_watched(*id))
@@ -1100,6 +1105,29 @@ impl Aura {
         for surface in lock.into_iter().chain(cursor).chain(&self.drag_icon) {
             send_frames_surface_tree(surface, output, time, None, |_, _| Some(output.clone()));
         }
+        self.show_next_pictures(output);
+    }
+
+    /// Whether what `output` shows includes a surface.
+    pub fn shows(&self, output: &Output, surface: &WlSurface) -> bool {
+        let mut root = root_of(surface);
+        if let Some(popup) = self.popups.find_popup(&root) {
+            root = find_popup_root_surface(&popup).unwrap_or(root);
+        }
+        let is_loose = |other: &WlSurface| *other == root;
+        if self.cursor.surface().is_some_and(is_loose)
+            || self.drag_icon.as_ref().is_some_and(is_loose)
+        {
+            return true;
+        }
+        if let Some(lock) = &self.lock {
+            return lock.surface_on(output).is_some_and(is_loose);
+        }
+        if let Some(id) = self.window_of(&root) {
+            return self.is_watched(id) && self.output_of(id) == Some(output);
+        }
+        let panels = layer_map_for_output(output);
+        panels.layers().any(|panel| *panel.wl_surface() == root)
     }
 
     /// Collects who wants to know when what `output` shows now could be seen.
@@ -1128,7 +1156,7 @@ impl Aura {
 
     /// Some clients stop responding altogether when they cannot draw. So let
     /// the ones out of sight draw as well, just very slowly.
-    fn send_hidden_frames(&self) {
+    fn send_hidden_frames(&mut self) {
         let time = self.clock.now();
         for (id, app) in &self.apps {
             if let Some(window) = app.window.as_ref().filter(|_| !self.is_watched(*id))
@@ -1137,6 +1165,7 @@ impl Aura {
                 window.send_frame(output, time, None, |_, _| Some(output.clone()));
             }
         }
+        self.show_hidden_pictures();
     }
 
     /// Where files are that the configuration names without a full path.
