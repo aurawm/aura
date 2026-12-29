@@ -229,7 +229,9 @@ than people, and there is no release.
 - **Nobody there**, in the virtual machine: the screen was locked with swaylock and switched
   off at the right times, and a movement, a key or another console brought it back. A lock
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
-  until then. A test program heard when it should, as swayidle would. Firefox kept the
+  until then. Both happened again as soon after somebody had been there as the first time,
+  also with a long time between the two settings. A test program heard when it should, as
+  swayidle would. Firefox kept the
   screen on for a video with sound while that could be seen, also with D-Bus and portals.
 - **Going to sleep**, in the virtual machine, with a stand-in for logind: the screen was
   locked with swaylock before the computer slept, some 40 ms after it was to, also while it

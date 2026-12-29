@@ -35,6 +35,15 @@ pub struct Idle {
     /// Whether the locker was started since then. It may have failed, and would again.
     has_locked: bool,
     timer: Option<RegistrationToken>,
+    /// What the timer does not wait for, because it was done when it was set.
+    done: Done,
+}
+
+/// What does not have to be done any more while nobody is there.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Done {
+    lock: bool,
+    darken: bool,
 }
 
 /// What is to be done, and how many seconds from now something else is.
@@ -45,14 +54,13 @@ struct Due {
     next: Option<f64>,
 }
 
-/// `is_locked` and `is_dark` say what does not have to be done any more.
-fn due(times: &config::Idle, idle_for: f64, is_locked: bool, is_dark: bool) -> Due {
+fn due(times: &config::Idle, idle_for: f64, done: Done) -> Due {
     let left = |after: u32, is_done: bool| {
         let is_wanted = after > 0 && !is_done;
         is_wanted.then(|| f64::from(after) - idle_for)
     };
-    let lock = left(times.lock_after, is_locked);
-    let darken = left(times.screens_off_after, is_dark);
+    let lock = left(times.lock_after, done.lock);
+    let darken = left(times.screens_off_after, done.darken);
     let is_due = |left: Option<f64>| left.is_some_and(|left| left <= 0.0);
     let later = [lock, darken]
         .into_iter()
@@ -91,6 +99,7 @@ impl Idle {
             was_touched: false,
             has_locked: false,
             timer: None,
+            done: Done::default(),
         }
     }
 }
@@ -143,8 +152,17 @@ impl Aura {
             let seat = self.seat.clone();
             self.idle.notifier.notify_activity(&seat);
         }
-        if self.idle.timer.is_none() {
+        // Somebody has unlocked the screen or switched the screens on again. Until then the
+        // timer had only waited for what was left, which can be hours away.
+        if self.idle.timer.is_none() || self.idle.done != self.done() {
             self.await_idleness();
+        }
+    }
+
+    fn done(&self) -> Done {
+        Done {
+            lock: self.idle.has_locked || self.lock.is_some(),
+            darken: self.backend.is_dark(),
         }
     }
 
@@ -153,7 +171,9 @@ impl Aura {
         if let Some(timer) = self.idle.timer.take() {
             self.event_loop.remove(timer);
         }
-        if let Some(next) = self.pass_time() {
+        let next = self.pass_time();
+        self.idle.done = self.done();
+        if let Some(next) = next {
             let timer = Timer::from_duration(next);
             // It is not set again whenever somebody moves the mouse. It finds out itself.
             let timer =
@@ -178,12 +198,8 @@ impl Aura {
         if self.backend.is_nested() || self.idle.is_inhibited {
             return None;
         }
-        let due = due(
-            &self.config.idle,
-            self.now() - self.idle.since,
-            self.idle.has_locked || self.lock.is_some(),
-            self.backend.is_dark(),
-        );
+        let idle_for = self.now() - self.idle.since;
+        let due = due(&self.config.idle, idle_for, self.done());
         if due.lock {
             info!("nobody is there, locking the screen");
             self.idle.has_locked = true;
@@ -248,7 +264,11 @@ mod tests {
         };
         let expect = |idle_for, is_locked, is_dark, lock, darken, next| {
             let expected = Due { lock, darken, next };
-            assert_eq!(due(&times, idle_for, is_locked, is_dark), expected);
+            let done = Done {
+                lock: is_locked,
+                darken: is_dark,
+            };
+            assert_eq!(due(&times, idle_for, done), expected);
         };
         expect(0.0, false, false, false, false, Some(300.0));
         expect(300.0, false, false, true, false, Some(60.0));
@@ -270,6 +290,6 @@ mod tests {
             darken: false,
             next: None,
         };
-        assert_eq!(due(&never, 1e6, false, false), expected);
+        assert_eq!(due(&never, 1e6, Done::default()), expected);
     }
 }
