@@ -60,6 +60,8 @@ render_elements! {
     Backdrop=Backdrop,
 }
 
+/// How far the cursor and what hangs from it may reach onto the next screen, in px.
+const REACH: f64 = 256.0;
 /// How far a bent sheet reaches beyond the edges of the window, in px, to have
 /// room for smooth edges.
 const EDGE: f64 = 3.0;
@@ -350,16 +352,14 @@ impl Aura {
 
         let mut cursor = 0;
         let pointer = self.pointer.current_location().into();
-        if screen.area.contains(pointer) {
+        // On the next screen one can see the rest of what is at the edge of this one.
+        let reaches = |point| screen.area.inset(-REACH).contains(point);
+        if reaches(pointer) {
             let at = director.place(pointer);
             director.scene = (self.cursor).elements(director.renderer, (at.x, at.y).into(), scale);
             cursor = director.scene.len();
         }
-        if let Some(icon) = self
-            .drag_icon
-            .as_ref()
-            .filter(|_| screen.area.contains(dragged))
-        {
+        if let Some(icon) = self.drag_icon.as_ref().filter(|_| reaches(dragged)) {
             director.surface(&icon.surface, dragged + icon.offset.into());
         }
         match &self.lock {

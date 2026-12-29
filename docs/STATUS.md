@@ -372,7 +372,8 @@ than people, and there is no release.
 - **What hangs from the cursor**, in a window: a picture that is dragged is where its program
   wants it to be. Of two dialogs for one window the other one is asked when one hides.
 - **Fullscreen on a certain monitor**, in the virtual machine with two: a window that was open
-  already and a new one went to the one that their program had named.
+  already and a new one went to the one that their program had named. A cursor at the edge
+  between them could be seen on both.
 - **Programs that nobody can see**, in the virtual machine: with the screens dark, and with
   another console in front, a test program could draw once per second.
 - **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
