@@ -21,7 +21,7 @@ use smithay::reexports::calloop::channel::Sender;
 use smithay::utils::{Physical, Size};
 use tracing::{debug, warn};
 
-use crate::config::{Color, WallpaperMode};
+use crate::config::{Color, WallpaperMode, locate};
 use crate::render::Backdrop;
 use crate::state::{Aura, pixels};
 
@@ -165,14 +165,6 @@ fn read(path: &Path, background: Color) -> Result<RgbImage> {
     Ok(opaque)
 }
 
-/// Where a path from the configuration leads. `base` is the directory of that file.
-fn locate(path: &str, home: Option<PathBuf>, base: &Path) -> PathBuf {
-    match (path.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ => base.join(path),
-    }
-}
-
 impl Aura {
     /// Has to be called when an output or the configuration changes. The wallpaper
     /// follows once it is ready.
@@ -184,7 +176,7 @@ impl Aura {
         let path = path.unwrap_or(&theme.wallpaper);
         let size = pixels(output).filter(|_| !path.is_empty());
         let design = size.map(|size| {
-            let path = locate(path, std::env::home_dir(), self.config_directory());
+            let path = locate(path, self.config_directory());
             Design {
                 modified: path.metadata().and_then(|file| file.modified()).ok(),
                 path,
@@ -391,17 +383,5 @@ mod tests {
         let colors: Vec<_> = picture.unwrap().pixels().map(|pixel| pixel[0]).collect();
         assert_eq!(colors, [0, 128, 255]);
         assert!(read(&file, "#000000".parse().unwrap()).is_err());
-    }
-
-    #[test]
-    fn paths_can_start_at_home_or_next_to_the_configuration() {
-        let locate = |path, home: Option<&str>| {
-            locate(path, home.map(PathBuf::from), Path::new("/etc/aura"))
-        };
-        let home = Some("/home/me");
-        assert_eq!(locate("~/a b.jpg", home), Path::new("/home/me/a b.jpg"));
-        assert_eq!(locate("/x/y.png", home), Path::new("/x/y.png"));
-        assert_eq!(locate("y.png", home), Path::new("/etc/aura/y.png"));
-        assert_eq!(locate("~/y.png", None), Path::new("/etc/aura/~/y.png"));
     }
 }

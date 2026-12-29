@@ -322,6 +322,8 @@ than people, and there is no release.
   gone once that had ended.
 - **Workspaces that belong to a monitor**, by unit tests, one of them at random, and in the
   virtual machine with two monitors, one of which came and went. Rules that name a monitor.
+- **A configuration in several files**, in a window: an included file was saved, had a mistake
+  in it, was missing and came back. What programs found in their environment.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

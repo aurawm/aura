@@ -1,4 +1,4 @@
-//! Notices when the configuration file has been saved.
+//! Notices when the configuration file, or one that it includes, has been saved.
 //!
 //! It is the directory that is watched, because most editors do not change a file but put
 //! another one in its place. What happened there does not matter: whoever is called looks
@@ -16,6 +16,7 @@ use smithay::reexports::rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use smithay::reexports::rustix::io::{Errno, read};
 use tracing::{info, warn};
 
+use crate::include::sources;
 use crate::state::Aura;
 
 /// How long to wait for the rest of what an editor does when it saves.
@@ -25,19 +26,22 @@ const SETTLING_TIME: Duration = Duration::from_millis(100);
 pub struct Watch {
     source: Option<RegistrationToken>,
     is_settling: bool,
-    /// The configuration as it was when it was read last, even if there is a mistake in it.
-    seen: Option<String>,
+    /// The files of the configuration as they were when they were read last, even if there
+    /// is a mistake in them.
+    seen: Vec<(PathBuf, Option<String>)>,
 }
 
 impl Aura {
     /// Applies the configuration whenever it is saved from now on. Has to be called again
     /// when it is read, because it may be a link to another file by then.
     pub fn watch_config(&mut self) {
-        self.watch.seen = std::fs::read_to_string(self.config_path()).ok();
+        self.watch.seen = sources(self.config_path());
         if let Some(source) = self.watch.source.take() {
             self.event_loop.remove(source);
         }
-        let changes = match open(&directories(self.config_path())) {
+        let files = self.watch.seen.iter();
+        let places: Vec<_> = files.flat_map(|(path, _)| directories(path)).collect();
+        let changes = match open(&places) {
             Ok(changes) => changes,
             Err(err) => return warn!("cannot tell when the configuration is saved: {err}"),
         };
@@ -71,8 +75,9 @@ impl Aura {
         let timer = self.event_loop.insert_source(timer, |_, _, state| {
             state.watch.is_settling = false;
             // Without a file nothing happens, because there will soon be another one.
-            let text = std::fs::read_to_string(state.config_path()).ok();
-            if text.is_some() && text != state.watch.seen {
+            let files = sources(state.config_path());
+            let is_there = files.first().is_some_and(|(_, text)| text.is_some());
+            if is_there && files != state.watch.seen {
                 state.reload_config();
             }
             TimeoutAction::Drop

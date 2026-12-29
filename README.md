@@ -125,7 +125,8 @@ aura --default-config > ~/.config/aura/config.toml
 
 The file explains every option. `[physics]` is about how windows feel. Changes apply as
 soon as you save the file, so you can tune it with a window in reach. If there is a
-mistake in it, a message at the top of the screen says where.
+mistake in it, a message at the top of the screen says where, and so does
+`aura --check-config`. It can be spread over several files: `include = ["colours.toml"]`.
 
 ### From scripts
 

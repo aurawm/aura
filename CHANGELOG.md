@@ -252,3 +252,7 @@ headings that have no entries for a release.
 - Workspaces can belong to a monitor: `workspaces = [9, 10]` under `[output.NAME]`. They go
   there as soon as it is connected.
 - `output` in a rule opens windows on a certain monitor.
+- The configuration can be spread over several files with `include`. Saving any of them is
+  enough.
+- `[environment]` says what programs find in their environment.
+- `aura --check-config` says whether there is a mistake in the configuration, and where.

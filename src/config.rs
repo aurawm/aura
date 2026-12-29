@@ -16,6 +16,7 @@ use serde::{Deserialize, Deserializer, de};
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 use smithay::utils::Transform;
 
+use crate::include::{self, In};
 use crate::layout::Side;
 use crate::physics;
 use crate::rules::{self, Rule};
@@ -27,6 +28,8 @@ pub const WORKSPACES: usize = 10;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Config {
+    /// Other files that this one builds on.
+    pub include: Vec<String>,
     pub modifier: Modifier,
     pub nested_modifier: Modifier,
     pub terminal: String,
@@ -34,6 +37,7 @@ pub struct Config {
     pub locker: String,
     pub idle: Idle,
     pub autostart: Vec<String>,
+    pub environment: Environment,
     pub layout: Layout,
     pub theme: Theme,
     pub cursor: Cursor,
@@ -50,6 +54,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            include: Vec::new(),
             modifier: Modifier::Super,
             nested_modifier: Modifier::Alt,
             terminal: String::new(),
@@ -57,6 +62,7 @@ impl Default for Config {
             locker: String::new(),
             idle: Idle::default(),
             autostart: Vec::new(),
+            environment: Environment::default(),
             layout: Layout::default(),
             theme: Theme::default(),
             cursor: Cursor::default(),
@@ -500,6 +506,39 @@ fn fingers<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> 
     }
 }
 
+/// What programs find in their environment, besides what aura has in its own. `None` is for
+/// what should not be there.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Environment(pub BTreeMap<String, Option<String>>);
+
+impl<'de> Deserialize<'de> for Environment {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged, expecting = "expected a text, a number, or false")]
+        enum Value {
+            Text(String),
+            Number(i64),
+            Is(bool),
+        }
+        let table = BTreeMap::<String, Value>::deserialize(deserializer)?;
+        let read = |(name, value): (String, Value)| {
+            let value = match value {
+                Value::Text(text) => Some(text),
+                Value::Number(number) => Some(number.to_string()),
+                Value::Is(false) => None,
+                Value::Is(true) => return Err(format!("{name} needs a text, such as \"1\"")),
+            };
+            let is_text = !(value.as_ref()).is_some_and(|text| text.contains('\0'));
+            match name.is_empty() || name.contains(['=', '\0']) || !is_text {
+                true => Err(format!("\"{name}\" cannot be in the environment")),
+                false => Ok((name, value)),
+            }
+        };
+        let table: Result<_, _> = table.into_iter().map(read).collect();
+        table.map(Self).map_err(de::Error::custom)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Output {
@@ -936,7 +975,7 @@ impl FromStr for Trigger {
 
 /// A key combination. `main` is the configured modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Keys {
+pub struct Keys {
     main: bool,
     logo: bool,
     ctrl: bool,
@@ -1181,16 +1220,17 @@ deserialize_from_str!(Color, Mode, Modifier, MouseButton, Turn);
 impl Config {
     /// Reads the file at `path`, or the defaults if there is none.
     pub fn load(path: &Path) -> Result<Self> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                Self::parse(&text).with_context(|| format!("cannot use {}", path.display()))
+        match path.try_exists() {
+            Ok(false) => Ok(Self::default()),
+            _ => {
+                let config: Self = include::gather(path, &mut Vec::new())?.try_into()?;
+                config.check()?;
+                Ok(config)
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(err).with_context(|| format!("cannot read {}", path.display())),
         }
     }
 
-    fn parse(text: &str) -> Result<Self> {
+    pub fn parse(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text)?;
         config.check()?;
         Ok(config)
@@ -1265,9 +1305,18 @@ impl Config {
     }
 }
 
+/// Where a path from the configuration leads. `base` is the directory of the file.
+pub fn locate(path: &str, base: &Path) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => base.join(path),
+    }
+}
+
 /// Says what is wrong with a configuration in few words, for somebody who has to put it
 /// right. The first line is a title.
 pub fn explain(err: &Error, path: &Path) -> String {
+    let path = err.downcast_ref().map_or(path, |In(path)| path);
     let file = path.file_name().unwrap_or(path.as_os_str()).display();
     let Some(err) = err.downcast_ref::<toml::de::Error>() else {
         return format!("There is a mistake in {file}\n{}", err.root_cause());
@@ -1553,6 +1602,43 @@ mod tests {
         assert_eq!(key(Action::Lock), "mod+shift+escape");
         assert_eq!(key(Action::SwitchWindow { back: true }), "alt+shift+tab");
         assert_eq!(binds.key_for(&Action::None), None);
+    }
+
+    #[test]
+    fn paths_can_start_at_home_or_next_to_the_configuration() {
+        let locate = |path| locate(path, Path::new("/etc/aura"));
+        if let Some(home) = std::env::home_dir() {
+            assert_eq!(locate("~/a b.jpg"), home.join("a b.jpg"));
+        }
+        assert_eq!(locate("/x/y.png"), Path::new("/x/y.png"));
+        assert_eq!(locate("y.png"), Path::new("/etc/aura/y.png"));
+        assert_eq!(locate("~.png"), Path::new("/etc/aura/~.png"));
+    }
+
+    #[test]
+    fn programs_get_the_environment_they_are_given() {
+        let own = "[environment]\nA = \"b c\"\nSIZE = 24\nEMPTY = \"\"\nGONE = false";
+        let Environment(found) = Config::parse(own).unwrap().environment;
+        let found: Vec<_> = (found.iter())
+            .map(|(name, value)| (name.as_str(), value.as_deref()))
+            .collect();
+        let expected = [
+            ("A", Some("b c")),
+            ("EMPTY", Some("")),
+            ("GONE", None),
+            ("SIZE", Some("24")),
+        ];
+        assert_eq!(found, expected);
+        for (own, expected) in [
+            ("A = true", "needs a text"),
+            ("A = [1]", "a text, a number, or false"),
+            ("\"A=B\" = \"c\"", "cannot be in the environment"),
+            ("\"\" = \"c\"", "cannot be in the environment"),
+            ("A = \"\\u0000\"", "cannot be in the environment"),
+        ] {
+            let mistake = Config::parse(&format!("[environment]\n{own}")).unwrap_err();
+            assert!(mistake.to_string().contains(expected), "{mistake}");
+        }
     }
 
     #[test]

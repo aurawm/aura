@@ -32,6 +32,7 @@ mod grabs;
 mod guide;
 mod handlers;
 mod idle;
+mod include;
 mod input;
 mod keys;
 mod layout;
@@ -84,6 +85,7 @@ console, it takes over the screen.
 
 Options:
   --config <file>   use this instead of ~/.config/aura/config.toml
+  --check-config    say whether there is a mistake in it and exit
   --default-config  print the default configuration and exit
   --version         print the version and exit
   --help            print this and exit
@@ -91,6 +93,7 @@ Options:
 
 fn main() -> Result<()> {
     let mut config_path = Config::default_path();
+    let mut only_checks = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -106,6 +109,7 @@ fn main() -> Result<()> {
                 return remote::ask(&format!("do {}", action.join(" ")));
             }
             Some(request @ ("state" | "watch")) => return remote::ask(request),
+            Some("--check-config") => only_checks = true,
             Some("--default-config") => {
                 print!("{}", config::DEFAULT_CONFIG);
                 return Ok(());
@@ -120,6 +124,10 @@ fn main() -> Result<()> {
             }
             _ => bail!("unknown option {}\n\n{HELP}", arg.display()),
         }
+    }
+
+    if only_checks {
+        return include::check(&config_path);
     }
 
     let filter = EnvFilter::try_from_env("AURA_LOG").unwrap_or_else(|_| EnvFilter::new(LOG));

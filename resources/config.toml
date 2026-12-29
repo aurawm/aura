@@ -7,6 +7,11 @@
 # If there is a mistake in it, or a number that makes no sense, aura uses none of it
 # and says what is wrong at the top of the screen, until that is put right.
 
+# Other files to build on, for example ["colours.toml", "~/.config/aura/laptop.toml"], next
+# to this one unless they start with / or ~. What this file says counts for more, except
+# that rules and "autostart" add up. Saving one of them is enough, too.
+include = []
+
 # Key that all bindings below call "mod". The second one is used when aura runs
 # as a window inside another desktop, whose own shortcuts would get in the way.
 # super, alt, ctrl or shift.
@@ -21,6 +26,14 @@ locker = ""
 
 # Commands to run once at startup, for example ["waybar", "dunst"].
 autostart = []
+
+# For programs that aura starts from now on, and what those start. false is for what should
+# not be there.
+#
+# [environment]
+# QT_QPA_PLATFORM = "wayland"
+# MOZ_ENABLE_WAYLAND = 1
+# GTK_IM_MODULE = false
 
 [idle]
 # After how many seconds without a key, the mouse or the touchpad the "locker" locks the

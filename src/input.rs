@@ -838,9 +838,16 @@ impl Aura {
     pub fn program(&self, path: &str) -> Command {
         let mut program = Command::new(path);
         program
-            .env("WAYLAND_DISPLAY", &self.socket)
             .env("XDG_CURRENT_DESKTOP", "aura")
-            .env("XDG_SESSION_TYPE", "wayland")
+            .env("XDG_SESSION_TYPE", "wayland");
+        for (name, value) in &self.config.environment.0 {
+            match value {
+                Some(value) => program.env(name, value),
+                None => program.env_remove(name),
+            };
+        }
+        program
+            .env("WAYLAND_DISPLAY", &self.socket)
             .stdin(Stdio::null())
             // Out of reach of a ctrl+c meant for aura.
             .process_group(0);
