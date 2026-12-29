@@ -360,7 +360,7 @@ impl Aura {
             .as_ref()
             .filter(|_| screen.area.contains(dragged))
         {
-            director.surface(icon, dragged);
+            director.surface(&icon.surface, dragged + icon.offset.into());
         }
         match &self.lock {
             Some(lock) => director.lock(lock),

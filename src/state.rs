@@ -218,7 +218,7 @@ pub struct Aura {
     pub cursor: Cursor,
     pub sound: Sound,
     /// What is being dragged from one client to another.
-    pub drag_icon: Option<WlSurface>,
+    pub drag_icon: Option<DragIcon>,
     pub arrangement: Arrangement,
     pub linger: Linger,
     pub tear_offs: TearOffs,
@@ -1120,11 +1120,8 @@ impl Aura {
         }
         if is_due(true) {
             let lock = self.lock.as_ref().and_then(|lock| lock.surface_on(output));
-            for surface in lock
-                .into_iter()
-                .chain(self.cursor.surface())
-                .chain(&self.drag_icon)
-            {
+            let icon = self.drag_icon.as_ref().map(|icon| &icon.surface);
+            for surface in lock.into_iter().chain(self.cursor.surface()).chain(icon) {
                 send_frames_surface_tree(surface, output, time, None, here);
             }
         }
@@ -1135,7 +1132,7 @@ impl Aura {
         let root = self.host_of(surface);
         let is_loose = |other: &WlSurface| *other == root;
         if self.cursor.surface().is_some_and(is_loose)
-            || self.drag_icon.as_ref().is_some_and(is_loose)
+            || (self.drag_icon.as_ref()).is_some_and(|icon| is_loose(&icon.surface))
         {
             return true;
         }
@@ -1246,6 +1243,14 @@ impl Aura {
         }
         self.needs_redraw = true;
     }
+}
+
+/// What hangs from the pointer while something is dragged from one program to another.
+#[derive(Debug)]
+pub struct DragIcon {
+    pub surface: WlSurface,
+    /// Where the program wants it to be, relative to the pointer.
+    pub offset: Point<i32, Logical>,
 }
 
 /// What a program has to know about its window to draw it.

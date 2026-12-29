@@ -106,7 +106,7 @@ use crate::power;
 use crate::rules::Rule;
 use crate::sandbox::is_trusted;
 use crate::shell::{CellId, Edges, Spot, WindowId};
-use crate::state::{App, Aura, Description, Menu, Newcomer, names};
+use crate::state::{App, Aura, Description, DragIcon, Menu, Newcomer, names};
 use crate::tear_off;
 
 /// How long a request to focus a window stays valid, in seconds.
@@ -554,18 +554,18 @@ impl Aura {
     /// Surfaces that hang from the pointer.
     fn commit_loose(&mut self, surface: &WlSurface) {
         if self.cursor.surface() == Some(surface) {
+            let moved = take_shift(surface);
             with_states(surface, |states| {
-                let mut attributes = states.cached_state.get::<SurfaceAttributes>();
-                let moved = attributes.current().buffer_delta.take();
-                if let (Some(moved), Some(data)) =
-                    (moved, states.data_map.get::<CursorImageSurfaceData>())
-                {
+                if let Some(data) = states.data_map.get::<CursorImageSurfaceData>() {
                     data.lock().unwrap().hotspot -= moved;
                 }
             });
             self.needs_redraw = true;
         }
-        self.needs_redraw |= self.drag_icon.as_ref() == Some(surface);
+        if let Some(icon) = (self.drag_icon.as_mut()).filter(|icon| icon.surface == *surface) {
+            icon.offset += take_shift(surface);
+            self.needs_redraw = true;
+        }
     }
 
     fn commit_popup(&mut self, popup: &PopupKind) {
@@ -670,6 +670,14 @@ pub fn announce_output_to(root: &WlSurface, output: &Output) {
         output.enter(surface);
         announce_scale_to(surface, states, output);
     });
+}
+
+/// How far a program has moved what a surface shows since the last time somebody asked.
+fn take_shift(surface: &WlSurface) -> Point<i32, Logical> {
+    with_states(surface, |states| {
+        let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+        attributes.current().buffer_delta.take().unwrap_or_default()
+    })
 }
 
 pub fn announce_scale(surface: &WlSurface, output: &Output) {
@@ -1201,7 +1209,15 @@ impl ClientDndGrabHandler for Aura {
     ) {
         self.tear_offs.start(source.as_ref());
         self.pick_up_attached();
-        self.drag_icon = icon;
+        self.drag_icon = icon.map(|surface| {
+            if let Some(output) = self.active_output() {
+                announce_output_to(&surface, output);
+            }
+            DragIcon {
+                offset: take_shift(&surface),
+                surface,
+            }
+        });
         self.linger.is_on = true;
         self.needs_redraw = true;
     }
