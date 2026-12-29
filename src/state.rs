@@ -1203,6 +1203,7 @@ impl Aura {
                 warn!("cannot use the configured keyboard layout: {err}");
             }
             self.look_at_layouts();
+            self.keep_layout();
             if wanted.num_lock != self.config.input.keyboard.num_lock {
                 set_num_lock(&keyboard, wanted.num_lock);
             }

@@ -55,6 +55,15 @@ impl Aura {
         let keyboard = self.keyboard.clone();
         keyboard.with_xkb_state(self, |mut context| context.set_layout(Layout(number)));
         self.look_at_layouts();
+        self.keep_layout();
+    }
+
+    /// Has the focused window remember the layout that is used now.
+    pub fn keep_layout(&mut self) {
+        let now = self.layouts.now;
+        if let Some(app) = self.shell.focused().and_then(|id| self.apps.get_mut(&id)) {
+            app.layout = now;
+        }
     }
 
     /// Has to be called when there are others.
@@ -71,10 +80,6 @@ impl Aura {
                 names: names.collect(),
             }
         });
-        let now = self.layouts.now;
-        if let Some(app) = self.shell.focused().and_then(|id| self.apps.get_mut(&id)) {
-            app.layout = now;
-        }
     }
 
     /// Has to be called after keys, because some of them may be there to change it.
@@ -84,7 +89,10 @@ impl Aura {
         }
         let before = self.layouts.now;
         self.look_at_layouts();
+        // Otherwise the key may have been one that goes to another window, which has a layout
+        // of its own.
         if self.layouts.now != before {
+            self.keep_layout();
             self.mention_layout();
         }
     }
@@ -100,7 +108,10 @@ impl Aura {
     pub fn recall_layout(&mut self) {
         let app = (self.shell.focused()).and_then(|id| self.apps.get(&id));
         let wanted = app.map(|app| app.layout);
-        if let Some(wanted) = wanted.filter(|_| self.config.input.keyboard.layout_per_window)
+        // There may have been more of them when the window was used last.
+        let is_there = |wanted: &u32| (*wanted as usize) < self.layouts.names.len();
+        if let Some(wanted) = wanted.filter(is_there)
+            && self.config.input.keyboard.layout_per_window
             && wanted != self.layouts.now
         {
             self.use_layout(wanted);
