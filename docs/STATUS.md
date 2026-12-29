@@ -112,7 +112,8 @@ than people, and there is no release.
   When nothing is carried aura is not connected to it.
 - **Programs.** kitty, Firefox with its menus and drop-down lists and with text
   dragged out of it, a GTK dialog, waybar, wofi, swaybg, wl-clipboard, and Japanese
-  input with fcitx5 and mozc.
+  input with fcitx5 and mozc. fcitx5 switches that on and off for each window by itself,
+  because aura lists the windows, unless its own `ShareInputState` is `All`.
 - **Workspaces in bars** with waybar 0.16.0 and quickshell 0.3.2, by clicking and,
   in waybar, by scrolling. On two monitors in the virtual machine each bar showed
   its own workspaces, also after one monitor was unplugged and came back. A script
