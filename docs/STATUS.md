@@ -364,7 +364,8 @@ than people, and there is no release.
   kitty, and with GTK 4, by the borders that lit up and by where the keys went.
 - **Staying awake by rule**, in the virtual machine, by when its screen went off.
 - **Opening in place of the terminal**, in a window, with kitty: in the same slot, with the
-  whole screen handed over and given back, and from a terminal on another workspace.
+  whole screen handed over and given back, and from a terminal on another workspace. After a
+  program that had gone fullscreen by itself the terminal was as large as before.
 - **Pictures ahead of time**, in a window and in the virtual machine. A test program handed in
   30 at once, and each could be seen for one refresh. Others were seen at the first refresh
   after the time they had asked for. Behind another window it went on once per second. vkcube

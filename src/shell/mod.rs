@@ -267,12 +267,8 @@ impl Cell {
             && fullscreen.id != id
             && self.tree.tabs(id).contains(&fullscreen.id)
         {
-            *fullscreen = Fullscreen {
-                id,
-                kind: fullscreen.kind,
-                by_user: true,
-                by_program: false,
-            };
+            fullscreen.id = id;
+            fullscreen.by_program = false;
         }
     }
 }
@@ -1077,10 +1073,11 @@ impl Shell {
         let tile = tiles.iter().find(|(shown, _)| *shown == id);
         let mut tabs = self.cells[index].tree.tabs(id).to_vec();
         tabs.retain(|other| *other != id);
-        // Among tabs it is the slot that fills the screen, unless it is only for this one.
+        // Among tabs it is the slot that fills the screen, unless it is only for this one, or
+        // nobody but its program wanted that.
         let large = self
             .fullscreen(id)
-            .filter(|it| it.kind == FullscreenKind::Pseudo);
+            .filter(|it| it.kind == FullscreenKind::Pseudo && it.by_user);
         self.detach(id);
         if !tabs.is_empty()
             && let Some(large) = large
@@ -1089,7 +1086,6 @@ impl Shell {
             let next = cell.shown(&tabs);
             cell.fullscreen = Some(Fullscreen {
                 id: next,
-                by_user: true,
                 by_program: false,
                 ..large
             });

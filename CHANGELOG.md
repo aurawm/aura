@@ -290,7 +290,8 @@ headings that have no entries for a release.
   seen, or only while it is fullscreen. That is for programs that do not ask for it
   themselves.
 - `in-place = true` in a rule opens a window as a tab in front of the one that it was started
-  from, such as a video player in front of its terminal, which is back when it closes.
+  from, such as a video player in front of its terminal, which is back when it closes. If the
+  player was fullscreen by itself, the terminal is as large as before.
 - Programs can hand over their pictures ahead of time and say when each is to be seen
   (`fifo-v1` and `commit-timing-v1`), so that games and videos run evenly. Programs that use
   SDL 3 run without the detour through X11 for that reason.

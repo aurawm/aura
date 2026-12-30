@@ -1793,6 +1793,43 @@ fn fullscreen_goes_from_tab_to_tab() {
     assert_eq!(desk.shell.covering(0), None);
 }
 
+#[test]
+fn the_room_that_a_program_has_taken_among_tabs_goes_with_it() {
+    let goes: [fn(&mut Shell); 4] = [
+        |shell| shell.close(WindowId(2)),
+        |shell| shell.stow(WindowId(2)),
+        |shell| shell.send_to(4),
+        |shell| {
+            shell.focus_tab(true);
+            shell.focus_tab(true);
+            shell.close(WindowId(2));
+        },
+    ];
+    for (way, goes) in goes.into_iter().enumerate() {
+        for by_user in [false, true] {
+            let mut desk = Desk::new(3);
+            desk.shell.focus(WindowId(2));
+            desk.shell.join_side(Side::Left);
+            desk.wait(1.0);
+            assert_eq!((desk.tabs(2), desk.shown()), (vec![1, 2], vec![2, 3]));
+            let before = desk.slot(1);
+            assert_ne!(before, WHOLE);
+            if by_user {
+                desk.shell.set_fullscreen(WindowId(2), Some(Pseudo));
+            }
+            desk.shell.request_fullscreen(WindowId(2), Some(Pseudo));
+            assert_eq!(desk.slot(2), WHOLE);
+            goes(&mut desk.shell);
+            desk.wait(1.0);
+            // What the user has made large is the slot, whatever is in it.
+            let expected = if by_user { WHOLE } else { before };
+            assert_eq!(desk.slot(1), expected, "{way}, by the user: {by_user}");
+            assert_eq!(desk.shell.is_fullscreen(WindowId(1)), by_user);
+            assert_eq!(desk.shell.focused(), Some(WindowId(1)));
+        }
+    }
+}
+
 /// It is only stuck to its slot at first, and still one of the tabs there.
 #[test]
 fn a_tab_in_the_hand_can_be_shown_again_after_another_one_was() {
