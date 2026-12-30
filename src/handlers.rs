@@ -896,9 +896,9 @@ impl XdgShellHandler for Aura {
         } else if let Some(id) = self.window_of(surface.wl_surface())
             && let Some(screen) = output.and_then(|output| self.screen_on(&output))
         {
-            // Whoever works there with another program would type into this one.
             let interrupted = self.shell.interrupted_by(id, screen);
-            if interrupted.is_none_or(|other| self.is_of_program(surface.wl_surface(), other)) {
+            let is_own = |other| self.is_of_program(surface.wl_surface(), other);
+            if may_interrupt(interrupted, just_used(self.used, self.now()), is_own) {
                 is_elsewhere = self.shell.move_to_screen(id, screen);
             }
         }
@@ -956,11 +956,26 @@ fn sides_of(edges: ResizeEdge) -> Edges {
     [across, down]
 }
 
+/// The window that somebody has used last, if its program can still mean that.
+fn just_used(used: Option<(WindowId, f64)>, now: f64) -> Option<WindowId> {
+    used.filter(|(_, at)| now - at < USED).map(|(id, _)| id)
+}
+
+/// Whether a program may take a window to where another one is in use. Whoever works there
+/// with another program would type into this one. But if they have only just used this one,
+/// it is what they are waiting for, and the mouse has gone ahead.
+fn may_interrupt(
+    interrupted: Option<WindowId>,
+    just_used: Option<WindowId>,
+    is_own: impl Fn(WindowId) -> bool,
+) -> bool {
+    interrupted.is_none_or(&is_own) || just_used.is_some_and(is_own)
+}
+
 impl Aura {
     fn request_maximized(&mut self, surface: &ToplevelSurface, is_wanted: bool) {
         if let Some(id) = self.window_of(surface.wl_surface()) {
-            let now = self.now();
-            let is_used = (self.used).is_some_and(|(it, at)| it == id && now - at < USED);
+            let is_used = just_used(self.used, self.now()) == Some(id);
             if is_used && !self.shell.is_fullscreen_to_program(id) {
                 self.shell
                     .set_fullscreen(id, is_wanted.then_some(FullscreenKind::Pseudo));
@@ -1294,3 +1309,51 @@ smithay::delegate_data_device!(Aura);
 smithay::delegate_primary_selection!(Aura);
 smithay::delegate_data_control!(Aura);
 smithay::delegate_ext_data_control!(Aura);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::geom::Rect;
+    use crate::shell::Shell;
+
+    /// Two monitors: on the first one the slides and the notes for them, which belong to the
+    /// same program, and on the second one a text that is in use.
+    fn at_work() -> (Shell, [WindowId; 3]) {
+        let mut shell = Shell::new(&Config::default());
+        for (name, x) in [("A", 0.0), ("B", 1600.0)] {
+            shell.add_screen(name.into(), Rect::new(x, 0.0, 1600.0, 900.0));
+        }
+        let mut open = |screen: usize| {
+            shell.switch_to(shell.screens()[screen].workspace);
+            shell.open(shell.active_cell(), None)
+        };
+        let windows = [open(0), open(0), open(1)];
+        (shell, windows)
+    }
+
+    #[test]
+    fn programs_do_not_interrupt_whoever_uses_another_one() {
+        let (mut shell, [slides, notes, text]) = at_work();
+        let may_present = |shell: &Shell, used| {
+            let is_own = |id| [slides, notes].contains(&id);
+            may_interrupt(
+                shell.interrupted_by(slides, 1),
+                just_used(used, 10.0),
+                is_own,
+            )
+        };
+        assert!(!may_present(&shell, None));
+        assert!(!may_present(&shell, Some((text, 9.9))));
+        // The mouse was faster than the program, and is over the text already.
+        assert!(may_present(&shell, Some((slides, 9.5))));
+        assert!(may_present(&shell, Some((notes, 9.5))));
+        // That was long ago.
+        assert!(!may_present(&shell, Some((slides, 10.0 - USED))));
+        // Nobody works there, or only with the same program.
+        shell.move_to_screen(notes, 1);
+        assert!(may_present(&shell, None));
+        shell.show(slides);
+        assert!(may_present(&shell, Some((text, 9.9))));
+    }
+}
