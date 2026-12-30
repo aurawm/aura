@@ -310,3 +310,5 @@ headings that have no entries for a release.
   with a fingerprint. The screens are on then, and lock again after the usual time.
 - OBS and other programs that ask the portal for the screen still find it after somebody has
   logged out and soon in again, also if another desktop was used before.
+- The wallpaper can be seen through a translucent window, such as a terminal, also after
+  `mod+shift+f` has given it the whole screen. It was black behind it before.

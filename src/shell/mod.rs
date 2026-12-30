@@ -488,6 +488,13 @@ impl Shell {
         self.covers_screen(id) || self.fullscreen(id).is_some_and(|f| f.by_program)
     }
 
+    /// Whether a window is fullscreen and nobody but its program has wanted that. Programs
+    /// are promised that nothing can be seen behind them then.
+    pub fn is_fullscreen_by_itself(&self, id: WindowId) -> bool {
+        self.fullscreen(id)
+            .is_some_and(|f| f.by_program && !f.by_user)
+    }
+
     /// The window that covers a whole screen, if any.
     pub fn covering(&self, screen: usize) -> Option<WindowId> {
         let screen = self.screens.get(screen).filter(|_| !self.is_overview)?;

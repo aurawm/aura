@@ -390,6 +390,11 @@ than people, and there is no release.
   another console in front, a test program could draw once per second.
 - **The list of windows while two fingers scroll**, in the virtual machine: programs scroll as
   before afterwards.
+- **What is behind a translucent fullscreen window**, in a window: with kitty at half its
+  opacity the wallpaper was the same after `mod+shift+f` as after `mod+f` and on the way there,
+  and neither the bar nor the other tile could be seen. It was black behind a test program that
+  had asked for fullscreen itself. In the virtual machine an opaque kitty was still shown
+  without a copy, at a scale of 1 and 1.25.
 - **Rust 1.88**, the oldest version it claims to support, compiles it.
 
 ## Partial or Missing

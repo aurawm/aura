@@ -42,7 +42,7 @@ mod sheet;
 mod strip;
 
 pub use backdrop::Backdrop;
-use canvas::{Canvas, Past};
+use canvas::{Canvas, Past, covers, opaque_parts};
 use frost::{Frost, Lens, Order, Pane};
 use list::{Card, fitted};
 pub use list::{List, Row};
@@ -683,7 +683,17 @@ impl Director<'_> {
                 self.lone(*front, Behind::Everything);
             }
             let start = self.scene.len();
-            self.fullscreen(&root);
+            // Nothing of ours is around it, which allows the hardware to put it on the screen
+            // without us copying it.
+            let (surface, contents) = &root;
+            self.surface(surface, self.screen.area.min() - *contents);
+            if !shell.is_fullscreen_by_itself(id) && self.is_see_through(id, start) {
+                // Then it needs a picture of what is behind it, as if it was the only tile.
+                self.scene.truncate(start);
+                self.lone(id, Behind::Ground);
+                return self.ground();
+            }
+            self.cover(self.stage.curtain.clone(), Color32F::BLACK);
             if self.private.contains(&id) {
                 // The black behind it is all there is to see.
                 self.hide(start..self.scene.len() - 1, None);
@@ -731,6 +741,11 @@ impl Director<'_> {
             self.landing_spot();
         }
         self.cells();
+        self.ground()
+    }
+
+    /// What is behind all tiles. Returns where it begins.
+    fn ground(&mut self) -> usize {
         let ground = self.scene.len();
         self.layer(WlrLayer::Bottom);
         self.layer(WlrLayer::Background);
@@ -1066,11 +1081,16 @@ impl Director<'_> {
         ))
     }
 
-    /// Shows a window without anything of ours around it, which allows the
-    /// hardware to put it on the screen without us copying it.
-    fn fullscreen(&mut self, (surface, contents): &(WlSurface, Vec2)) {
-        self.surface(surface, self.screen.area.min() - *contents);
-        self.cover(self.stage.curtain.clone(), Color32F::BLACK);
+    /// Whether anything could be seen through a window that covers the screen, and that is
+    /// what the scene has from `start` on. What it does not reach to is not a part of it.
+    fn is_see_through(&self, id: WindowId, start: usize) -> bool {
+        let window = self.apps.get(&id).and_then(|app| app.window.as_ref());
+        let Some(size) = window.map(|window| window.geometry().size) else {
+            return false;
+        };
+        let size: Size<i32, Physical> = size.to_physical_precise_round(self.scale);
+        let size = Size::from((size.w.min(self.pixels.w), size.h.min(self.pixels.h)));
+        !covers(&opaque_parts(&self.scene[start..], size, self.scale), size)
     }
 
     /// How wide the border of a window is, in physical px.
@@ -1410,7 +1430,7 @@ fn opacity(theme: &Theme, own: Option<f64>, focus: f64, pose: &Pose) -> f64 {
     let rest = theme.unfocused_opacity + (theme.focused_opacity - theme.unfocused_opacity) * focus;
     let rest = own.unwrap_or(rest);
     let opacity = rest * (1.0 + (theme.carried_opacity - 1.0) * pose.lift);
-    // There is nothing behind a window that covers the screen.
+    // Through a window that covers the screen one sees only as much as its program wants.
     solid(1.0 + (opacity - 1.0) * pose.framed)
 }
 

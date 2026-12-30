@@ -227,8 +227,11 @@ put back and the program hears that it failed.
 
 **Fullscreen.** There are two kinds. In pseudo fullscreen a window has the slot it
 would have as the only tile, with everything that comes with a slot. In real
-fullscreen it covers the screen and is drawn without a frame. The shell also keeps
-who wanted it, the user or the program. A program is told that it is fullscreen if it
+fullscreen it covers the screen and is drawn without a frame. If it is opaque, nothing else
+is drawn, so that the hardware can show it without a copy. Where one can see through it there
+is the wallpaper, as if it was the only tile, or black if nobody but the program has wanted
+fullscreen, because `xdg-shell` promises programs that nothing shows behind them then. The
+shell also keeps who wanted it, the user or the program. A program is told that it is fullscreen if it
 asked or has the whole screen. If only the user has made its window larger, it keeps
 its controls, and does not notice more than a new size. What has the focus of a cell can
 always be seen: it is the fullscreen window or floats in front of it. `Shell::make_way`

@@ -186,21 +186,7 @@ impl Canvas {
         }
         self.size = size;
         self.scale = scale;
-        self.opaque.clear();
-        let area = Rectangle::from_size(size);
-        for element in &elements {
-            let geometry = element.geometry(scale.into());
-            self.opaque.extend(
-                element
-                    .opaque_regions(scale.into())
-                    .into_iter()
-                    .map(|mut rect| {
-                        rect.loc += geometry.loc;
-                        rect
-                    })
-                    .filter_map(|rect| rect.intersection(area)),
-            );
-        }
+        self.opaque = opaque_parts(&elements, size, scale);
 
         // The previous frame is still in there, unless this is a new tracker.
         let age = usize::from(self.tracker.is_some());
@@ -266,8 +252,23 @@ impl Canvas {
     }
 }
 
+/// The parts of something with this size that one cannot see through.
+pub fn opaque_parts(
+    elements: &[impl Element],
+    size: Size<i32, Physical>,
+    scale: f64,
+) -> Vec<Rectangle<i32, Physical>> {
+    let area = Rectangle::from_size(size);
+    let parts = elements.iter().flat_map(|element| {
+        let start = element.geometry(scale.into()).loc;
+        let regions = element.opaque_regions(scale.into()).into_iter();
+        regions.map(move |rect| Rectangle::new(rect.loc + start, rect.size))
+    });
+    parts.filter_map(|rect| rect.intersection(area)).collect()
+}
+
 /// Whether `parts` leave nothing out of something with this size.
-fn covers(parts: &[Rectangle<i32, Physical>], size: Size<i32, Physical>) -> bool {
+pub fn covers(parts: &[Rectangle<i32, Physical>], size: Size<i32, Physical>) -> bool {
     let whole = Rectangle::from_size(size);
     whole.subtract_rects(parts.iter().copied()).is_empty()
 }
@@ -275,6 +276,30 @@ fn covers(parts: &[Rectangle<i32, Physical>], size: Size<i32, Physical>) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::renderer::element::Id;
+    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+
+    #[test]
+    fn one_can_see_through_a_surface_unless_what_is_opaque_covers_all_of_it() {
+        let size = Size::from((100, 80));
+        let part = |x, w, alpha| {
+            let area = Rectangle::new((x, 0).into(), (w, 80).into());
+            let color = Color32F::new(0.0, 0.0, 0.0, alpha);
+            SolidColorRenderElement::new(Id::new(), area, 0_usize, color, Kind::Unspecified)
+        };
+        let is_covered = |parts: &[SolidColorRenderElement]| {
+            let opaque = opaque_parts(parts, size, 1.25);
+            let area = Rectangle::from_size(size);
+            assert!(opaque.iter().all(|part| area.contains_rect(*part)));
+            covers(&opaque, size)
+        };
+        assert!(is_covered(&[part(0, 100, 1.0)]));
+        assert!(!is_covered(&[part(0, 100, 0.5)]));
+        // It counts where they are, and not only how large.
+        assert!(is_covered(&[part(0, 60, 1.0), part(60, 60, 1.0)]));
+        assert!(!is_covered(&[part(0, 60, 1.0), part(60, 60, 0.5)]));
+        assert!(!is_covered(&[part(0, 60, 1.0), part(0, 60, 1.0)]));
+    }
 
     #[test]
     fn a_window_is_opaque_if_its_parts_leave_nothing_out() {

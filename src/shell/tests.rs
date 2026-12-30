@@ -1794,6 +1794,26 @@ fn fullscreen_goes_from_tab_to_tab() {
 }
 
 #[test]
+fn a_window_that_the_user_has_made_fullscreen_is_not_so_by_itself() {
+    let id = WindowId(1);
+    for kind in [Pseudo, Real] {
+        let mut desk = Desk::new(2);
+        assert!(!desk.shell.is_fullscreen_by_itself(id));
+        desk.shell.request_fullscreen(id, Some(kind));
+        assert!(desk.shell.is_fullscreen_by_itself(id));
+        // Whoever presses the key wants it as well, whatever the program asked for before
+        // or asks for then.
+        desk.shell.set_fullscreen(id, Some(Real));
+        assert!(!desk.shell.is_fullscreen_by_itself(id));
+        desk.shell.set_fullscreen(id, None);
+        desk.shell.set_fullscreen(id, Some(Real));
+        assert!(!desk.shell.is_fullscreen_by_itself(id));
+        desk.shell.request_fullscreen(id, Some(kind));
+        assert!(!desk.shell.is_fullscreen_by_itself(id));
+    }
+}
+
+#[test]
 fn the_room_that_a_program_has_taken_among_tabs_goes_with_it() {
     let goes: [fn(&mut Shell); 4] = [
         |shell| shell.close(WindowId(2)),
