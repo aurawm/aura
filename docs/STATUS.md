@@ -142,6 +142,10 @@ than people, and there is no release.
   and showed the lock, and when it changed its size. Scripts that wait for changes
   got each one and nothing in between, also across a switch of consoles, and were
   told when their monitor was unplugged. Requests that break the rules did no harm.
+- **Logging out and in again**, in the virtual machine, with a systemd of the user that stays:
+  xdg-desktop-portal 1.22.2 named monitors and windows as things to share after the second
+  login as after the first, and OBS found them. Also when that portal had been set up for
+  Hyprland before. The message bus was dbus-daemon, not dbus-broker.
 - **Recording with OBS** 33.0.3, through the same portal, in a window of sway at 58.8 Hz
   with something that moves all the time: 55 to 57 different pictures per second, and 57 in
   sway itself. With aura from before there were 53 to 55, and some 25 of 300 came late

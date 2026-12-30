@@ -307,3 +307,5 @@ headings that have no entries for a release.
   instead of waiting until somebody is back.
 - Unlocking the screen counts as somebody being there even without a key or the mouse, such as
   with a fingerprint. The screens are on then, and lock again after the usual time.
+- OBS and other programs that ask the portal for the screen still find it after somebody has
+  logged out and soon in again, also if another desktop was used before.

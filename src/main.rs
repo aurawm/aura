@@ -1,6 +1,7 @@
 //! aura: a tiling Wayland compositor where windows are physical objects.
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use backend::Backend;
 use backend::tty::Tty;
 use backend::winit::Winit;
 use config::Config;
+use input::is_installed;
 use state::Aura;
 
 mod attention;
@@ -218,20 +220,36 @@ fn introduce(state: &Aura) {
         Some(_) => "DISPLAY",
         None => "DISPLAY=",
     });
-    let mut child = match program.spawn() {
-        Ok(child) => child,
-        Err(err) => return info!("services will not find aura: cannot run {INTRODUCE}: {err}"),
-    };
-    let (sender, result) = mpsc::channel();
-    thread::spawn(move || sender.send(child.wait()));
-    match result.recv_timeout(PATIENCE) {
-        Ok(Ok(status)) if status.success() => {}
-        Ok(Ok(status)) => info!("services may not find aura: {INTRODUCE} ended with {status}"),
-        Ok(Err(err)) => warn!("cannot wait for {INTRODUCE}: {err}"),
-        Err(_) => warn!("services may not find aura: D-Bus does not answer"),
+    if let Err(err) = carry_out(program) {
+        return info!("services may not find aura: {INTRODUCE} {err:#}");
+    }
+    if is_installed(SYSTEMCTL) {
+        // It outlives a session if somebody logs in again soon, but what shares the screen
+        // for it does not. It only looks for that when it starts, so it would tell every
+        // program that there is no screen to share. aura cannot wait until it is done,
+        // because it waits for something that waits for aura.
+        let mut program = state.program(SYSTEMCTL);
+        program.args(["--user", "--quiet", "--no-block", "try-restart", PORTAL]);
+        if let Err(err) = carry_out(program) {
+            info!("programs may not be able to share the screen: {SYSTEMCTL} {err:#}");
+        }
     }
 }
 
+/// Runs a program that has to be done before anything else is started.
+fn carry_out(mut program: Command) -> Result<()> {
+    let mut child = program.spawn().context("cannot be run")?;
+    let (sender, result) = mpsc::channel();
+    thread::spawn(move || sender.send(child.wait()));
+    let status = (result.recv_timeout(PATIENCE).context("does not answer")?)
+        .context("cannot be waited for")?;
+    ensure!(status.success(), "ended with {status}");
+    Ok(())
+}
+
 const INTRODUCE: &str = "dbus-update-activation-environment";
-/// How long D-Bus may hold up the start.
+const SYSTEMCTL: &str = "systemctl";
+/// What programs ask for the screen, unless they do without a portal.
+const PORTAL: &str = "xdg-desktop-portal.service";
+/// How long D-Bus and systemd may each hold up the start.
 const PATIENCE: Duration = Duration::from_secs(2);
