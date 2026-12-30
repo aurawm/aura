@@ -2317,6 +2317,42 @@ fn whoever_uses_a_window_goes_with_it_to_another_screen() {
 }
 
 #[test]
+fn a_program_that_goes_to_another_screen_keeps_the_room_that_the_user_has_given_it() {
+    let now = |desk: &Desk| {
+        let fullscreen = desk.shell.fullscreen(WindowId(1));
+        fullscreen.map(|it| (it.kind, it.by_user, it.by_program))
+    };
+    for kind in [Pseudo, Real] {
+        // The same as if it had stayed where it was.
+        for screen in [0, 1] {
+            let mut desk = busy_on_the_second().0;
+            desk.shell.focus(WindowId(1));
+            desk.shell.set_fullscreen(WindowId(1), Some(kind));
+            desk.wait(1.0);
+            desk.shell.move_to_screen(WindowId(1), screen);
+            desk.shell.request_fullscreen(WindowId(1), Some(Pseudo));
+            assert_eq!(now(&desk), Some((kind, true, true)), "{screen}");
+            desk.wait(1.0);
+            let area = match kind {
+                Pseudo => desk.shell.tiling_area(screen),
+                Real => desk.shell.screens()[screen].area,
+            };
+            assert_eq!(desk.slot(1), area);
+            desk.shell.request_fullscreen(WindowId(1), None);
+            let left = (kind == Pseudo).then_some((Pseudo, true, false));
+            assert_eq!(now(&desk), left, "{screen}");
+            // Nothing is left behind.
+            desk.shell.focus(WindowId(2));
+            assert_eq!(desk.shell.fullscreen(WindowId(2)), None);
+        }
+    }
+    // What nobody has asked for does not come from going there.
+    let mut desk = busy_on_the_second().0;
+    desk.shell.move_to_screen(WindowId(1), 1);
+    assert_eq!(now(&desk), None);
+}
+
+#[test]
 fn a_window_stays_what_it_is_when_its_program_goes_to_another_screen() {
     let visit = |desk: &mut Desk, id| {
         desk.shell.move_to_screen(id, 1);

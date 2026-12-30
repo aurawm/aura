@@ -300,7 +300,7 @@ headings that have no entries for a release.
 - A program can choose the monitor that it is fullscreen on, as presentations and video
   players do. The window goes there, and stays there afterwards. If somebody uses another
   program on that monitor, it is fullscreen where it is instead, unless they have clicked or
-  typed in this one just before.
+  typed in this one just before. A window that they had made large stays large.
 - Whoever types into a bar or another panel goes on doing so after a key that has nothing to
   do with windows, such as those for the volume or the keyboard layout.
 - Programs go on once per second while the screens are dark or another console is in front,

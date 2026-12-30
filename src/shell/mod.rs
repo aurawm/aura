@@ -1706,8 +1706,8 @@ impl Shell {
     }
 
     /// Takes a window to what another screen shows, because its program wants it there. It is
-    /// still as sticky as before. Whoever uses it comes along. Says whether the user is on
-    /// another screen now.
+    /// still as sticky and as large as before. Whoever uses it comes along. Says whether the
+    /// user is on another screen now.
     pub fn move_to_screen(&mut self, id: WindowId, screen: usize) -> bool {
         let is_there = self.screen_of(id) == Some(screen) || self.is_stowed(id);
         let to = self.screens.get(screen).map(|screen| screen.workspace);
@@ -1715,7 +1715,9 @@ impl Shell {
             return false;
         };
         let was_focused = self.focused() == Some(id);
+        let fullscreen = self.fullscreen(id);
         self.send(id, to);
+        self.change_fullscreen(id, fullscreen);
         was_focused && self.show(id)
     }
 
