@@ -544,12 +544,27 @@ impl FromStr for MouseButton {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        let button = BUTTONS.iter().find(|(name, _)| *name == s);
-        button.map(|(_, code)| Self(*code)).with_context(|| {
-            let names = BUTTONS.map(|(name, _)| name).join(", ");
-            format!("\"{s}\" is not one of {names}")
-        })
+        one_of(&BUTTONS, s).map(Self)
     }
+}
+
+/// What has a name in the configuration.
+fn named<T: Copy>(all: &[(&str, T)], name: &str) -> Option<T> {
+    all.iter().find(|(it, _)| *it == name).map(|(_, it)| *it)
+}
+
+/// The same for what has to be one of them.
+fn one_of<T: Copy>(all: &[(&str, T)], name: &str) -> Result<T> {
+    named(all, name).with_context(|| {
+        let names: Vec<_> = all.iter().map(|(name, _)| *name).collect();
+        format!("\"{name}\" is not one of {}", names.join(", "))
+    })
+}
+
+/// The other way round. Nothing if it has none.
+fn name_of<T: PartialEq + Copy>(all: &[(&'static str, T)], wanted: T) -> &'static str {
+    let is_it = |(_, it): &&(&str, T)| *it == wanted;
+    all.iter().find(is_it).map_or("", |(name, _)| *name)
 }
 
 /// Text that says nothing leaves something open.
@@ -646,14 +661,7 @@ impl FromStr for Turn {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        let turn = TURNS.iter().find(|(name, _)| *name == s);
-        turn.map(|(_, transform)| Self(*transform))
-            .with_context(|| {
-                format!(
-                    "\"{s}\" is not one of {}",
-                    TURNS.map(|(name, _)| name).join(", ")
-                )
-            })
+        one_of(&TURNS, s).map(Self)
     }
 }
 
@@ -741,14 +749,16 @@ impl Modifier {
     }
 }
 
+const MODIFIERS: [(&str, Modifier); 4] = [
+    ("super", Modifier::Super),
+    ("alt", Modifier::Alt),
+    ("ctrl", Modifier::Ctrl),
+    ("shift", Modifier::Shift),
+];
+
 impl fmt::Display for Modifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Super => "super",
-            Self::Alt => "alt",
-            Self::Ctrl => "ctrl",
-            Self::Shift => "shift",
-        })
+        f.write_str(name_of(&MODIFIERS, *self))
     }
 }
 
@@ -756,13 +766,7 @@ impl FromStr for Modifier {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        Ok(match s {
-            "super" => Self::Super,
-            "alt" => Self::Alt,
-            "ctrl" => Self::Ctrl,
-            "shift" => Self::Shift,
-            _ => bail!("\"{s}\" is not one of super, alt, ctrl, shift"),
-        })
+        one_of(&MODIFIERS, s)
     }
 }
 
@@ -905,13 +909,8 @@ impl FromStr for Action {
             None => (s.trim(), None),
         };
         let side = || {
-            Ok(match argument {
-                Some("left") => Side::Left,
-                Some("right") => Side::Right,
-                Some("up") => Side::Top,
-                Some("down") => Side::Bottom,
-                _ => bail!("\"{name}\" needs a side: left, right, up or down"),
-            })
+            let side = argument.and_then(|argument| named(&SIDES, argument));
+            side.with_context(|| format!("\"{name}\" needs a side: left, right, up or down"))
         };
         let workspace = || match argument.and_then(|a| a.parse::<usize>().ok()) {
             Some(number @ 1..=WORKSPACES) => Ok(number - 1),
@@ -1077,14 +1076,11 @@ const PINCHES: [(&str, Pinch); 2] = [("in", Pinch::In), ("out", Pinch::Out)];
 impl Trigger {
     /// What fingers on a touchpad do, such as "swipe-3-left".
     fn from_fingers(name: &str) -> Option<Self> {
-        fn find<T: Copy>(names: &[(&str, T)], name: &str) -> Option<T> {
-            names.iter().find(|(it, _)| *it == name).map(|(_, it)| *it)
-        }
         let (kind, rest) = name.split_once('-')?;
         let (fingers, way) = rest.split_once('-')?;
         match (kind, fingers.parse().ok()?) {
-            ("swipe", fingers @ 3..=4) => Some(Self::Swipe(fingers, find(&SIDES, way)?)),
-            ("pinch", fingers @ 2..=4) => Some(Self::Pinch(fingers, find(&PINCHES, way)?)),
+            ("swipe", fingers @ 3..=4) => Some(Self::Swipe(fingers, named(&SIDES, way)?)),
+            ("pinch", fingers @ 2..=4) => Some(Self::Pinch(fingers, named(&PINCHES, way)?)),
             _ => None,
         }
     }
@@ -1095,16 +1091,12 @@ impl Trigger {
     }
 
     fn name(self) -> String {
-        fn find<T: PartialEq>(names: &[(&str, T)], wanted: T) -> String {
-            let name = names.iter().find(|(_, other)| *other == wanted);
-            name.map_or_else(String::new, |(name, _)| (*name).into())
-        }
         match self {
             Self::Key(key) => xkb::keysym_get_name(key.into()).to_lowercase(),
-            Self::Button(code) => find(&BUTTONS, code),
-            Self::Wheel(side) => find(&WHEEL, side),
-            Self::Swipe(fingers, side) => format!("swipe-{fingers}-{}", find(&SIDES, side)),
-            Self::Pinch(fingers, way) => format!("pinch-{fingers}-{}", find(&PINCHES, way)),
+            Self::Button(code) => name_of(&BUTTONS, code).into(),
+            Self::Wheel(side) => name_of(&WHEEL, side).into(),
+            Self::Swipe(fingers, side) => format!("swipe-{fingers}-{}", name_of(&SIDES, side)),
+            Self::Pinch(fingers, way) => format!("pinch-{fingers}-{}", name_of(&PINCHES, way)),
             Self::Tap => String::new(),
         }
     }
@@ -1128,11 +1120,11 @@ impl FromStr for Trigger {
 
     fn from_str(s: &str) -> Result<Self> {
         let name = s.to_ascii_lowercase();
-        if let Some((_, code)) = BUTTONS.iter().find(|(other, _)| *other == name) {
-            return Ok(Self::Button(*code));
+        if let Some(code) = named(&BUTTONS, &name) {
+            return Ok(Self::Button(code));
         }
-        if let Some((_, side)) = WHEEL.iter().find(|(other, _)| *other == name) {
-            return Ok(Self::Wheel(*side));
+        if let Some(side) = named(&WHEEL, &name) {
+            return Ok(Self::Wheel(side));
         }
         if name.starts_with("swipe-") || name.starts_with("pinch-") {
             return Self::from_fingers(&name).with_context(|| {

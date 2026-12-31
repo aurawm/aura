@@ -6,18 +6,17 @@
 
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::ext::workspace::v1::server::{
-    ext_workspace_group_handle_v1::{self, ExtWorkspaceGroupHandleV1, GroupCapabilities},
+    ext_workspace_group_handle_v1::{ExtWorkspaceGroupHandleV1, GroupCapabilities},
     ext_workspace_handle_v1::{self, ExtWorkspaceHandleV1, State, WorkspaceCapabilities},
     ext_workspace_manager_v1::{self, ExtWorkspaceManagerV1},
 };
 use smithay::reexports::wayland_server::backend::{ClientId, InvalidId};
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
-use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
-};
+use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 
 use crate::config::WORKSPACES;
-use crate::sandbox::is_trusted;
+use crate::handlers::answer_nothing;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// A program that wants to know about the workspaces.
@@ -199,29 +198,16 @@ impl Aura {
     }
 }
 
-impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Aura {
-    fn bind(
-        state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ExtWorkspaceManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        state.bars.push(Bar {
-            manager: data_init.init(manager, ()),
-            groups: Vec::new(),
-            workspaces: Vec::new(),
-            wanted: Vec::new(),
-        });
-        // Not later, because some programs only wait for the answer to this.
-        state.update_bars();
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ExtWorkspaceManagerV1, |state, manager| {
+    state.bars.push(Bar {
+        manager,
+        groups: Vec::new(),
+        workspaces: Vec::new(),
+        wanted: Vec::new(),
+    });
+    // Not later, because some programs only wait for the answer to this.
+    state.update_bars();
+});
 
 impl Dispatch<ExtWorkspaceManagerV1, ()> for Aura {
     fn request(
@@ -262,19 +248,8 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Aura {
     }
 }
 
-/// There is nothing to ask of a group: workspaces cannot be created.
-impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for Aura {
-    fn request(
-        _state: &mut Self,
-        _client: &Client,
-        _group: &ExtWorkspaceGroupHandleV1,
-        _request: ext_workspace_group_handle_v1::Request,
-        _data: &(),
-        _display: &DisplayHandle,
-        _data_init: &mut DataInit<'_, Self>,
-    ) {
-    }
-}
+// Workspaces cannot be created.
+answer_nothing!(ExtWorkspaceGroupHandleV1, ());
 
 impl Dispatch<ExtWorkspaceHandleV1, WorkspaceData> for Aura {
     fn request(

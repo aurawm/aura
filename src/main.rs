@@ -32,6 +32,7 @@ mod ending;
 mod files;
 mod gamma;
 mod geom;
+mod gestures;
 mod grabs;
 mod guide;
 mod handlers;

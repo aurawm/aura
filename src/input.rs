@@ -8,18 +8,13 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
-    GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _,
-    InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-    PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TouchEvent,
+    GestureEndEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
+    PointerButtonEvent, PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TouchEvent,
 };
 use smithay::input::keyboard::{
     FilterResult, Keycode, Keysym, KeysymHandle, ModifiersState, keysyms,
 };
-use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
-    GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
-    GestureSwipeUpdateEvent, GrabStartData, RelativeMotionEvent,
-};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, RelativeMotionEvent};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
@@ -33,7 +28,7 @@ use crate::binds::{Held, is_of_device};
 use crate::config::{Action, Bound, Modifier, Trigger, Zoom};
 use crate::files;
 use crate::geom::{Rect, Vec2, vec2};
-use crate::grabs::{FINGERS, Purpose};
+use crate::grabs::Purpose;
 use crate::idle::is_touch;
 use crate::layout::Side;
 use crate::lock::Lock;
@@ -45,10 +40,6 @@ use crate::switcher::Turn;
 pub const BUTTON_LEFT: u32 = 0x110;
 pub const BUTTON_RIGHT: u32 = 0x111;
 pub const BUTTON_MIDDLE: u32 = 0x112;
-
-/// How long it takes at most to lift all fingers off a touchpad, in seconds.
-/// While that goes on nothing is heard of the ones that still move.
-const LIFTING_TIME: f64 = 0.1;
 
 /// Used when the configuration names no command. The first one installed wins.
 const TERMINALS: &[&str] = &[
@@ -213,6 +204,11 @@ fn is_of_hand<B: InputBackend>(event: &InputEvent<B>) -> bool {
     )
 }
 
+/// Whether keys do more than write because of what is held. Shift only makes other letters.
+fn is_held_for_more(modifiers: &ModifiersState) -> bool {
+    modifiers.ctrl || modifiers.alt || modifiers.logo
+}
+
 /// What a key press does instead of reaching a client.
 enum Intercepted {
     /// Together with the key, in case it repeats.
@@ -267,81 +263,21 @@ impl Aura {
             }
             InputEvent::PointerAxis { event } => self.on_axis::<B>(&event),
             InputEvent::GestureSwipeBegin { event } => self.on_swipe_begin::<B>(&event),
-            InputEvent::GestureSwipeUpdate { event } if self.sign.is_some() => {
-                self.swipe(event.delta().into());
-            }
-            InputEvent::GestureSwipeUpdate { event } if self.carried_by_fingers.is_some() => {
-                self.carried_by_fingers = Some(self.time_of(event.time_msec()));
-                let to = self.pointer.current_location() + event.delta();
-                self.on_motion(to, event.time_msec());
-            }
-            InputEvent::GestureSwipeUpdate { event } if self.browses.is_some() => {
-                self.browse(event.delta(), event.time_msec());
-            }
-            InputEvent::GestureSwipeUpdate { event } if self.passes_swipe => {
-                let (time, delta) = (event.time_msec(), event.delta());
-                let event = GestureSwipeUpdateEvent { time, delta };
-                self.pointer.clone().gesture_swipe_update(self, &event);
-            }
+            InputEvent::GestureSwipeUpdate { event } => self.on_swipe::<B>(&event),
             InputEvent::GestureSwipeEnd { event } => {
                 self.on_swipe_end(event.time_msec(), event.cancelled());
             }
-            InputEvent::GesturePinchBegin { event } if self.begin_pinch(event.fingers()) => {}
-            InputEvent::GesturePinchUpdate { event } if self.sign.is_some() => {
-                self.pinch(event.scale());
-            }
-            InputEvent::GesturePinchEnd { .. } if self.sign.take().is_some() => {}
-            InputEvent::GesturePinchBegin { event } => {
-                let event = GesturePinchBeginEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time: event.time_msec(),
-                    fingers: event.fingers(),
-                };
-                self.pointer.clone().gesture_pinch_begin(self, &event);
-            }
-            InputEvent::GesturePinchUpdate { event } => {
-                let event = GesturePinchUpdateEvent {
-                    time: event.time_msec(),
-                    delta: event.delta(),
-                    scale: event.scale(),
-                    rotation: event.rotation(),
-                };
-                self.pointer.clone().gesture_pinch_update(self, &event);
-            }
+            InputEvent::GesturePinchBegin { event } => self.on_pinch_begin::<B>(&event),
+            InputEvent::GesturePinchUpdate { event } => self.on_pinch::<B>(&event),
             InputEvent::GesturePinchEnd { event } => {
-                let event = GesturePinchEndEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time: event.time_msec(),
-                    cancelled: event.cancelled(),
-                };
-                self.pointer.clone().gesture_pinch_end(self, &event);
+                self.on_pinch_end(event.time_msec(), event.cancelled());
             }
-            InputEvent::GestureHoldBegin { event } => {
-                let event = GestureHoldBeginEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time: event.time_msec(),
-                    fingers: event.fingers(),
-                };
-                self.pointer.clone().gesture_hold_begin(self, &event);
-            }
+            InputEvent::GestureHoldBegin { event } => self.on_hold_begin::<B>(&event),
             InputEvent::GestureHoldEnd { event } => {
-                let event = GestureHoldEndEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time: event.time_msec(),
-                    cancelled: event.cancelled(),
-                };
-                self.pointer.clone().gesture_hold_end(self, &event);
+                self.on_hold_end(event.time_msec(), event.cancelled());
             }
-            InputEvent::DeviceAdded { device }
-                if device.has_capability(DeviceCapability::Touch) =>
-            {
-                self.add_touchscreen();
-            }
-            InputEvent::DeviceRemoved { device }
-                if device.has_capability(DeviceCapability::Touch) =>
-            {
-                self.remove_touchscreen();
-            }
+            InputEvent::DeviceAdded { device } => self.on_device(&device, true),
+            InputEvent::DeviceRemoved { device } => self.on_device(&device, false),
             // Nobody can see yet what they would touch.
             InputEvent::TouchDown { .. } if was_dark => {}
             InputEvent::TouchDown { event } => {
@@ -357,16 +293,6 @@ impl Aura {
             InputEvent::TouchUp { event } => self.on_finger_up(event.slot(), event.time_msec()),
             InputEvent::TouchFrame { .. } => self.on_finger_frame(),
             InputEvent::TouchCancel { event } => self.lift_all(event.time_msec()),
-            InputEvent::DeviceAdded { device }
-                if device.has_capability(DeviceCapability::TabletTool) =>
-            {
-                self.add_tablet(&device);
-            }
-            InputEvent::DeviceRemoved { device }
-                if device.has_capability(DeviceCapability::TabletTool) =>
-            {
-                self.remove_tablet(&device);
-            }
             InputEvent::TabletToolProximity { event } => self.on_pen_in_reach::<B>(&event),
             // A program that has the mouse to itself does not lose it to a pen.
             InputEvent::TabletToolAxis { .. }
@@ -376,6 +302,19 @@ impl Aura {
             InputEvent::TabletToolAxis { event } => self.on_pen(&event),
             InputEvent::TabletToolTip { event } => self.on_pen_tip::<B>(&event),
             InputEvent::TabletToolButton { event } => self.on_pen_button::<B>(&event),
+            _ => {}
+        }
+    }
+
+    /// Somebody has plugged something in, or taken it away.
+    fn on_device(&mut self, device: &impl Device, is_there: bool) {
+        let is_touchscreen = device.has_capability(DeviceCapability::Touch);
+        let is_tablet = device.has_capability(DeviceCapability::TabletTool);
+        match is_there {
+            true if is_touchscreen => self.add_touchscreen(),
+            true if is_tablet => self.add_tablet(device),
+            false if is_touchscreen => self.remove_touchscreen(),
+            false if is_tablet => self.remove_tablet(device),
             _ => {}
         }
     }
@@ -423,8 +362,8 @@ impl Aura {
                 match event.state() {
                     KeyState::Pressed => {
                         let was_guide_open = !is_modifier && !is_lost && state.close_guide();
-                        let is_escape = key.modified_sym() == Keysym::Escape
-                            && !(modifiers.logo || modifiers.ctrl || modifiers.alt);
+                        let is_escape =
+                            key.modified_sym() == Keysym::Escape && !is_held_for_more(modifiers);
                         let command = match state.command_for(modifiers, &key, gives_all_keys) {
                             _ if is_lost && !is_modifier => None,
                             // These have done what they are for by closing it.
@@ -595,7 +534,7 @@ impl Aura {
         if !self.shell.is_overview() || !is_free || symbol.is_modifier_key() {
             return None;
         }
-        if modifiers.ctrl || modifiers.alt || modifiers.logo {
+        if is_held_for_more(modifiers) {
             return Some(Intercepted::Nothing);
         }
         let action = match symbol {
@@ -616,7 +555,7 @@ impl Aura {
         if mode.pass_keys || symbol.is_modifier_key() {
             return None;
         }
-        let is_free = !(modifiers.ctrl || modifiers.alt || modifiers.logo);
+        let is_free = !is_held_for_more(modifiers);
         Some(match symbol {
             Keysym::Escape if is_free => Intercepted::Bound(Bound::to(Action::Mode(None)), symbol),
             _ => Intercepted::Nothing,
@@ -1409,78 +1348,6 @@ impl Aura {
             Some(false) => self.mention("The touchpad is off\nThe same key brings it back.".into()),
             None => {}
         }
-    }
-
-    /// Fingers that swipe together take hold of the window under the cursor, which then
-    /// follows them, or of the whole workspace. If either takes another number of them, the
-    /// program there may make something of it.
-    fn on_swipe_begin<B: InputBackend>(&mut self, event: &B::GestureSwipeBeginEvent) {
-        let pointer = self.pointer.clone();
-        let fingers = event.fingers();
-        if self.begin_swipe(fingers) {
-            return;
-        }
-        let touchpad = &self.config.input.touchpad;
-        let carries = fingers == touchpad.carry_fingers;
-        let browses = fingers == touchpad.workspace_fingers;
-        self.passes_swipe = !carries && !browses;
-        if self.passes_swipe {
-            let event = GestureSwipeBeginEvent {
-                serial: SERIAL_COUNTER.next_serial(),
-                time: event.time_msec(),
-                fingers,
-            };
-            return pointer.gesture_swipe_begin(self, &event);
-        }
-        let location = pointer.current_location();
-        let under = self.under(location);
-        let window = under.tab.or(under.window).filter(|_| carries);
-        if window.is_none() && browses {
-            self.begin_browsing();
-        }
-        if pointer.is_grabbed() {
-            return;
-        }
-        if let Some(id) = window {
-            let start = GrabStartData {
-                focus: None,
-                button: FINGERS,
-                location,
-            };
-            self.focused_layer = None;
-            self.grab_window(id, Purpose::Drag, start, SERIAL_COUNTER.next_serial());
-            self.carried_by_fingers = Some(self.time_of(event.time_msec()));
-        }
-    }
-
-    fn on_swipe_end(&mut self, time: u32, cancelled: bool) {
-        if self.sign.take().is_some() {
-            return;
-        }
-        if std::mem::take(&mut self.passes_swipe) {
-            let serial = SERIAL_COUNTER.next_serial();
-            let event = GestureSwipeEndEvent {
-                serial,
-                time,
-                cancelled,
-            };
-            return self.pointer.clone().gesture_swipe_end(self, &event);
-        }
-        if self.browses.is_some() {
-            return self.end_browsing(time);
-        }
-        let Some(moved) = self.carried_by_fingers else {
-            return;
-        };
-        // It is as fast as it was before the first finger was lifted.
-        let now = self.time_of(time);
-        self.shell.end_drag(match now - moved < LIFTING_TIME {
-            true => moved,
-            false => now,
-        });
-        let pointer = self.pointer.clone();
-        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
-        pointer.frame(self);
     }
 }
 

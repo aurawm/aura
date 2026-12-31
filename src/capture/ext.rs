@@ -10,7 +10,7 @@ use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server
     ext_foreign_toplevel_image_capture_source_manager_v1::{
         self, ExtForeignToplevelImageCaptureSourceManagerV1,
     },
-    ext_image_capture_source_v1::{self, ExtImageCaptureSourceV1},
+    ext_image_capture_source_v1::ExtImageCaptureSourceV1,
     ext_output_image_capture_source_manager_v1::{self, ExtOutputImageCaptureSourceManagerV1},
 };
 use smithay::reexports::wayland_protocols::ext::image_copy_capture::v1::server::{
@@ -36,6 +36,7 @@ use smithay::reexports::wayland_server::{
 use smithay::utils::{Physical, Size};
 
 use super::{Captures, Frame, Request, Subject, View};
+use crate::handlers::answer_nothing;
 use crate::listing::window_behind;
 use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
@@ -182,18 +183,7 @@ impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Aura {
     }
 }
 
-impl Dispatch<ExtImageCaptureSourceV1, Option<Subject>> for Aura {
-    fn request(
-        _state: &mut Self,
-        _client: &Client,
-        _source: &ExtImageCaptureSourceV1,
-        _request: ext_image_capture_source_v1::Request,
-        _subject: &Option<Subject>,
-        _display: &DisplayHandle,
-        _data_init: &mut DataInit<'_, Self>,
-    ) {
-    }
-}
+answer_nothing!(ExtImageCaptureSourceV1, Option<Subject>);
 
 // --- sessions --------------------------------------------------------------
 

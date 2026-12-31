@@ -12,7 +12,7 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::utils::{Physical, Size};
 use tracing::warn;
 
-use super::paper::{layout_for, writable};
+use super::paper::{layout_for, painted, writable};
 use crate::config::{Color, Theme};
 
 /// Space around the marked tab and beside the titles, in px.
@@ -112,59 +112,56 @@ impl Design {
 
     fn paint(&self) -> Result<Vec<u8>> {
         let (width, height) = (f64::from(self.size.w), f64::from(self.size.h));
-        let mut image =
-            cairo::ImageSurface::create(cairo::Format::ARgb32, self.size.w, self.size.h)?;
-        let cr = cairo::Context::new(&image)?;
-        let [background, marked, text, landing, alert] = self.colors;
-        dip(&cr, background, 1.0);
-        cr.paint()?;
+        painted((self.size.w, self.size.h), |cr| {
+            let [background, marked, text, landing, alert] = self.colors;
+            dip(cr, background, 1.0);
+            cr.paint()?;
 
-        let layout = layout_for(&cr, &self.font, self.scale);
-        let context = layout.context();
-        // Coloured fringes would show as soon as the window tilts.
-        let mut options = cairo::FontOptions::new()?;
-        options.set_antialias(cairo::Antialias::Gray);
-        pangocairo::functions::context_set_font_options(&context, Some(&options));
-        layout.set_single_paragraph_mode(true);
-        layout.set_ellipsize(pango::EllipsizeMode::End);
-        layout.set_alignment(pango::Alignment::Center);
+            let layout = layout_for(cr, &self.font, self.scale);
+            let context = layout.context();
+            // Coloured fringes would show as soon as the window tilts.
+            let mut options = cairo::FontOptions::new()?;
+            options.set_antialias(cairo::Antialias::Gray);
+            pangocairo::functions::context_set_font_options(&context, Some(&options));
+            layout.set_single_paragraph_mode(true);
+            layout.set_ellipsize(pango::EllipsizeMode::End);
+            layout.set_alignment(pango::Alignment::Center);
 
-        let share = width / self.tabs.len().max(1) as f64;
-        let (margin, padding) = (MARGIN * self.scale, PADDING * self.scale);
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let left = (share * i as f64).round();
-            let right = (share * (i + 1) as f64).round();
-            let mark = match tab.look {
-                Look::Shown => Some((marked, 1.0)),
-                Look::Landing => Some((landing, LANDING)),
-                Look::Hidden | Look::Calling => None,
-            };
-            if let Some((color, opacity)) = mark {
-                dip(&cr, color, opacity);
-                let size = (right - left - 2.0 * margin, height - 2.0 * margin);
-                rounded(&cr, (left + margin, margin), size, RADIUS * self.scale);
-                cr.fill()?;
+            let share = width / self.tabs.len().max(1) as f64;
+            let (margin, padding) = (MARGIN * self.scale, PADDING * self.scale);
+            for (i, tab) in self.tabs.iter().enumerate() {
+                let left = (share * i as f64).round();
+                let right = (share * (i + 1) as f64).round();
+                let mark = match tab.look {
+                    Look::Shown => Some((marked, 1.0)),
+                    Look::Landing => Some((landing, LANDING)),
+                    Look::Hidden | Look::Calling => None,
+                };
+                if let Some((color, opacity)) = mark {
+                    dip(cr, color, opacity);
+                    let size = (right - left - 2.0 * margin, height - 2.0 * margin);
+                    rounded(cr, (left + margin, margin), size, RADIUS * self.scale);
+                    cr.fill()?;
+                }
+
+                let room = right - left - 2.0 * padding;
+                if room < 1.0 {
+                    continue;
+                }
+                layout.set_text(&writable(&tab.title, MAX_TITLE));
+                layout.set_width((room * f64::from(pango::SCALE)) as i32);
+                let (_, line) = layout.pixel_size();
+                let (color, opacity) = match tab.look {
+                    Look::Shown | Look::Landing => (text, 1.0),
+                    Look::Hidden => (text, HIDDEN),
+                    Look::Calling => (alert, 1.0),
+                };
+                dip(cr, color, opacity);
+                cr.move_to(left + padding, ((height - f64::from(line)) * 0.5).round());
+                pangocairo::functions::show_layout(cr, &layout);
             }
-
-            let room = right - left - 2.0 * padding;
-            if room < 1.0 {
-                continue;
-            }
-            layout.set_text(&writable(&tab.title, MAX_TITLE));
-            layout.set_width((room * f64::from(pango::SCALE)) as i32);
-            let (_, line) = layout.pixel_size();
-            let (color, opacity) = match tab.look {
-                Look::Shown | Look::Landing => (text, 1.0),
-                Look::Hidden => (text, HIDDEN),
-                Look::Calling => (alert, 1.0),
-            };
-            dip(&cr, color, opacity);
-            cr.move_to(left + padding, ((height - f64::from(line)) * 0.5).round());
-            pangocairo::functions::show_layout(&cr, &layout);
-        }
-        drop((layout, context, cr));
-        image.flush();
-        Ok(image.data()?.to_vec())
+            Ok(())
+        })
     }
 }
 

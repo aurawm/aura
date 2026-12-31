@@ -45,6 +45,7 @@ simulation animates anything.
 | `linger` | How long something dragged has been over a tab that is hidden |
 | `ending` | The signals that ask aura to end |
 | `tear_off` | Which window belongs to something that is dragged, such as a tab that was pulled out of a browser |
+| `gestures` | Who gets to hear of fingers that move together on a touchpad: a binding, a carried window, the workspaces or a program |
 | `browse` | What fingers on a touchpad mean that change the workspace or open the overview |
 | `signs` | When fingers on a touchpad have gone far enough for what is bound to them |
 | `touch` | Which fingers on a touchscreen programs hear of, and which one is the mouse |
@@ -100,8 +101,8 @@ compositors of this kind, any client can use the protocols for reading the
 clipboard, typing, clicking, recording the screen, switching workspaces, listing and closing
 windows, arranging monitors, and placing itself above everything else. That trust ends when the session is locked,
 and those that come from a sandbox do not have it: they never hear of these protocols. Each
-new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`,
-and `sandbox::offer_to_trusted` does so for those that need no bookkeeping.
+new protocol that reaches beyond the windows of its client has to ask `sandbox::is_trusted`.
+`sandbox::offer_to_trusted` does so for those that aura implements itself.
 
 ## Important Flows
 

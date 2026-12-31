@@ -12,7 +12,7 @@ use pangocairo::pango;
 use smithay::backend::renderer::gles::GlesRenderer;
 
 use super::SceneElement;
-use super::paper::{Design, Paper, cover, write_line};
+use super::paper::{Design, Paper, cover, painted, write_line};
 use super::strip::{dip, rounded};
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
@@ -347,19 +347,18 @@ impl Design for Table {
     fn paint(&self) -> Result<(Vec<u8>, (i32, i32))> {
         let size = self.size * self.scale;
         let size = (size.x.ceil() as i32, size.y.ceil() as i32);
-        let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, size.0, size.1)?;
-        let cr = cairo::Context::new(&image)?;
         let [background, .., border] = self.colors;
-        cover(&cr, size, self.scale, self.radius, [background, border])?;
-        for (index, (row, card)) in self.rows.iter().enumerate() {
-            match self.marked {
-                Some(marked) => self.title(&cr, row, *card, index == marked)?,
-                None => self.caption(&cr, row, *card),
+        let pixels = painted(size, |cr| {
+            cover(cr, size, self.scale, self.radius, [background, border])?;
+            for (index, (row, card)) in self.rows.iter().enumerate() {
+                match self.marked {
+                    Some(marked) => self.title(cr, row, *card, index == marked)?,
+                    None => self.caption(cr, row, *card),
+                }
             }
-        }
-        drop(cr);
-        image.flush();
-        Ok((image.data()?.to_vec(), size))
+            Ok(())
+        })?;
+        Ok((pixels, size))
     }
 }
 

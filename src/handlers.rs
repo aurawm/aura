@@ -115,6 +115,27 @@ const ACTIVATION_LIFETIME: u64 = 10;
 /// How long after a click or a key a program can still mean that, in seconds.
 const USED: f64 = 1.0;
 
+/// For objects that only say something, and of which there is nothing to ask.
+macro_rules! answer_nothing {
+    ($object:ty, $data:ty) => {
+        impl ::smithay::reexports::wayland_server::Dispatch<$object, $data>
+            for $crate::state::Aura
+        {
+            fn request(
+                _state: &mut Self,
+                _client: &::smithay::reexports::wayland_server::Client,
+                _object: &$object,
+                _request: <$object as ::smithay::reexports::wayland_server::Resource>::Request,
+                _data: &$data,
+                _display: &::smithay::reexports::wayland_server::DisplayHandle,
+                _data_init: &mut ::smithay::reexports::wayland_server::DataInit<'_, Self>,
+            ) {
+            }
+        }
+    };
+}
+pub(crate) use answer_nothing;
+
 /// Bookkeeping of the protocol implementations.
 pub struct Protocols {
     /// Which buffers programs should use in general.

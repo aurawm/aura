@@ -16,11 +16,11 @@ use gio::{
     BusType, Cancellable, DBusCallFlags, DBusConnection, DBusConnectionFlags, DBusMessage,
     DBusMessageFlags, DBusSendMessageFlags, DBusSignalFlags, UnixFDList,
 };
-use smithay::reexports::calloop::channel::{self, Sender};
+use smithay::reexports::calloop::channel::Sender;
 use tracing::{info, warn};
 
 use crate::config::Action;
-use crate::state::Aura;
+use crate::state::{Aura, hear_from_thread};
 
 const LOGIND: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -71,14 +71,7 @@ enum News {
 
 /// Starts to listen to logind. If there is none, everything else works all the same.
 pub fn listen(state: &mut Aura) -> Result<()> {
-    let (sender, news) = channel::channel();
-    (state.event_loop)
-        .insert_source(news, |event, _, state| {
-            if let channel::Event::Msg(news) = event {
-                state.on_news(news);
-            }
-        })
-        .map_err(|err| err.error)?;
+    let sender = hear_from_thread(&state.event_loop, Aura::on_news)?;
     let thread = thread::Builder::new().name("logind".into());
     thread.spawn(move || {
         if let Err(err) = follow(&sender) {

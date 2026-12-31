@@ -13,12 +13,10 @@ use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::{
 };
 use smithay::reexports::wayland_server::backend::{ClientId, InvalidId};
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
-use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
-};
+use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 
 use crate::config::FullscreenKind;
-use crate::sandbox::is_trusted;
+use crate::sandbox::offer_to_trusted;
 use crate::shell::WindowId;
 use crate::state::{App, Aura, names};
 
@@ -207,27 +205,14 @@ impl Aura {
     }
 }
 
-impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for Aura {
-    fn bind(
-        state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrForeignToplevelManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        state.docks.push(Dock {
-            manager: data_init.init(manager, ()),
-            windows: BTreeMap::new(),
-        });
-        // Not later, because some programs only wait for the answer to this.
-        state.update_docks();
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrForeignToplevelManagerV1, |state, manager| {
+    state.docks.push(Dock {
+        manager,
+        windows: BTreeMap::new(),
+    });
+    // Not later, because some programs only wait for the answer to this.
+    state.update_docks();
+});
 
 impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for Aura {
     fn request(

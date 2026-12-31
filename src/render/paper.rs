@@ -27,6 +27,29 @@ pub trait Design: PartialEq {
     fn paint(&self) -> Result<(Vec<u8>, (i32, i32))>;
 }
 
+/// Draws a picture of some size on nothing, and returns its pixels as in [`Design::paint`].
+pub fn painted(
+    size: (i32, i32),
+    draw: impl FnOnce(&cairo::Context) -> Result<()>,
+) -> Result<Vec<u8>> {
+    let mut image = empty(size)?;
+    let cr = cairo::Context::new(&image)?;
+    draw(&cr)?;
+    drop(cr);
+    image.flush();
+    Ok(image.data()?.to_vec())
+}
+
+/// Something to find out with how large a text is, before there is a picture.
+pub fn ruler() -> Result<cairo::Context> {
+    Ok(cairo::Context::new(&empty((1, 1))?)?)
+}
+
+fn empty((width, height): (i32, i32)) -> Result<cairo::ImageSurface> {
+    let format = cairo::Format::ARgb32;
+    Ok(cairo::ImageSurface::create(format, width, height)?)
+}
+
 /// Covers a picture with the paper itself. The colours are those of the background and the
 /// border.
 pub fn cover(

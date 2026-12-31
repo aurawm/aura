@@ -11,20 +11,21 @@ use smithay::output::{Mode as OutputMode, Output};
 use smithay::reexports::wayland_protocols_wlr::output_management::v1::server::{
     zwlr_output_configuration_head_v1::{self, Error as WishError, ZwlrOutputConfigurationHeadV1},
     zwlr_output_configuration_v1::{self, Error as DraftError, ZwlrOutputConfigurationV1},
-    zwlr_output_head_v1::{self, AdaptiveSyncState, ZwlrOutputHeadV1},
+    zwlr_output_head_v1::{AdaptiveSyncState, ZwlrOutputHeadV1},
     zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
-    zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
+    zwlr_output_mode_v1::ZwlrOutputModeV1,
 };
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
 };
 use smithay::utils::Transform;
 use tracing::info;
 
 use crate::backend::tty::{self, Plugged};
 use crate::config::{self, SCALES, Turn};
-use crate::sandbox::is_trusted;
+use crate::handlers::answer_nothing;
+use crate::sandbox::offer_to_trusted;
 use crate::state::Aura;
 
 /// Who arranges the monitors, and how.
@@ -363,26 +364,12 @@ impl Aura {
     }
 }
 
-impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Aura {
-    fn bind(
-        state: &mut Self,
-        _display: &DisplayHandle,
-        _client: &Client,
-        manager: New<ZwlrOutputManagerV1>,
-        _data: &(),
-        data_init: &mut DataInit<'_, Self>,
-    ) {
-        let manager = data_init.init(manager, ());
-        state.arrangement.arrangers.push(Arranger {
-            manager,
-            heads: Vec::new(),
-        });
-    }
-
-    fn can_view(client: Client, _data: &()) -> bool {
-        is_trusted(&client)
-    }
-}
+offer_to_trusted!(ZwlrOutputManagerV1, |state, manager| {
+    state.arrangement.arrangers.push(Arranger {
+        manager,
+        heads: Vec::new(),
+    });
+});
 
 impl Dispatch<ZwlrOutputManagerV1, ()> for Aura {
     fn request(
@@ -417,31 +404,9 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Aura {
     }
 }
 
-impl Dispatch<ZwlrOutputHeadV1, String> for Aura {
-    fn request(
-        _state: &mut Self,
-        _client: &Client,
-        _head: &ZwlrOutputHeadV1,
-        _request: zwlr_output_head_v1::Request,
-        _name: &String,
-        _display: &DisplayHandle,
-        _data_init: &mut DataInit<'_, Self>,
-    ) {
-    }
-}
+answer_nothing!(ZwlrOutputHeadV1, String);
 
-impl Dispatch<ZwlrOutputModeV1, (String, Mode)> for Aura {
-    fn request(
-        _state: &mut Self,
-        _client: &Client,
-        _mode: &ZwlrOutputModeV1,
-        _request: zwlr_output_mode_v1::Request,
-        _data: &(String, Mode),
-        _display: &DisplayHandle,
-        _data_init: &mut DataInit<'_, Self>,
-    ) {
-    }
-}
+answer_nothing!(ZwlrOutputModeV1, (String, Mode));
 
 impl Dispatch<ZwlrOutputConfigurationV1, Draft> for Aura {
     fn request(

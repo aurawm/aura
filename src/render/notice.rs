@@ -6,7 +6,7 @@ use pangocairo::pango;
 use smithay::backend::renderer::gles::GlesRenderer;
 
 use super::SceneElement;
-use super::paper::{Design, Paper, cover, layout_for, writable};
+use super::paper::{Design, Paper, cover, layout_for, painted, ruler, writable};
 use super::strip::dip;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
@@ -71,30 +71,26 @@ impl Slip {
 
 impl Design for Message {
     fn paint(&self) -> Result<(Vec<u8>, (i32, i32))> {
-        let create = |w, h| cairo::ImageSurface::create(cairo::Format::ARgb32, w, h);
-        // Without a picture nobody knows how large the text is.
-        let (_, (w, h)) = self.lay_out(&create(1, 1)?)?;
+        let (w, h) = self.lay_out(&ruler()?);
         let around = 2.0 * PADDING * self.scale;
         let size = (
             (f64::from(w) + around).ceil() as i32,
             (f64::from(h) + around).ceil() as i32,
         );
-        let mut image = create(size.0, size.1)?;
-        let cr = cairo::Context::new(&image)?;
         let [background, _, border] = self.colors;
-        cover(&cr, size, self.scale, self.radius, [background, border])?;
-        drop(cr);
-        drop(self.lay_out(&image)?);
-        image.flush();
-        Ok((image.data()?.to_vec(), size))
+        let pixels = painted(size, |cr| {
+            cover(cr, size, self.scale, self.radius, [background, border])?;
+            self.lay_out(cr);
+            Ok(())
+        })?;
+        Ok((pixels, size))
     }
 }
 
 impl Message {
     /// Writes the text and returns how large it is.
-    fn lay_out(&self, image: &cairo::ImageSurface) -> Result<(pango::Layout, (i32, i32))> {
-        let cr = cairo::Context::new(image)?;
-        let layout = layout_for(&cr, &self.font, self.scale);
+    fn lay_out(&self, cr: &cairo::Context) -> (i32, i32) {
+        let layout = layout_for(cr, &self.font, self.scale);
         let text = writable(&self.text, MAX_TEXT);
         let title = text.find('\n').unwrap_or(text.len());
         let mut bold = pango::AttrInt::new_weight(pango::Weight::Bold);
@@ -108,11 +104,10 @@ impl Message {
         // It is only as wide as it has to be, wherever its lines end.
         let (ink, logical) = layout.pixel_extents();
         layout.set_width(logical.width().max(ink.width()) * pango::SCALE);
-        dip(&cr, self.colors[1], 1.0);
+        dip(cr, self.colors[1], 1.0);
         cr.move_to(PADDING * self.scale, PADDING * self.scale);
-        pangocairo::functions::show_layout(&cr, &layout);
-        let size = layout.pixel_size();
-        Ok((layout, size))
+        pangocairo::functions::show_layout(cr, &layout);
+        layout.pixel_size()
     }
 }
 

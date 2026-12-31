@@ -187,6 +187,20 @@ impl WindowGrab {
     }
 }
 
+/// Leaves what does not move the window to Smithay, as if nobody held it.
+macro_rules! pass_on {
+    ($($name:ident: $event:ty),* $(,)?) => {
+        $(fn $name(
+            &mut self,
+            state: &mut Aura,
+            handle: &mut PointerInnerHandle<'_, Aura>,
+            event: &$event,
+        ) {
+            handle.$name(state, event);
+        })*
+    };
+}
+
 impl PointerGrab<Aura> for WindowGrab {
     fn motion(
         &mut self,
@@ -255,75 +269,14 @@ impl PointerGrab<Aura> for WindowGrab {
         handle.frame(state);
     }
 
-    fn gesture_swipe_begin(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GestureSwipeBeginEvent,
-    ) {
-        handle.gesture_swipe_begin(state, event);
-    }
-
-    fn gesture_swipe_update(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GestureSwipeUpdateEvent,
-    ) {
-        handle.gesture_swipe_update(state, event);
-    }
-
-    fn gesture_swipe_end(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GestureSwipeEndEvent,
-    ) {
-        handle.gesture_swipe_end(state, event);
-    }
-
-    fn gesture_pinch_begin(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GesturePinchBeginEvent,
-    ) {
-        handle.gesture_pinch_begin(state, event);
-    }
-
-    fn gesture_pinch_update(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GesturePinchUpdateEvent,
-    ) {
-        handle.gesture_pinch_update(state, event);
-    }
-
-    fn gesture_pinch_end(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GesturePinchEndEvent,
-    ) {
-        handle.gesture_pinch_end(state, event);
-    }
-
-    fn gesture_hold_begin(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GestureHoldBeginEvent,
-    ) {
-        handle.gesture_hold_begin(state, event);
-    }
-
-    fn gesture_hold_end(
-        &mut self,
-        state: &mut Aura,
-        handle: &mut PointerInnerHandle<'_, Aura>,
-        event: &GestureHoldEndEvent,
-    ) {
-        handle.gesture_hold_end(state, event);
+    pass_on! {
+        gesture_swipe_begin: GestureSwipeBeginEvent,
+        gesture_swipe_update: GestureSwipeUpdateEvent,
+        gesture_swipe_end: GestureSwipeEndEvent,
+        gesture_pinch_begin: GesturePinchBeginEvent,
+        gesture_pinch_update: GesturePinchUpdateEvent,
+        gesture_pinch_end: GesturePinchEndEvent,
+        gesture_hold_begin: GestureHoldBeginEvent,
+        gesture_hold_end: GestureHoldEndEvent,
     }
 }

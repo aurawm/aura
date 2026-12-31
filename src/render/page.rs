@@ -6,7 +6,7 @@ use pangocairo::pango::EllipsizeMode;
 use smithay::backend::renderer::gles::GlesRenderer;
 
 use super::SceneElement;
-use super::paper::{Design, Paper, cover, write_line};
+use super::paper::{Design, Paper, cover, painted, ruler, write_line};
 use super::strip::dip;
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2};
@@ -74,7 +74,6 @@ impl Page {
 
 impl Design for Card {
     fn paint(&self) -> Result<(Vec<u8>, (i32, i32))> {
-        let create = |w, h| cairo::ImageSurface::create(cairo::Format::ARgb32, w, h);
         let [margin, gutter, gap] = [MARGIN, GUTTER, GAP].map(|it| (it * self.scale).round());
         let line = (LINE * self.scale).round();
         let line_of = |cr: &cairo::Context, text: &str, room: f64| {
@@ -87,7 +86,7 @@ impl Design for Card {
             .entries
             .len()
             .div_ceil(self.entries.len().div_ceil(lines).max(1));
-        let ruler = cairo::Context::new(&create(1, 1)?)?;
+        let ruler = ruler()?;
         let widest = |entries: &[Entry], text: fn(&Entry) -> &str, limit: f64| {
             let limit = limit * self.scale;
             let widths = entries.iter().map(|entry| {
@@ -122,30 +121,29 @@ impl Design for Card {
             (around + keys + purposes * share).ceil().max(1.0) as i32,
             (lines as f64 * line + 2.0 * margin).ceil() as i32,
         );
-        let mut image = create(size.0, size.1)?;
-        let cr = cairo::Context::new(&image)?;
         let [background, accent, text, border] = self.colors;
-        cover(&cr, size, self.scale, self.radius, [background, border])?;
-        let mut left = margin;
-        for (entries, keys, purpose) in columns {
-            for (index, entry) in entries.iter().enumerate() {
-                let top = margin + index as f64 * line;
-                for (what, x, room, color) in [
-                    (&entry.keys, left, keys, accent),
-                    (&entry.purpose, left + keys + gap, purpose, text),
-                ] {
-                    let layout = line_of(&cr, what, room);
-                    let (_, height) = layout.pixel_size();
-                    dip(&cr, color, 1.0);
-                    cr.move_to(x, top + ((line - f64::from(height)) * 0.5).round());
-                    pangocairo::functions::show_layout(&cr, &layout);
+        let pixels = painted(size, |cr| {
+            cover(cr, size, self.scale, self.radius, [background, border])?;
+            let mut left = margin;
+            for (entries, keys, purpose) in columns {
+                for (index, entry) in entries.iter().enumerate() {
+                    let top = margin + index as f64 * line;
+                    for (what, x, room, color) in [
+                        (&entry.keys, left, keys, accent),
+                        (&entry.purpose, left + keys + gap, purpose, text),
+                    ] {
+                        let layout = line_of(cr, what, room);
+                        let (_, height) = layout.pixel_size();
+                        dip(cr, color, 1.0);
+                        cr.move_to(x, top + ((line - f64::from(height)) * 0.5).round());
+                        pangocairo::functions::show_layout(cr, &layout);
+                    }
                 }
+                left += keys + gap + purpose + gutter;
             }
-            left += keys + gap + purpose + gutter;
-        }
-        drop(cr);
-        image.flush();
-        Ok((image.data()?.to_vec(), size))
+            Ok(())
+        })?;
+        Ok((pixels, size))
     }
 }
 

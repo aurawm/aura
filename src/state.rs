@@ -310,6 +310,47 @@ pub struct Under {
     pub layer: Option<LayerSurface>,
 }
 
+/// Has `act` called with everything that a thread sends from now on.
+pub fn hear_from_thread<T: 'static>(
+    events: &LoopHandle<'static, Aura>,
+    act: fn(&mut Aura, T),
+) -> Result<Sender<T>> {
+    let (sender, sent) = channel::channel();
+    events
+        .insert_source(sent, move |event, _, state| {
+            if let channel::Event::Msg(message) = event {
+                act(state, message);
+            }
+        })
+        .map_err(|err| err.error)?;
+    Ok(sender)
+}
+
+/// Lets programs connect, and hears what they want. Returns the name of the socket.
+fn open_door(events: &LoopHandle<'static, Aura>, display: Display<Aura>) -> Result<OsString> {
+    let listener = ListeningSocketSource::new_auto().context("cannot listen for clients")?;
+    let socket = listener.socket_name().to_owned();
+    events
+        .insert_source(listener, |stream, _, state| {
+            let client = Arc::new(ClientState::default());
+            if let Err(err) = state.display.insert_client(stream, client) {
+                warn!("cannot accept a client: {err}");
+            }
+        })
+        .map_err(|err| err.error)?;
+    events
+        .insert_source(
+            Generic::new(display, Interest::READ, Mode::Level),
+            |_, display, state| {
+                // SAFETY: the display is not dropped here.
+                unsafe { display.get_mut() }.dispatch_clients(state)?;
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|err| err.error)?;
+    Ok(socket)
+}
+
 impl Aura {
     pub fn new(
         event_loop: &mut EventLoop<'static, Self>,
@@ -322,26 +363,7 @@ impl Aura {
         handle.set_default_max_buffer_size(PATIENCE);
         let events = event_loop.handle();
 
-        let listener = ListeningSocketSource::new_auto().context("cannot listen for clients")?;
-        let socket = listener.socket_name().to_owned();
-        events
-            .insert_source(listener, |stream, _, state| {
-                let client = Arc::new(ClientState::default());
-                if let Err(err) = state.display.insert_client(stream, client) {
-                    warn!("cannot accept a client: {err}");
-                }
-            })
-            .map_err(|err| err.error)?;
-        events
-            .insert_source(
-                Generic::new(display, Interest::READ, Mode::Level),
-                |_, display, state| {
-                    // SAFETY: the display is not dropped here.
-                    unsafe { display.get_mut() }.dispatch_clients(state)?;
-                    Ok(PostAction::Continue)
-                },
-            )
-            .map_err(|err| err.error)?;
+        let socket = open_door(&events, display)?;
         events
             .insert_source(Timer::from_duration(HIDDEN_FRAME), |_, _, state| {
                 state.send_hidden_frames();
@@ -349,23 +371,8 @@ impl Aura {
             })
             .map_err(|err| err.error)?;
 
-        let (painter, painted) = channel::channel();
-        events
-            .insert_source(painted, |event, _, state| {
-                if let channel::Event::Msg(painted) = event {
-                    state.hang_wallpaper(painted);
-                }
-            })
-            .map_err(|err| err.error)?;
-
-        let (finder, found) = channel::channel();
-        events
-            .insert_source(found, |event, _, state| {
-                if let channel::Event::Msg(found) = event {
-                    state.hang_icon(found);
-                }
-            })
-            .map_err(|err| err.error)?;
+        let painter = hear_from_thread(&events, Self::hang_wallpaper)?;
+        let finder = hear_from_thread(&events, Self::hang_icon)?;
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&handle, "seat0");
