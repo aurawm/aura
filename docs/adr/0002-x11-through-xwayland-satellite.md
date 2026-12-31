@@ -17,6 +17,9 @@ stacking, position, size and the clipboard, everywhere aura deals with windows.
   server and is its window manager. To aura it is an ordinary Wayland client.
 - aura claims a display number when it starts, and listens there. The satellite is
   started when the first X11 program connects, and again after it ended.
+- If somebody deletes the socket, aura makes a new one with the same number, and the
+  next program starts another satellite. The one before cannot be given the new socket,
+  so it goes on with the programs that it has.
 - The satellite is optional. Without it `$DISPLAY` is not set, so that programs
   which can do both choose Wayland.
 

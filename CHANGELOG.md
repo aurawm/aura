@@ -323,3 +323,6 @@ headings that have no entries for a release.
 - What aura has to say is no longer lost when it has the screen to itself: `journalctl -t aura`
   shows it, also after a crash and when a login screen started it. A log that is written to a
   file has no codes for colours in it any more.
+- X11 programs can still be started after something has deleted their socket in `/tmp`, such as
+  a script that tidies up. Those that are open stay open. Before, none started until the next
+  login, and the log did not say why.

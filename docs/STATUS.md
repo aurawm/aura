@@ -123,7 +123,10 @@ than people, and there is no release.
   machine. A terminal was started from the launcher, typed into, carried and
   thrown; Firefox opened its menus and went fullscreen; a dialog floated; text was
   copied in both directions; and at a scale of 1.5 everything stayed sharp. If the
-  satellite crashes, the next program gets a new one.
+  satellite crashes, the next program gets a new one. So it does, in a window, after the socket
+  in `/tmp` was deleted, also many times in a row and together with its directory and the lock,
+  while the windows of before stayed. A number that somebody else had taken meanwhile was left
+  to them.
 - **Locking the screen** with swaylock 1.8.6, in a window and in the virtual
   machine, down to the password, and with hyprlock 0.9.8 in a window. While it
   was locked, scripts typed, clicked, used key bindings, opened windows,

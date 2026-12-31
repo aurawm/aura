@@ -26,7 +26,8 @@ impl Aura {
         (focused.filter(|id| ids.contains(id))).or(ids.last().copied())
     }
 
-    fn pid_of(&self, toplevel: &ToplevelSurface) -> Option<i32> {
+    /// The program that a window belongs to.
+    pub fn pid_of(&self, toplevel: &ToplevelSurface) -> Option<i32> {
         let client = toplevel.wl_surface().client()?;
         Some(client.get_credentials(&self.display).ok()?.pid)
     }
