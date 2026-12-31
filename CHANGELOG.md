@@ -327,3 +327,5 @@ headings that have no entries for a release.
   a script that tidies up. Those that are open stay open. Before, none started until the next
   login, and the log did not say why.
 - Java programs show what is in their windows, which stayed empty before.
+- `aura state` and `aura watch` no longer count a window that has just closed as one of its
+  workspace.

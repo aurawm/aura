@@ -319,8 +319,10 @@ impl Aura {
                 .is_some_and(|output| self.captures.is_screen_seen(output)),
         });
         let count = |workspace| {
-            let cells = self.apps.keys().filter_map(|id| shell.window(*id));
-            cells.filter(|w| w.cell().workspace == workspace).count()
+            // Of one that has closed, only the picture is left for a moment.
+            let apps = (self.apps.iter()).filter(|(_, app)| app.toplevel().is_some());
+            let windows = apps.filter_map(|(id, _)| shell.window(*id));
+            windows.filter(|w| w.cell().workspace == workspace).count()
         };
         let workspaces = (0..WORKSPACES).map(|index| {
             let summary = shell.workspace(index);
