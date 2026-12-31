@@ -262,6 +262,11 @@ than people, and there is no release.
   program had locked the screen meanwhile, nothing else was started.
 - **A disk that is full.** With a log that cannot be written aura ended at once before, and
   now it runs.
+- **A log that stays**, on a console made for the test, with the real journal of systemd 263 and
+  without any screen: a warning, a complaint of a program that aura had started, a crash made
+  for the test and the reason why aura ended were in the journal, and the reason on the console
+  as well. Without systemd, and into a file, it said everything where it did before. Not tried
+  yet: a login screen with a real monitor.
 - **Sharing a window**, in a window. A test program got its picture on another workspace,
   behind a fullscreen window and with its menus, nothing while the screen was locked, and was
   told when it closed. In a call inside one Firefox, through xdg-desktop-portal-wlr 0.8.4 and

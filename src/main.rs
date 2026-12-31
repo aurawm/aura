@@ -1,5 +1,6 @@
 //! aura: a tiling Wayland compositor where windows are physical objects.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc;
@@ -16,6 +17,7 @@ use backend::tty::Tty;
 use backend::winit::Winit;
 use config::Config;
 use input::is_installed;
+use journal::{Journal, Lines};
 use state::Aura;
 
 mod attention;
@@ -40,6 +42,7 @@ mod icons;
 mod idle;
 mod include;
 mod input;
+mod journal;
 mod keys;
 mod layout;
 mod layouts;
@@ -141,14 +144,29 @@ fn main() -> Result<()> {
         return include::check(&config_path);
     }
 
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let in_window = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET") || set("DISPLAY");
+    // It has to stay for as long as aura runs.
+    let journal = match in_window {
+        true => Ok(None),
+        false => Journal::open(),
+    };
     let filter = EnvFilter::try_from_env("AURA_LOG").unwrap_or_else(|_| EnvFilter::new(LOG));
-    tracing_subscriber::fmt()
+    let log = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        // Colours are for people, and only get in the way in a file.
+        .with_ansi(std::io::stderr().is_terminal())
         // It would complain about a full disk in the same place, and end aura because that
         // fails as well.
-        .log_internal_errors(false)
-        .init();
+        .log_internal_errors(false);
+    match journal {
+        Ok(Some(_)) => log.event_format(Lines::new()).init(),
+        _ => log.init(),
+    }
+    if let Err(err) = &journal {
+        warn!("nothing of this will be in the journal: {err}");
+    }
 
     let (config, mistake) = match Config::load(&config_path) {
         Ok(config) => (config, None),
@@ -158,13 +176,22 @@ fn main() -> Result<()> {
         }
     };
     files::make_room();
-    run(config, config_path, mistake)
+    let result = run(config, config_path, mistake, in_window);
+    if let (Err(err), Ok(Some(_))) = (&result, &journal) {
+        // The console gets to know as well, but only once the journal is closed.
+        error!("aura ends: {err:#}");
+    }
+    result
 }
 
-fn run(config: Config, config_path: PathBuf, mistake: Option<Error>) -> Result<()> {
+fn run(
+    config: Config,
+    config_path: PathBuf,
+    mistake: Option<Error>,
+    in_window: bool,
+) -> Result<()> {
     let mut event_loop = EventLoop::<Aura>::try_new().context("cannot create an event loop")?;
-    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let mut state = if set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET") || set("DISPLAY") {
+    let mut state = if in_window {
         let (winit, events) = Winit::new()?;
         let backend = Backend::Winit(winit);
         let mut state = Aura::new(&mut event_loop, config, config_path, backend)?;

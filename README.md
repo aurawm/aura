@@ -56,9 +56,17 @@ cargo install --locked --path .
 ```
 
 Switch to a text console, for example with ctrl+alt+F3, log in and run `aura`.
-Use the log if something goes wrong: `aura 2> aura.log`. The way out is
-`super+shift+e`, or ctrl+alt+backspace whatever the configuration says. Neither
-works while the screen is locked.
+The way out is `super+shift+e`, or ctrl+alt+backspace whatever the configuration says.
+Neither works while the screen is locked.
+
+If something goes wrong, the journal of systemd has the log, also when a login screen started
+aura. `-b` is for since the computer was started, and `-p warning` for problems only:
+
+```sh
+journalctl -b -t aura
+```
+
+Without systemd, use `aura 2> aura.log`. `AURA_LOG=aura=debug` has it say more.
 
 A login screen lists aura once it can find both the program and its session file:
 

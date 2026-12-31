@@ -320,3 +320,6 @@ headings that have no entries for a release.
 - Locking the screen takes a finger or a pen that is touching it away from programs as well, and
   whatever a finger was dragging at that moment is gone from the screen.
 - Unplugging a monitor no longer throws out a program that asks for it in the same moment.
+- What aura has to say is no longer lost when it has the screen to itself: `journalctl -t aura`
+  shows it, also after a crash and when a login screen started it. A log that is written to a
+  file has no codes for colours in it any more.

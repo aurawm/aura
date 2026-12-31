@@ -66,6 +66,7 @@ simulation animates anything.
 | `leash` | Which program locks the cursor or keeps it inside its window, and when it may |
 | `priority` | That aura does not have to queue for a processor, if the system allows that |
 | `files` | How many files aura may have open, and that programs it starts have the usual limit |
+| `journal` | That what aura says can be read later, once nobody sees the console that it was started from |
 | `x11` | The display X11 programs connect to, and the program that serves them ([ADR-0002](adr/0002-x11-through-xwayland-satellite.md)) |
 | `render` | Pictures: `canvas` flattens a window or a panel into one texture and keeps the last one while the two cross over, `strip` draws its tabs into another, `frost` blurs what is behind it into a third ([ADR-0006](adr/0006-frost-is-a-picture-of-its-own.md)), `sheet` puts all of them on a bent mesh, `backdrop` is the picture behind everything, `notice` is a message in front of it, and `magnifier` shows a part of it all larger |
 | `wallpaper` | Which picture each output has behind the windows, and the threads that read it ([ADR-0005](adr/0005-aura-shows-the-wallpaper-itself.md)) |
