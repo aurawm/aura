@@ -461,6 +461,9 @@ than people, and there is no release.
 - Fullscreen windows without a copy on a real screen. aura writes "shows a window without
   copying it" into its log when that happens.
 - The lid of a real laptop, wlsunset and gammastep, wlopm, Flatpak, and wayvnc.
+- Locking the screen while a finger or a pen touches it, and unplugging a monitor while a
+  program asks for it. Without aura, a test program was thrown out when a screen was removed at
+  once, and went on when that was only done later.
 - Changing the workspace with real fingers: how far they have to go, and how it feels.
 - Docks other than the taskbar of waybar.
 - Real presentations and video players that choose their monitor, and real panels that hide

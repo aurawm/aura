@@ -194,7 +194,8 @@ impl SessionLockHandler for Aura {
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
-        let (Some(lock), Some(output)) = (&mut self.lock, Output::from_resource(&output)) else {
+        let output = self.output_behind(&output);
+        let (Some(lock), Some(output)) = (&mut self.lock, output) else {
             return;
         };
         let root = surface.wl_surface();

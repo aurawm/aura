@@ -67,7 +67,7 @@ impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Aura {
             return;
         };
         let object = data_init.init(id, ());
-        let output = Output::from_resource(&output).filter(|it| state.outputs.contains(it));
+        let output = state.output_behind(&output);
         let is_on = (output.as_ref()).and_then(|output| state.backend.is_on(output));
         let Some((output, is_on)) = output.zip(is_on) else {
             return object.failed();

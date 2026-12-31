@@ -94,10 +94,8 @@ impl Dispatch<ZwlrGammaControlManagerV1, ()> for Aura {
             return;
         };
         let object = data_init.init(id, ());
-        let output = Output::from_resource(&output).filter(|output| {
-            let is_free = !state.tints.iter().any(|tint| tint.output == *output);
-            is_free && state.outputs.contains(output)
-        });
+        let is_free = |output: &Output| !state.tints.iter().any(|tint| tint.output == *output);
+        let output = state.output_behind(&output).filter(is_free);
         let steps = (output.as_ref()).and_then(|output| state.backend.gamma_steps(output));
         let Some((output, steps)) = output.zip(steps) else {
             return object.failed();

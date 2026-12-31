@@ -889,7 +889,7 @@ impl XdgShellHandler for Aura {
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         // It is how a presentation gets to the projector.
-        let output = output.as_ref().and_then(Output::from_resource);
+        let output = output.and_then(|output| self.output_behind(&output));
         let mut is_elsewhere = false;
         if let Some(index) = self.unmapped_index(surface.wl_surface()) {
             self.unmapped[index].wanted_on = output;
@@ -1109,10 +1109,7 @@ impl WlrLayerShellHandler for Aura {
         namespace: String,
     ) {
         let output = match &output {
-            // It may have been unplugged in the meantime.
-            Some(output) => {
-                Output::from_resource(output).filter(|output| self.outputs.contains(output))
-            }
+            Some(output) => self.output_behind(output),
             None => self.active_output().cloned(),
         };
         let Some(output) = output else {

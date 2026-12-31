@@ -70,6 +70,8 @@ const PLANES: FrameFlags =
 const DENSE: f64 = 192.0;
 /// How long to wait before drawing again if it keeps failing.
 const RETRY: Duration = Duration::from_secs(1);
+/// How long programs may take to hear that a screen is gone. Until then they can ask for it.
+const LATE: Duration = Duration::from_secs(10);
 
 pub struct Tty {
     /// The source of [`DrmEvent`]s, which holds on to the device.
@@ -670,7 +672,7 @@ pub fn connect(state: &mut Aura) {
         .extract_if(.., |monitor| !stays(monitor))
         .collect();
     for monitor in gone {
-        state.display.remove_global::<Aura>(monitor.global);
+        withdraw(state, monitor.global);
         state.remove_output(&monitor.output);
     }
     for (connector, crtc) in &plugged {
@@ -692,6 +694,15 @@ pub fn connect(state: &mut Aura) {
         state.keep_cursor(cursor);
     }
     state.needs_redraw = true;
+}
+
+/// Tells programs that a screen is gone. One that has asked for it before it heard of that has
+/// done nothing wrong, but would be thrown out if nobody knew the screen any more.
+fn withdraw(state: &Aura, screen: GlobalId) {
+    state.display.disable_global::<Aura>(screen.clone());
+    state.after(LATE, move |state| {
+        state.display.remove_global::<Aura>(screen);
+    });
 }
 
 /// Whether a screen is part of a laptop.

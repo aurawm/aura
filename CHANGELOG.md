@@ -319,3 +319,4 @@ headings that have no entries for a release.
   next to it through which one can see. A blurred trace of it was left in the frosted glass.
 - Locking the screen takes a finger or a pen that is touching it away from programs as well, and
   whatever a finger was dragging at that moment is gone from the screen.
+- Unplugging a monitor no longer throws out a program that asks for it in the same moment.

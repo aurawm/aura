@@ -144,7 +144,7 @@ offer_to_trusted!(ExtOutputImageCaptureSourceManagerV1);
 
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     fn request(
-        _state: &mut Self,
+        state: &mut Self,
         _client: &Client,
         _manager: &ExtOutputImageCaptureSourceManagerV1,
         request: ext_output_image_capture_source_manager_v1::Request,
@@ -154,7 +154,7 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Aura {
     ) {
         use ext_output_image_capture_source_manager_v1::Request as Asked;
         if let Asked::CreateSource { source, output } = request {
-            data_init.init(source, Output::from_resource(&output).map(Subject::Screen));
+            data_init.init(source, state.output_behind(&output).map(Subject::Screen));
         }
     }
 }

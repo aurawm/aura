@@ -31,6 +31,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken};
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle, Resource};
 use smithay::utils::{
@@ -569,6 +570,11 @@ impl Aura {
 
     pub fn output_named(&self, name: &str) -> Option<&Output> {
         self.outputs.iter().find(|output| output.name() == name)
+    }
+
+    /// The output that a program means, unless that has been unplugged in the meantime.
+    pub fn output_behind(&self, object: &WlOutput) -> Option<Output> {
+        Output::from_resource(object).filter(|output| self.outputs.contains(output))
     }
 
     /// The other way round.

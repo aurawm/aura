@@ -4,7 +4,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::backend::allocator::Fourcc;
-use smithay::output::Output;
 use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{
     self, Error, ZwlrScreencopyFrameV1,
 };
@@ -61,7 +60,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Aura {
             } => (frame, overlay_cursor, output, Some([x, y, width, height])),
             _ => return,
         };
-        let view = Output::from_resource(&output).and_then(|output| {
+        let view = state.output_behind(&output).and_then(|output| {
             let subject = Subject::Screen(output);
             let extent = state.extent_of(&subject)?;
             View::new(manager.id(), subject, extent, part, cursor != 0)

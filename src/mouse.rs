@@ -209,7 +209,7 @@ offer_to_trusted!(ZwlrVirtualPointerManagerV1);
 
 impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Aura {
     fn request(
-        _state: &mut Self,
+        state: &mut Self,
         _client: &Client,
         _manager: &ZwlrVirtualPointerManagerV1,
         request: zwlr_virtual_pointer_manager_v1::Request,
@@ -223,7 +223,7 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Aura {
             Asked::CreateVirtualPointerWithOutput { id, output, .. } => (id, output),
             _ => return,
         };
-        let output = output.as_ref().and_then(Output::from_resource);
+        let output = output.and_then(|output| state.output_behind(&output));
         let hand = Hand {
             output,
             ..Hand::default()
