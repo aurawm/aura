@@ -74,7 +74,7 @@ processors, and windows move less smoothly. aura goes before other programs if y
 to. Do that again whenever you have installed it:
 
 ```sh
-sudo setcap cap_sys_nice+ep "$(command -v aura)"
+sudo setcap cap_sys_nice+ep "$(realpath "$(command -v aura)")"
 ```
 
 ### Keys
