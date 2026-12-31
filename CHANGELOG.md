@@ -317,3 +317,5 @@ headings that have no entries for a release.
   `mod+shift+f` has given it the whole screen. It was black behind it before.
 - A private bar or widget stays out of pictures also when a window is in front of it or right
   next to it through which one can see. A blurred trace of it was left in the frosted glass.
+- Locking the screen takes a finger or a pen that is touching it away from programs as well, and
+  whatever a finger was dragging at that moment is gone from the screen.

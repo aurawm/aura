@@ -122,8 +122,8 @@ impl Aura {
         }
     }
 
-    /// Takes keyboard and pointer away from everybody, including those who hold
-    /// on to them: open menus, somebody who drags something, input methods.
+    /// Takes keyboard, pointer, fingers and pens away from everybody, including those who
+    /// hold on to them: open menus, somebody who drags something, input methods.
     fn release_input(&mut self) {
         let windows = (self.apps.values())
             .filter_map(App::surface)
@@ -151,6 +151,9 @@ impl Aura {
         self.point_at(pointer.current_location(), &Under::default(), time);
         pointer.unset_grab(self, serial, time);
         pointer.frame(self);
+        // What touches the screen or a tablet goes on doing so, but nobody hears of it.
+        self.lift_all(time);
+        self.put_pen_away(time);
         self.menu = None;
         self.cursor.image = CursorImageStatus::default_named();
         keyboard.unset_grab(self);

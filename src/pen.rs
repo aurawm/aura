@@ -254,8 +254,9 @@ impl Aura {
         self.press(button, ButtonState::Released, time);
     }
 
-    /// It is out of reach of the tablet, or that is gone.
-    fn put_pen_away(&mut self, time: u32) {
+    /// It is out of reach of the tablet, or that is gone, or nothing that it has done so far
+    /// counts.
+    pub fn put_pen_away(&mut self, time: u32) {
         let pen = std::mem::take(&mut self.pen);
         for button in pen.held {
             self.press(button, ButtonState::Released, time);
