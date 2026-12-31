@@ -93,7 +93,7 @@ sudo setcap cap_sys_nice+ep "$(command -v aura)"
 | `mod+h` `j` `k` `l` or arrows | focus the window on that side |
 | … with `shift` | move the window to that side, out of its tabs if it has any |
 | … with `ctrl+shift` | make it a tab of the window on that side |
-| `alt+tab` | go to the window you used before; keep alt down to choose from pictures of all |
+| `alt+tab` | go to the window you used before; keep alt down to choose from a list, which has live pictures with `previews = true` under `[switcher]` |
 | `mod+tab` | show the next tab, with `shift` the previous one |
 | `mod+ctrl+h` `j` `k` `l` | move the window's edge, for as long as you hold it |
 | `mod+v` | put two tiles above each other instead of side by side, or back |

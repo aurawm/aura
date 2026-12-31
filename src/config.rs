@@ -40,6 +40,7 @@ pub struct Config {
     pub autostart: Vec<String>,
     pub environment: Environment,
     pub layout: Layout,
+    pub switcher: Switcher,
     pub theme: Theme,
     pub cursor: Cursor,
     pub sound: Sound,
@@ -89,6 +90,7 @@ impl Default for Config {
             autostart: Vec::new(),
             environment: Environment::default(),
             layout: Layout::default(),
+            switcher: Switcher::default(),
             theme: Theme::default(),
             cursor: Cursor::default(),
             sound: Sound::default(),
@@ -152,6 +154,14 @@ impl Default for Layout {
             fullscreen: FullscreenKind::Pseudo,
         }
     }
+}
+
+/// The list of windows to choose from.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Switcher {
+    /// Whether it has a live picture of each window, and not only the titles.
+    pub previews: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

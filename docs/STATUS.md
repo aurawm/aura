@@ -231,6 +231,9 @@ than people, and there is no release.
   parts, nonsense without an end, and a program that asks to be told and then never reads.
 - **Choosing a window**, in a window: with a tap and from the list, the other way round, from
   an empty workspace, and while one of them closes. No program heard of the keys meanwhile.
+  From titles and from pictures, which were switched on and off while aura ran: with the keys,
+  the wheel and a click, with 4 and with 26 windows, and titles at a scale of 1, 1.25 and 1.5
+  as well. For titles, a window that nobody could see did not go on drawing.
 - **Nobody there**, in the virtual machine: the screen was locked with swaylock and switched
   off at the right times, and a movement, a key or another console brought it back. A lock
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time

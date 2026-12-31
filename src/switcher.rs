@@ -97,9 +97,10 @@ impl Switcher {
         self.choice.is_some()
     }
 
-    /// Whether a window is one of those to choose from.
-    pub fn offers(&self, id: WindowId) -> bool {
-        (self.choice.as_ref()).is_some_and(|choice| choice.windows.contains(&id))
+    /// Whether a window is one of those to choose from, and there is a picture of it.
+    pub fn pictures(&self, id: WindowId) -> bool {
+        let is_offered = |choice: &Choice| choice.windows.contains(&id);
+        self.list.has_pictures() && self.choice.as_ref().is_some_and(is_offered)
     }
 
     fn use_now(&mut self, id: WindowId) {
@@ -187,6 +188,12 @@ impl Aura {
         };
         self.needs_redraw = true;
         let (count, columns) = (choice.windows.len(), self.switcher.list.columns());
+        let turn = match turn {
+            // All of them are below each other, and one gets around the ends.
+            Turn::Up if columns == 1 => Turn::Back,
+            Turn::Down if columns == 1 => Turn::Next,
+            turn => turn,
+        };
         match turn {
             Turn::Next => choice.chosen = (choice.chosen + 1) % count,
             Turn::Back => choice.chosen = (choice.chosen + count - 1) % count,
@@ -316,7 +323,8 @@ impl Aura {
             return;
         };
         let usable = screen.usable.translated(-screen.area.min());
-        list.show(rows, chosen, screen.name.clone(), usable);
+        let has_pictures = self.config.switcher.previews;
+        list.show(rows, chosen, screen.name.clone(), usable, has_pictures);
         self.needs_redraw = true;
     }
 }

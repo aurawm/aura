@@ -108,8 +108,9 @@ headings that have no entries for a release.
 - A tab that you pull out of a browser is a window in your hand at once, which swings,
   lands and can be thrown like any other. Hold it over the tabs of another window of that
   browser to put it there.
-- `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and live
-  pictures show all windows, the last used one first. The arrow keys and the mouse choose one.
+- `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and a list
+  shows all windows, the last used one first. The arrow keys and the mouse choose one. With
+  `previews = true` under `[switcher]` there is a live picture of each window as well.
 - A window can stay in view: it floats and comes along to every workspace and cell that its
   screen shows, with `mod+p` or `sticky = true` in a rule.
 - `private = true` in a rule leaves a window, its menus and its dialogs out of all pictures

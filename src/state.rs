@@ -604,7 +604,7 @@ impl Aura {
 
     /// Whether somebody sees a window, on a screen, in a list or in a call that shares it.
     pub fn is_watched(&self, id: WindowId) -> bool {
-        let is_shown = self.captures.are_of(id) || self.switcher.offers(id);
+        let is_shown = self.captures.are_of(id) || self.switcher.pictures(id);
         self.is_in_sight(id) || (self.lock.is_none() && is_shown)
     }
 

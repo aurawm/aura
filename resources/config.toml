@@ -59,6 +59,11 @@ drop-preview = false
 # and bars stay. "real" gives it the whole screen.
 fullscreen = "pseudo"
 
+[switcher]
+# What you choose from while you keep alt down after "alt+tab": a list with the titles of all
+# windows, or with previews a live picture of each of them, too.
+previews = false
+
 [theme]
 background = "#14151f"
 # A picture behind the windows, for example "~/Pictures/hills.jpg": a JPEG, PNG or WebP
@@ -491,7 +496,8 @@ bounce = 0.0
 # "switch-window" goes to the window that you have used before this one, wherever that is.
 # Keep alt down, or whatever its key has beside it, to choose another one from a list: the
 # same key again goes on, "switch-window back", the arrow keys and the mouse do so as well,
-# and escape leaves it at that. If alt is your "mod", its key takes the place of "next-tab".
+# and escape leaves it at that. [switcher] says whether the list has pictures. If alt is your
+# "mod", its key takes the place of "next-tab".
 #
 # "go-to firefox firefox" goes to the window of the program that calls itself so, wherever
 # that is, and from there to its next one. If there is none, it runs the command.
