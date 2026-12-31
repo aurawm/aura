@@ -46,13 +46,16 @@ pub struct Icons {
     known: BTreeMap<String, Option<Icon>>,
     /// How large they are, in px.
     size: u32,
+    /// Counts how often they have been forgotten. What has been found for an earlier round
+    /// may be of another size or theme.
+    round: u32,
     sender: Sender<Found>,
 }
 
 /// What a thread has found for one program.
 pub struct Found {
     app_id: String,
-    size: u32,
+    round: u32,
     icon: Icon,
 }
 
@@ -61,6 +64,7 @@ impl Icons {
         Self {
             known: BTreeMap::new(),
             size: 0,
+            round: 0,
             sender,
         }
     }
@@ -79,14 +83,18 @@ impl Icons {
             return;
         }
         (self.known).extend(new.iter().map(|app_id| (app_id.clone(), None)));
-        let (theme, sender) = (theme.to_owned(), self.sender.clone());
+        let (theme, round, sender) = (theme.to_owned(), self.round, self.sender.clone());
         let work = move || {
             let start = Instant::now();
             let shelves = Shelves::new(&Places::of_user(), &theme, size);
             for app_id in new {
                 if let Some(icon) = shelves.icon(&app_id) {
                     // If this fails aura is about to end.
-                    let _ = sender.send(Found { app_id, size, icon });
+                    let _ = sender.send(Found {
+                        app_id,
+                        round,
+                        icon,
+                    });
                 }
             }
             debug!("looked for icons for {:.0?}", start.elapsed());
@@ -103,12 +111,13 @@ impl Icons {
     /// The theme may be another one now.
     pub fn forget(&mut self) {
         self.known.clear();
+        self.round = self.round.wrapping_add(1);
     }
 
     /// Says whether somebody still wants it.
     fn put(&mut self, found: Found) -> bool {
-        let Some(known) = (self.known.get_mut(&found.app_id)).filter(|_| self.size == found.size)
-        else {
+        let is_late = self.round != found.round;
+        let Some(known) = (self.known.get_mut(&found.app_id)).filter(|_| !is_late) else {
             return false;
         };
         *known = Some(found.icon);
@@ -491,6 +500,29 @@ mod tests {
         let at = (icon.size / 2 * icon.size + icon.size / 2) as usize * 4;
         let pixel = &icon.pixels[at..at + 4];
         [pixel[2], pixel[1], pixel[0], pixel[3]]
+    }
+
+    #[test]
+    fn what_was_found_for_the_theme_before_comes_too_late() {
+        let (sender, _found) = smithay::reexports::calloop::channel::channel();
+        let mut icons = Icons::new(sender);
+        let found = |round, size| Found {
+            app_id: "kitty".into(),
+            round,
+            icon: Icon {
+                size,
+                pixels: Arc::default(),
+            },
+        };
+        let shown = |icons: &Icons| icons.get("kitty").map(|icon| icon.size);
+        icons.known.insert("kitty".into(), None);
+        let before = icons.round;
+        icons.forget();
+        icons.known.insert("kitty".into(), None);
+        assert!(!icons.put(found(before, 1)));
+        assert_eq!(shown(&icons), None);
+        assert!(icons.put(found(icons.round, 2)));
+        assert_eq!(shown(&icons), Some(2));
     }
 
     #[test]
