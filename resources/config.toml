@@ -60,8 +60,8 @@ drop-preview = false
 fullscreen = "pseudo"
 
 [switcher]
-# What you choose from while you keep alt down after "alt+tab": a list with the titles of all
-# windows, or with previews a live picture of each of them, too.
+# What you choose from while you keep alt down after "alt+tab": a list with the icons and the
+# titles of all windows, or with previews a live picture of each of them.
 previews = false
 
 [theme]
@@ -109,6 +109,9 @@ tab = "#2f3348"
 text = "#c0caf5"
 # A name fontconfig knows, and a size in points.
 font = "sans 10"
+# The icons of programs in the list of "alt+tab": the name of an icon theme, for example
+# "Papirus". Empty uses the one that GTK programs are set to.
+icon-theme = ""
 # Around a message from aura, such as that there is a mistake in this file, and around a
 # window that wants attention.
 alert = "#f7768e"

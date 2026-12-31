@@ -7,9 +7,9 @@
 use smithay::input::keyboard::{Keysym, ModifiersState};
 
 use crate::geom::Vec2;
-use crate::render::{List, Row};
+use crate::render::{ICON, List, Row};
 use crate::shell::WindowId;
-use crate::state::{Aura, names};
+use crate::state::{App, Aura, names};
 
 /// How long a window has to have the focus to count as used, in seconds. The mouse and the
 /// keys pass others on their way.
@@ -288,30 +288,11 @@ impl Aura {
         }
     }
 
-    fn show_list(&mut self) {
+    pub fn show_list(&mut self) {
         let Some(choice) = &self.switcher.choice else {
             return;
         };
-        let row = |id: &WindowId| {
-            let toplevel = self.apps.get(id).and_then(|app| app.toplevel());
-            let [app_id, title] = toplevel.map(names).unwrap_or_default();
-            let window = self.shell.window(*id);
-            let place = match window.filter(|_| !self.shell.is_stowed(*id)) {
-                Some(window) => (window.cell().workspace + 1).to_string(),
-                None => "scratchpad".into(),
-            };
-            Row {
-                id: *id,
-                aside: match app_id.as_str() {
-                    "" => place,
-                    name => format!("{name} · {place}"),
-                },
-                title: if title.is_empty() { app_id } else { title },
-            }
-        };
-        let rows = choice.windows.iter().map(row).collect();
-        let chosen = choice.chosen;
-        let list = &mut self.switcher.list;
+        let list = &self.switcher.list;
         // It stays where it has appeared.
         let own = self
             .shell
@@ -322,8 +303,38 @@ impl Aura {
         let Some(screen) = self.shell.screens().get(index) else {
             return;
         };
-        let usable = screen.usable.translated(-screen.area.min());
         let has_pictures = self.config.switcher.previews;
+        if !has_pictures {
+            let scale = (self.output_named(&screen.name))
+                .map(|output| output.current_scale().fractional_scale());
+            let size = (ICON * scale.unwrap_or(1.0)).round() as u32;
+            let toplevels = choice.windows.iter().filter_map(|id| self.apps.get(id));
+            let toplevels = toplevels.filter_map(App::toplevel);
+            let app_ids = toplevels.map(|toplevel| names(toplevel)[0].clone());
+            (self.icons).want(&app_ids.collect(), size, &self.config.theme.icon_theme);
+        }
+        let row = |id: &WindowId| {
+            let toplevel = self.apps.get(id).and_then(|app| app.toplevel());
+            let [app_id, title] = toplevel.map(names).unwrap_or_default();
+            let window = self.shell.window(*id);
+            let place = match window.filter(|_| !self.shell.is_stowed(*id)) {
+                Some(window) => (window.cell().workspace + 1).to_string(),
+                None => "scratchpad".into(),
+            };
+            Row {
+                id: *id,
+                icon: self.icons.get(&app_id).filter(|_| !has_pictures),
+                aside: match app_id.as_str() {
+                    "" => place,
+                    name => format!("{name} · {place}"),
+                },
+                title: if title.is_empty() { app_id } else { title },
+            }
+        };
+        let rows = choice.windows.iter().map(row).collect();
+        let chosen = choice.chosen;
+        let usable = screen.usable.translated(-screen.area.min());
+        let list = &mut self.switcher.list;
         list.show(rows, chosen, screen.name.clone(), usable, has_pictures);
         self.needs_redraw = true;
     }

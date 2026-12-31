@@ -109,8 +109,10 @@ headings that have no entries for a release.
   lands and can be thrown like any other. Hold it over the tabs of another window of that
   browser to put it there.
 - `alt+tab` goes to the window you used before, on any workspace. Keep alt down, and a list
-  shows all windows, the last used one first. The arrow keys and the mouse choose one. With
-  `previews = true` under `[switcher]` there is a live picture of each window as well.
+  shows all windows with the icons of their programs, the last used one first. The arrow keys
+  and the mouse choose one. With `previews = true` under `[switcher]` there is a live picture
+  of each window instead of its icon. The icons are those that GTK programs are set to, or
+  those of `icon-theme` under `[theme]`.
 - A window can stay in view: it floats and comes along to every workspace and cell that its
   screen shows, with `mod+p` or `sticky = true` in a rule.
 - `private = true` in a rule leaves a window, its menus and its dialogs out of all pictures

@@ -196,6 +196,8 @@ pub struct Theme {
     pub tab: Color,
     pub text: Color,
     pub font: String,
+    /// Of icons, by the name of its directory, or empty for the one that GTK programs have.
+    pub icon_theme: String,
     /// What is around a message from aura.
     pub alert: Color,
     /// What is around something that a program keeps taking pictures of.
@@ -227,6 +229,7 @@ impl Default for Theme {
             tab: Color::rgb(0x2f, 0x33, 0x48),
             text: Color::rgb(0xc0, 0xca, 0xf5),
             font: "sans 10".into(),
+            icon_theme: String::new(),
             alert: Color::rgb(0xf7, 0x76, 0x8e),
             shared: Color::rgb(0xe0, 0xaf, 0x68),
         }

@@ -45,7 +45,7 @@ pub use backdrop::Backdrop;
 use canvas::{Canvas, Past, covers, opaque_parts};
 use frost::{Frost, Lens, Order, Pane};
 use list::{Card, fitted};
-pub use list::{List, Row};
+pub use list::{ICON, List, Row};
 pub use magnifier::Magnifier;
 pub use notice::Slip;
 pub use page::{Entry, Page};

@@ -16,6 +16,7 @@ use super::paper::{Design, Paper, cover, write_line};
 use super::strip::{dip, rounded};
 use crate::config::{Color, Theme};
 use crate::geom::{Rect, Vec2, vec2};
+use crate::icons::Icon;
 use crate::shell::WindowId;
 
 /// Around what is on a card, in px. A card is all that there is of one window.
@@ -26,6 +27,8 @@ const EDGE: f64 = 8.0;
 /// The height of a title, and the width of all of it at most, in px.
 const ROW: f64 = 34.0;
 const MAX_WIDTH: f64 = 560.0;
+/// The size of an icon, in px. On its row there is the same space on three sides of it.
+pub const ICON: f64 = 22.0;
 /// How much of the screen titles may cover at most, from top to bottom.
 const HEIGHT: f64 = 0.8;
 /// How much of its row what stands on the right may take.
@@ -52,6 +55,8 @@ pub struct Row {
     pub title: String,
     /// Which program it is and where.
     pub aside: String,
+    /// In front of the title, as large as it has to be. Pictures have none.
+    pub icon: Option<Icon>,
 }
 
 /// Where everything is, in px relative to the output.
@@ -277,7 +282,7 @@ impl List {
 }
 
 impl Table {
-    /// A title, and on the right which program it is and where.
+    /// An icon and a title, and on the right which program it is and where.
     fn title(&self, cr: &cairo::Context, row: &Row, card: Rect, is_marked: bool) -> Result<()> {
         let [_, mark, text, _] = self.colors;
         let [min, max] = [card.min(), card.max()].map(|point| (point * self.scale).round());
@@ -289,6 +294,16 @@ impl Table {
             cr.fill()?;
         }
         let padding = PADDING * self.scale;
+        let space = ((ROW - ICON) * 0.5 * self.scale).round();
+        if let Some(Icon { size, pixels }) = &row.icon {
+            let (pixels, format) = (pixels.to_vec(), cairo::Format::ARgb32);
+            let icon =
+                cairo::ImageSurface::create_for_data(pixels, format, *size, *size, size * 4)?;
+            cr.set_source_surface(&icon, min.x + space, min.y + space)?;
+            cr.paint()?;
+        }
+        // Without an icon the title stays below the others.
+        let start = space + (ICON * self.scale).round() + padding;
         let inside = (size.x - 2.0 * padding).max(1.0);
         let write = |text: &str, room: f64, dots: pango::EllipsizeMode| {
             let layout = write_line(cr, text, room, dots, &self.font, self.scale);
@@ -300,10 +315,10 @@ impl Table {
         dip(cr, text, FAINT);
         cr.move_to(min.x + padding + inside - taken, y);
         pangocairo::functions::show_layout(cr, &layout);
-        let room = inside - taken - padding;
+        let room = size.x - start - 2.0 * padding - taken;
         let (layout, _, y) = write(&row.title, room, pango::EllipsizeMode::End);
         dip(cr, text, 1.0);
-        cr.move_to(min.x + padding, y);
+        cr.move_to(min.x + start, y);
         pangocairo::functions::show_layout(cr, &layout);
         Ok(())
     }
@@ -442,6 +457,10 @@ mod tests {
                     id,
                     title: title.into(),
                     aside: title.into(),
+                    icon: Some(Icon {
+                        size: 22,
+                        pixels: vec![0xff; 22 * 22 * 4].into(),
+                    }),
                 };
                 let theme = Theme::default();
                 let size = vec2(width, 150.0);

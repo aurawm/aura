@@ -234,6 +234,11 @@ than people, and there is no release.
   From titles and from pictures, which were switched on and off while aura ran: with the keys,
   the wheel and a click, with 4 and with 26 windows, and titles at a scale of 1, 1.25 and 1.5
   as well. For titles, a window that nobody could see did not go on drawing.
+- **Icons in the list of windows**, in a window, at a scale of 1, 1.25 and 1.5, with
+  breeze-dark and hicolor, a theme that is not there, and programs without an icon. They took
+  about 45 ms and were there when the list appeared. All 2,011 that were installed for
+  programs could be drawn, and those of 46 desktop files that are SVG looked as rsvg-convert
+  draws them, but for that of rofi, which has letters.
 - **Nobody there**, in the virtual machine: the screen was locked with swaylock and switched
   off at the right times, and a movement, a key or another console brought it back. A lock
   in the dark was confirmed, a crashed one stayed closed, and aura used no processor time
@@ -415,6 +420,8 @@ than people, and there is no release.
 - Locking the screen needs a program for it. If that takes longer than logind waits, usually
   five seconds, the computer sleeps unlocked, and aura only says so afterwards.
 - The titles of private windows can still be read in tabs, lists and bars.
+- Letters in an SVG icon are not drawn, unless they are shapes. The icons that programs hand
+  over themselves, with `xdg-toplevel-icon`, are not asked for.
 - Bars made for `hyprctl` or `niri msg` do not know `aura watch`.
 - When nobody is there all screens go dark together.
 - A program that is ended by force gives its screens back as they are, so if aura is, the

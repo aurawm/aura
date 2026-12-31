@@ -59,6 +59,7 @@ use crate::guide::Guide;
 use crate::handlers::{
     ClientState, Plan, Protocols, announce_output, announce_output_to, is_mapped,
 };
+use crate::icons::Icons;
 use crate::idle::Idle;
 use crate::input::{HeldKey, Scrolling};
 use crate::keys::Keys;
@@ -208,6 +209,7 @@ pub struct Aura {
     pub wallpapers: BTreeMap<String, Wallpaper>,
     /// Takes wallpapers from the threads that make them.
     pub painter: Sender<Painted>,
+    pub icons: Icons,
     /// Hides everything above and keeps input away from it.
     pub lock: Option<Lock>,
     /// When a program has locked the screen last.
@@ -355,6 +357,15 @@ impl Aura {
             })
             .map_err(|err| err.error)?;
 
+        let (finder, found) = channel::channel();
+        events
+            .insert_source(found, |event, _, state| {
+                if let channel::Event::Msg(found) = event {
+                    state.hang_icon(found);
+                }
+            })
+            .map_err(|err| err.error)?;
+
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&handle, "seat0");
         let wanted = config.input.keyboard.or_system();
@@ -406,6 +417,7 @@ impl Aura {
             outputs: Vec::new(),
             wallpapers: BTreeMap::new(),
             painter,
+            icons: Icons::new(finder),
             lock: None,
             last_locked: None,
             captures,
@@ -1288,6 +1300,7 @@ impl Aura {
             backend::tty::connect(self);
         }
         self.await_idleness();
+        self.icons.forget();
         for output in self.outputs.clone() {
             self.choose_wallpaper(&output);
         }

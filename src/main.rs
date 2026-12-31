@@ -35,6 +35,7 @@ mod geom;
 mod grabs;
 mod guide;
 mod handlers;
+mod icons;
 mod idle;
 mod include;
 mod input;
