@@ -128,6 +128,12 @@ than people, and there is no release.
   while the windows of before stayed. A number that somebody else had taken meanwhile was left
   to them. Java programs, jconsole and one of our own with Swing, filled their tile, opened a
   menu and heard keys and clicks.
+- **Many real programs**, in a window without a GPU: 27, from terminals, browsers, file
+  managers and media players to LibreOffice, GIMP, Krita, VS Code and Thunderbird, opened, had a
+  picture, floated, had the whole screen, went to another workspace and back, and closed. About
+  500 random movements of the mouse, keys and windows that opened or died meanwhile left no tile
+  on top of another one. Neither did programs that were frozen, or killed in the hand, 30 windows
+  at once, and some 50 other settings while windows were open.
 - **Locking the screen** with swaylock 1.8.6, in a window and in the virtual
   machine, down to the password, and with hyprlock 0.9.8 in a window. While it
   was locked, scripts typed, clicked, used key bindings, opened windows,
