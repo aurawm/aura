@@ -126,7 +126,8 @@ than people, and there is no release.
   satellite crashes, the next program gets a new one. So it does, in a window, after the socket
   in `/tmp` was deleted, also many times in a row and together with its directory and the lock,
   while the windows of before stayed. A number that somebody else had taken meanwhile was left
-  to them.
+  to them. Java programs, jconsole and one of our own with Swing, filled their tile, opened a
+  menu and heard keys and clicks.
 - **Locking the screen** with swaylock 1.8.6, in a window and in the virtual
   machine, down to the password, and with hyprlock 0.9.8 in a window. While it
   was locked, scripts typed, clicked, used key bindings, opened windows,
@@ -490,7 +491,7 @@ than people, and there is no release.
 - What impacts sound like to somebody who listens, and on real speakers. Only
   measurements of them were looked at. PulseAudio itself, instead of PipeWire.
 - What real programs look like while they are carried between monitors of different scale.
-- X11 games, Java programs, and dragging something from an X11 program to a Wayland
+- X11 games, and dragging something from an X11 program to a Wayland
   one or back.
 - Locking the screen with gtklock or waylock.
 - Real programs that ask for attention, real portals that open a dialog for a window, and

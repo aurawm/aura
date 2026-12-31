@@ -326,3 +326,4 @@ headings that have no entries for a release.
 - X11 programs can still be started after something has deleted their socket in `/tmp`, such as
   a script that tidies up. Those that are open stay open. Before, none started until the next
   login, and the log did not say why.
+- Java programs show what is in their windows, which stayed empty before.

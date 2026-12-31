@@ -911,7 +911,10 @@ impl Aura {
         let mut program = Command::new(path);
         program
             .env("XDG_CURRENT_DESKTOP", "aura")
-            .env("XDG_SESSION_TYPE", "wayland");
+            .env("XDG_SESSION_TYPE", "wayland")
+            // Java otherwise waits for a frame that nobody puts around its windows, and until
+            // then it draws nothing and does not hear how large they are.
+            .env("_JAVA_AWT_WM_NONREPARENTING", "1");
         for (name, value) in &self.config.environment.0 {
             match value {
                 Some(value) => program.env(name, value),
