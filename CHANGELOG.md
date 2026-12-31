@@ -315,3 +315,5 @@ headings that have no entries for a release.
   logged out and soon in again, also if another desktop was used before.
 - The wallpaper can be seen through a translucent window, such as a terminal, also after
   `mod+shift+f` has given it the whole screen. It was black behind it before.
+- A private bar or widget stays out of pictures also when a window is in front of it or right
+  next to it through which one can see. A blurred trace of it was left in the frosted glass.

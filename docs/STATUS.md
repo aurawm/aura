@@ -290,7 +290,8 @@ than people, and there is no release.
   changed workspaces and closed. Nothing of it was seen, while the user saw it. A program that
   shared only this window got black pictures, also when it became private meanwhile. In the
   virtual machine with the GPU of the computer that was so as well while the kernel showed the
-  window without a copy.
+  window without a copy. A private panel below the windows left no trace in the glass of a tile
+  over it, or of one right next to it, in pictures taken with grim.
 - **Windows that stay in view, buttons and the wheel with actions, live pictures in the list of
   windows, and tabs that come to the front under a drag**, in a window with test programs.
 - **Fullscreen windows without a copy**, in the virtual machine with the GPU of the computer:

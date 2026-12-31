@@ -87,11 +87,15 @@ pub struct Order<'a> {
 }
 
 impl Order<'_> {
+    /// Everything that leaves a trace in the frost, wherever that is seen.
+    pub fn around(&self) -> Rectangle<i32, Physical> {
+        grown(self.place, Smear::new(self.blur).reach())
+    }
+
     /// Nothing if all of it is out of sight.
     fn view(&self) -> Option<View> {
         let smear = Smear::new(self.blur);
-        let around = grown(self.place, smear.reach());
-        let mut area = around.intersection(Rectangle::from_size(self.size))?;
+        let mut area = (self.around()).intersection(Rectangle::from_size(self.size))?;
         // Always the same px end up together in a smaller one, whichever way the window
         // moves. Otherwise it would flicker.
         let ratio = smear.ratio();

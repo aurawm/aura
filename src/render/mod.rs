@@ -817,14 +817,16 @@ impl Director<'_> {
             };
             contents.uncover(sheet, changed);
             sheet.set_frost(frost.clone());
-            // Out of focus it may still give something away.
-            let is_behind = |(at, it): (&usize, &SceneElement)| {
-                self.instead.contains_key(&(window.rest + at))
-                    && it.geometry(scale.into()).overlaps(sheet.bounds())
+            // Out of focus it may still give something away, even next to it.
+            let around = order(sheet.bounds()).around();
+            let start = match window.behind {
+                Behind::Everything => window.rest,
+                Behind::Ground | Behind::Clear => ground,
             };
-            let shines_through = window.behind == Behind::Everything
-                && !self.instead.is_empty()
-                && (rest.iter().enumerate()).any(|(at, it)| is_behind((&at, it)));
+            let shines_through = (self.instead.range(start..)).any(|(at, _)| {
+                let hidden = rest[at - window.rest].geometry(scale.into());
+                hidden.overlaps(around)
+            });
             if shines_through {
                 let clear = sheet.without_frost();
                 (self.instead.entry(window.sheet)).or_insert_with(|| Some(clear.into()));
