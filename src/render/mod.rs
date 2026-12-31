@@ -1462,10 +1462,12 @@ fn without_corners(
     radius: i32,
 ) -> Vec<Rectangle<i32, Physical>> {
     let (w, h) = (size.w, size.h);
+    // A window may be smaller than its corners.
+    let (between_x, between_y) = ((w - 2 * radius).max(0), (h - 2 * radius).max(0));
     let bands = [
-        Rectangle::new((0, radius).into(), (w, h - 2 * radius).into()),
-        Rectangle::new((radius, 0).into(), (w - 2 * radius, radius).into()),
-        Rectangle::new((radius, h - radius).into(), (w - 2 * radius, radius).into()),
+        Rectangle::new((0, radius).into(), (w, between_y).into()),
+        Rectangle::new((radius, 0).into(), (between_x, radius).into()),
+        Rectangle::new((radius, h - radius).into(), (between_x, radius).into()),
     ];
     let mut parts = Vec::new();
     for rect in opaque {
@@ -1482,6 +1484,23 @@ fn without_corners(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_may_be_smaller_than_its_corners() {
+        let parts = |w: i32, h: i32| {
+            let size = Size::from((w, h));
+            without_corners(&[Rectangle::from_size(size)], size, 10)
+        };
+        let covered = |parts: Vec<Rectangle<i32, Physical>>| -> i32 {
+            parts.iter().map(|part| part.size.w * part.size.h).sum()
+        };
+        assert_eq!(covered(parts(100, 50)), 100 * 50 - 4 * 10 * 10);
+        // Only what is between the corners, or nothing at all.
+        let low = parts(100, 6);
+        assert!(!low.is_empty());
+        assert!(low.iter().all(|it| it.loc.x == 10 && it.size.w == 80));
+        assert!(parts(12, 6).is_empty() && parts(0, 0).is_empty());
+    }
 
     #[test]
     fn the_focus_decides_how_opaque_a_window_is_unless_it_covers_the_screen() {
